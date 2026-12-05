@@ -1,6 +1,7 @@
 """End-to-end: heard lines arriving with the game's requests during whole conversations, with made-up models (see
 tests/test_conversation_events_flow.py for FakeGame and FakeModel)"""
 import logging
+import os
 import time
 from typing import Any
 
@@ -207,6 +208,23 @@ def test_a_request_turned_away_still_keeps_its_lines_in_the_last_playthrough(gam
     assert reply[comm_consts.KEY_REPLYTYPE] == "error" # No running conversation, and the request names no world
     assert kept(game.manager, "Saadia", "0D7505") == [HEARD]
     assert kept(game.manager, "Saadia", "0D7505", world="default") == []
+
+
+def test_lines_before_any_playthrough_is_named_wait_for_one(manager: GameStateManager):
+    """Mantella started over in the middle of a conversation: the game's next requests name no playthrough. Their lines never go
+    into a "default" playthrough (the Bio Editor would show it, with no NPC's memories), but into the next one named"""
+    store = manager._GameStateManager__heard_lines_store
+    folder = store._JsonHeardLinesStore__game.conversation_folder_path
+    reply = manager.continue_conversation({comm_consts.KEY_REQUESTTYPE: comm_consts.KEY_REQUESTTYPE_CONTINUECONVERSATION,
+                                           comm_consts.KEY_HEARDLINES: hand_over(scene_line(HEARD, heard_by=[SAADIA], time=1000))})
+    assert reply[comm_consts.KEY_REPLYTYPE] == "error" # No running conversation
+    assert kept(manager, "Saadia", "0D7505", world="default") == []
+    assert not os.path.exists(os.path.join(folder, "default"))
+    manager.npc_initiative_check({comm_consts.KEY_STARTCONVERSATION_WORLDID: WORLD, comm_consts.KEY_ACTORS: [],
+                                  comm_consts.KEY_HEARDLINES: hand_over(scene_line("Leave me be.", speaker=CARLOTTA, to=SAADIA, heard_by=[SAADIA], time=1001))})
+    assert kept(manager, "Saadia", "0D7505") == [HEARD, "Leave me be."] # The waiting lines first
+    manager.npc_initiative_check({comm_consts.KEY_STARTCONVERSATION_WORLDID: WORLD, comm_consts.KEY_ACTORS: []})
+    assert kept(manager, "Saadia", "0D7505") == [HEARD, "Leave me be."] # Not kept twice
 
 
 @pytest.mark.parametrize("check", ["npc_initiative_check", "npc_event_check"])

@@ -71,21 +71,43 @@ def notes_base_dir(save_folder: str, game_folder: str) -> str:
     return os.path.join(save_folder, "data", game_folder, "notes")
 
 
+def _has_summaries(world_path: str) -> bool:
+    """True when any NPC folder in the world folder holds a summary file."""
+    for entry in os.listdir(world_path):
+        npc_path = os.path.join(world_path, entry)
+        if not os.path.isdir(npc_path):
+            continue
+        if any("_summary_" in name and name.endswith(".txt") for name in os.listdir(npc_path)):
+            return True
+    return False
+
+
 def pick_world_id(base_dir: str) -> str:
-    """Prefer ``default``, otherwise the most recently modified world folder."""
+    """The playthrough played last that has summaries: the most recently modified world folder with a summary in it.
+
+    A world folder with no summaries is passed over, even ``default``: Vanilla Dialogues may write its game time into one
+    when Mantella starts over in the middle of a conversation, and the editor would show every NPC with no memories.
+    With summaries nowhere, ``default`` if it exists, otherwise the most recently modified world folder.
+    """
     try:
         if not os.path.isdir(base_dir):
             return "default"
         world_ids = [d for d in os.listdir(base_dir) if os.path.isdir(os.path.join(base_dir, d))]
         if not world_ids:
             return "default"
-        if "default" in world_ids:
-            return "default"
         world_ids_sorted = sorted(
             world_ids,
             key=lambda d: os.path.getmtime(os.path.join(base_dir, d)),
             reverse=True,
         )
+        for world_id in world_ids_sorted:
+            try:
+                if _has_summaries(os.path.join(base_dir, world_id)):
+                    return world_id
+            except Exception:
+                continue
+        if "default" in world_ids:
+            return "default"
         return world_ids_sorted[0]
     except Exception:
         return "default"

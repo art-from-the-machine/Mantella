@@ -26,10 +26,37 @@ def test_base_dirs_stay_separate(tmp_path):
     assert notes_base_dir(save_folder, "Skyrim").endswith(os.path.join("data", "Skyrim", "notes"))
 
 
-def test_pick_world_id_prefers_default(tmp_path):
+def _summary(world, npc_folder: str, name: str):
+    folder = world / npc_folder
+    folder.mkdir(parents=True)
+    (folder / f"{name}_summary_1.txt").write_text("- They talked.\n", encoding="utf-8")
+
+
+def test_pick_world_id_prefers_default_when_no_world_has_summaries(tmp_path):
     (tmp_path / "other").mkdir()
     (tmp_path / "default").mkdir()
     assert pick_world_id(str(tmp_path)) == "default"
+
+
+def test_pick_world_id_passes_over_a_newer_default_without_summaries(tmp_path):
+    """Vanilla Dialogues may leave only its game time in ``default``: the playthrough with summaries is shown"""
+    _summary(tmp_path / "Kit1", "Lydia - 000A2C8E", "Lydia")
+    time.sleep(0.02)
+    (tmp_path / "default").mkdir()
+    (tmp_path / "default" / "heard_lines_now.json").write_text('{"day": 3, "hour": 12}', encoding="utf-8")
+    heard_only = tmp_path / "default" / "Hulda - 0001A66E"
+    heard_only.mkdir()
+    (heard_only / "heard_lines.json").write_text("[]", encoding="utf-8")
+    assert pick_world_id(str(tmp_path)) == "Kit1"
+
+
+def test_pick_world_id_takes_the_newest_world_with_summaries(tmp_path):
+    _summary(tmp_path / "Kit1", "Lydia", "Lydia")
+    time.sleep(0.02)
+    _summary(tmp_path / "Kit2", "Hulda", "Hulda")
+    time.sleep(0.02)
+    (tmp_path / "Kit3").mkdir() # Newest, but nothing in it yet
+    assert pick_world_id(str(tmp_path)) == "Kit2"
 
 
 def test_pick_world_id_uses_newest_when_no_default(tmp_path):

@@ -12,7 +12,7 @@ from src.logs.topic_logger import get_topic_logger
 from src.ui.start_ui import StartUI
 from src.ui.ui_files_folder import use_own_ui_files_folder
 
-MANTELLA_VERSION = '1.0'
+MANTELLA_VERSION = '1.0.1'
 
 def main():
     wrong_start = wrong_start_message(getattr(sys, 'frozen', False), sys.argv, utils.resolve_path())

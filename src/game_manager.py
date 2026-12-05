@@ -175,7 +175,8 @@ class GameStateManager:
         self.__talk: Conversation | None = None
         self.__voices_readied: tuple[Conversation | None, set[str]] = (None, set()) # the NPCs whose voices were got ready, in which conversation
         self.__bios_saved_for_new_npcs: set[tuple[str, str]] = set() # NPCs with no bio whose bio was saved (or tried) this session, by name and base ID
-        self.__heard_lines_world_id: str = "default" # Vanilla Dialogues: the playthrough of the latest request that named one
+        self.__heard_lines_world_id: str | None = None # Vanilla Dialogues: the playthrough of the latest request that named one
+        self.__heard_lines_waiting: list[Any] = [] # Vanilla Dialogues: hand-overs that came before any request named a playthrough
         self.__npc_initiative_client: "ClientBase | None" = None # Created on the first NPC Initiative check
         self.__npc_event_clients: "dict[int, AIClient]" = {} # The event generator, by model profile slot (0 for no profile). Created on first use
         self.__npc_event_count: int = 0 # Gives each event its id
@@ -245,10 +246,22 @@ class GameStateManager:
         elif comm_consts.KEY_STARTCONVERSATION_WORLDID in input_json:
             self.__heard_lines_world_id = self.__get_world_id(input_json)
         hand_over = input_json.get(comm_consts.KEY_HEARDLINES)
-        if not hand_over:
+        if self.__heard_lines_world_id is None:
+            # Mantella started over in the middle of a conversation: the game goes on with it, and its requests name no playthrough.
+            # The lines wait for one that does (the next start or NPC check), instead of going into a "default" playthrough nobody plays
+            if hand_over:
+                self.__heard_lines_waiting.append(hand_over)
+                vanilla_dialogues_log.info("Vanilla Dialogues: heard lines arrived before the game named the playthrough. They wait for the next request that names it")
             return
+        waiting, self.__heard_lines_waiting = self.__heard_lines_waiting, []
+        for text in waiting: # Older than this request's lines, and from a conversation that is no longer running: kept as heard lines
+            self.__receive_heard_lines(text, self.__heard_lines_world_id, None)
+        if hand_over:
+            self.__receive_heard_lines(hand_over, self.__heard_lines_world_id, conversation)
+
+    def __receive_heard_lines(self, hand_over: Any, world_id: str, conversation: Conversation | None):
         try:
-            self.__heard_lines_receiver.receive(hand_over, self.__heard_lines_world_id, conversation)
+            self.__heard_lines_receiver.receive(hand_over, world_id, conversation)
         except Exception as e:
             vanilla_dialogues_log.error(f"Vanilla Dialogues: could not handle the heard lines: {e}")
 
