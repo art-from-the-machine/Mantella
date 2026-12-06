@@ -78,3 +78,27 @@ def test_config_ini_keeps_them_in_the_tts_section(default_config: ConfigLoader):
     tts = next(group for group in default_config.definitions.base_groups if group.identifier == "TTS")
     identifiers = {value.identifier for value in tts.value}
     assert {"xtts_server_folder", "xtts_url", "xvasynth_folder", "use_sr", "number_words_tts", "tts_print"} <= identifiers
+
+
+def test_fix_pronunciation_lists_a_voice_type_whose_clips_came_after_mantella_started(tmp_path):
+    """The Voice type list was made when Mantella started: a voice type the game sends clips for while you play joins it by itself"""
+    from types import SimpleNamespace
+
+    from src.config.definitions.game_definitions import GameEnum
+    from src.tts.voice_folders import voice_clips_folder
+    from src.ui.voice_ui import _clips_changed, render_word_lists_editor
+    from src.voice_clips.clip_store import VOICE_TYPES, ClipInfo, shared_clip_store
+    from tests.tts.fake_voice_server import tone_wav
+    config = SimpleNamespace(save_folder=str(tmp_path), mod_path_base=str(tmp_path), game=GameEnum.SKYRIM, language="en")
+    with gr.Blocks() as page:
+        render_word_lists_editor(config, lambda: None)
+    voice_type_ui = next(c for c in page.blocks.values() if isinstance(c, gr.Dropdown) and c.label == "Voice type")
+    assert "dlc1seranavoice" not in [value for _, value in voice_type_ui.choices]
+    hidden = next(f.outputs[0] for f in page.fns if f.targets[0][1] == "load" and f.every == 3) # read every 3 seconds while the page is open
+    redraw = next(f for f in page.fns if f.targets == [(hidden._id, "change")] and f.outputs == [voice_type_ui])
+    before = _clips_changed(voice_clips_folder(config.save_folder))
+    wav = tmp_path / "serana.wav"
+    wav.write_bytes(tone_wav())
+    shared_clip_store(voice_clips_folder(config.save_folder)).set_clip(VOICE_TYPES, "dlc1seranavoice", str(wav), ClipInfo(name="dlc1seranavoice"))
+    assert _clips_changed(voice_clips_folder(config.save_folder)) != before # so the list redraws
+    assert "dlc1seranavoice" in redraw.fn()["choices"]

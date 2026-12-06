@@ -94,20 +94,21 @@ def render_voice_test(config: ConfigLoader, chat_manager_getter: Callable[[], An
         value = voice_type if voice_type in choices else _default_voice_type(choices)
         return gr.update(choices=choices, value=value), gr.update(visible=_clones(service))
 
-    def clips_changed() -> str:
-        """When the voice types' clips last changed: read every 3 seconds, like the lists under Customization per voice type and per NPC"""
-        try:
-            return str(os.stat(os.path.join(clips.folder, VOICE_TYPES)).st_mtime_ns)
-        except OSError:
-            return "0"
-
     play_btn.click(on_play, inputs=[service_ui, voice_type_ui, line_ui], outputs=[audio_ui, status_ui], show_api=False) # Gradio 4.28 can't describe an Audio player in its API page, which breaks the page
     service_ui.change(on_service, inputs=[service_ui, voice_type_ui], outputs=[voice_type_ui, only_ready_ui], show_progress="hidden", show_api=False)
     clips_changed_ui.change(lambda service: gr.update(choices=_voice_types_for(service, config.save_folder, clips)), inputs=[service_ui],
                             outputs=[voice_type_ui], show_progress="hidden", show_api=False)
     page = gr.context.Context.root_block
     if page is not None: # also right when the page opens, as the list was made when Mantella started
-        page.load(clips_changed, outputs=[clips_changed_ui], every=3, show_progress="hidden", show_api=False)
+        page.load(lambda: _clips_changed(clips.folder), outputs=[clips_changed_ui], every=3, show_progress="hidden", show_api=False)
+
+
+def _clips_changed(clips_folder: str) -> str:
+    """When the voice types' clips last changed: read every 3 seconds, like the lists under Customization per voice type and per NPC"""
+    try:
+        return str(os.stat(os.path.join(clips_folder, VOICE_TYPES)).st_mtime_ns)
+    except OSError:
+        return "0"
 
 
 def render_voice_setups_editor(config: ConfigLoader, service_dropdowns: list[tuple[ConfigValueSelection, Any]], other_service_lists: list[Any] | None = None,
@@ -338,6 +339,7 @@ def render_word_lists_editor(config: ConfigLoader, chat_manager_getter: Callable
         play_plain_btn = gr.Button("Hear it unfixed", size="sm")
         add_btn = gr.Button("Add to my list", size="sm")
     audio_ui = gr.Audio(label="Result", show_label=False, interactive=False, type="filepath")
+    clips_changed_ui = gr.Textbox(value="", visible=False) # changes when a voice type gets its clip, so the Voice type list redraws by itself
     status_ui = gr.Markdown("" if services else "Only Pocket TTS and your voice setups use these lists. Add a voice setup to hear a word here.")
 
     def on_reload():
@@ -385,6 +387,12 @@ def render_word_lists_editor(config: ConfigLoader, chat_manager_getter: Callable
         return f"Added {word} to your list (my_words.csv). It is used from the next line.", current, current
 
     reload_btn.click(on_reload, outputs=[table_ui, rows_state, for_service_ui, hear_service_ui])
+    clips_changed_ui.change(lambda: gr.update(choices=voice_type_choices(config.save_folder)), outputs=[hear_voice_ui], show_progress="hidden",
+                            show_api=False)
+    page = gr.context.Context.root_block
+    if page is not None: # also right when the page opens: the list was made when Mantella started, before the game sent this session's clips
+        page.load(lambda: _clips_changed(voice_clips_folder(config.save_folder)), outputs=[clips_changed_ui], every=3, show_progress="hidden",
+                  show_api=False)
     table_ui.select(on_select, inputs=[rows_state], outputs=[word_ui, say_as_ui, kind_ui, for_service_ui, language_ui], show_progress="hidden")
     play_btn.click(on_play, inputs=[hear_service_ui, hear_voice_ui, word_ui, say_as_ui, kind_ui], outputs=[audio_ui, status_ui], show_api=False) # Gradio 4.28 can't describe an Audio player in its API page, which breaks the page
     play_plain_btn.click(on_play_plain, inputs=[hear_service_ui, hear_voice_ui, word_ui], outputs=[audio_ui, status_ui], show_api=False) # Gradio 4.28 can't describe an Audio player in its API page, which breaks the page
