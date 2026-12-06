@@ -299,6 +299,48 @@ def test_a_refused_clone_uses_built_in_voices_and_says_why(monkeypatch, voice_co
     assert fake.spoken[-1][0] == service.built_in_voice(1)
 
 
+def heygen_refusing_with_a_clip(monkeypatch, voice_config, tmp_path, fake):
+    """HeyGen while cloning is refused (20 clones a day used up), and MaleNord has a clip but no voice on the workspace yet"""
+    from src.tts.voice_folders import voice_clips_folder
+    from src.voice_clips.clip_store import VOICE_TYPES, ClipInfo, shared_clip_store
+    shared_clip_store(voice_clips_folder(voice_config.save_folder)).set_clip(VOICE_TYPES, "malenord", clip(tmp_path), ClipInfo(name="MaleNord"))
+    service = make(monkeypatch, voice_config, HeyGen)
+    fake.refuse = (403, {"error": {"code": "resource_limit_reached", "message": "Daily voice clone limit of 20 reached"}})
+    service.voice_into("Hello.", service.pick_voice(VoiceSpeaker(gender=0, voice_type="MaleNord")), str(tmp_path / "one.wav"))
+    assert not service.can_copy_voices and fake.spoken[-1][0] == "public_male" # in game: HeyGen's built-in voice, as before
+    fake.spoken.clear()
+    return service
+
+
+@pytest.mark.parametrize("running", [True, False])
+def test_a_test_button_says_why_instead_of_playing_the_built_in_voice(monkeypatch, voice_config, tmp_path, fake, running):
+    """Hear it fixed with MaleNord while cloning is refused: the reason, not a line in HeyGen's built-in voice passed off as MaleNord.
+    *running*: with Mantella started (its own HeyGen, refused earlier) or not (a HeyGen for this press, refused during it)"""
+    from src.output_manager import ChatManager
+    from src.tts.test_line import speak_with_service
+    service = heygen_refusing_with_a_clip(monkeypatch, voice_config, tmp_path, fake)
+    if running:
+        manager = ChatManager.__new__(ChatManager)
+        monkeypatch.setattr(ChatManager, "_get_or_create_tts", lambda self, info: service)
+        manager._ChatManager__tts_access_lock = threading.Lock()
+        getter = lambda: manager
+    else:
+        monkeypatch.setattr(voice_services, "create", lambda info, config, game: make(monkeypatch, voice_config, HeyGen))
+        getter = lambda: None
+    with pytest.raises(ValueError, match="Daily voice clone limit"):
+        speak_with_service(voice_config, getter, "HeyGen", "MaleNord", "Have you seen Dovahkiin?")
+    if running:
+        assert fake.spoken == [] # refused before the press: no line is made at all
+
+
+def test_a_test_button_plays_a_voice_already_on_the_workspace_while_cloning_is_refused(monkeypatch, voice_config, tmp_path, fake):
+    service = heygen_refusing_with_a_clip(monkeypatch, voice_config, tmp_path, fake)
+    assert service.test_refusal(VoiceSpeaker(gender=0, voice_type="MaleNord")) != ""
+    service._voices.set("malenord", "h9", "old clip") # cloned before from other clips: NPCs keep it meanwhile
+    assert service.test_refusal(VoiceSpeaker(gender=0, voice_type="MaleNord")) == ""
+    assert service.test_refusal(VoiceSpeaker(gender=0, voice_type="MaleOrc")) == "" # no clip: the built-in voice is its voice anyway
+
+
 FULL_HEYGEN = (403, {"error": {"code": "resource_limit_reached", "message": "You've used 2 of 2 voice clones included with a free account. "
                                                                            "Upgrade to a paid plan to create more"}})
 

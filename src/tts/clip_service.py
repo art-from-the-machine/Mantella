@@ -203,6 +203,10 @@ class ClipVoiceService(TTSable):
     def pick_voice(self, speaker: VoiceSpeaker | None, named_voice: str | None = None) -> VoicePick:
         return self._picker.pick(speaker, named_voice)
 
+    def test_refusal(self, speaker: VoiceSpeaker | None, named_voice: str | None = None) -> str:
+        """Why a Test button would hear the service's built-in voice instead of this voice's copy. Empty when it hears the voice"""
+        return ""
+
     def _limits(self) -> VoiceServiceInfo:
         """The service as it clones now: an online service's picked model may take more or less speech than its usual"""
         return self._info

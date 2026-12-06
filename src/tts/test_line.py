@@ -127,15 +127,25 @@ def speak_with_service(config, chat_manager_getter: Callable[[], Any], service_n
         out_path = os.path.join(tempfile.gettempdir(), "voicelines", "test_line.wav")
         os.makedirs(os.path.dirname(out_path), exist_ok=True)
         gender = 1 if voice_type.lower().startswith("female") else 0
-        pick = service.pick_voice(VoiceSpeaker(gender=gender, voice_type=voice_type))
+        speaker = VoiceSpeaker(gender=gender, voice_type=voice_type)
+        check_test_voice(service, speaker)
+        pick = service.pick_voice(speaker)
         if ipa_word is not None and not isinstance(service, ClipVoiceService):
             raise NoSoundSymbols(f"{service_name} doesn't take sound symbols.")
         service.voice_into(text, pick, out_path, use_word_lists, ipa_word, in_conversation=False)
+        check_test_voice(service, speaker) # refused during this press: the line was spoken in the built-in voice
         if as_heard:
             service.finish_line(out_path, pitch=service.pitch_for(pick))
         return out_path
     finally:
         stop(service)
+
+
+def check_test_voice(service: Any, speaker: VoiceSpeaker) -> None:
+    """A Test button plays the voice picked, or says why it can't: never the service's built-in voice in its place without a word"""
+    why = service.test_refusal(speaker) if isinstance(service, ClipVoiceService) else ""
+    if why:
+        raise ValueError(why)
 
 
 def stop(service: Any) -> None:

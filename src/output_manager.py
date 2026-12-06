@@ -636,6 +636,7 @@ class ChatManager:
         """The Test button: one line in a voice type's voice, from one voice service. Returns the sound file.
         *as_heard*: a newer service's line gets the voice's Pitch and the service's Volume, as in game; False leaves it as the service made it.
         *ipa_word*: (word, sound symbols) to say that word by, for Hear it fixed"""
+        from src.tts.test_line import check_test_voice
         service = voice_services.find(service_name)
         if service is None:
             raise ValueError(f"There is no voice service called '{service_name}'.")
@@ -645,8 +646,11 @@ class ChatManager:
             if isinstance(instance, ClipVoiceService):
                 out_path = os.path.join(os.getenv('TMP') or ".", "voicelines", "test_line.wav")
                 os.makedirs(os.path.dirname(out_path), exist_ok=True)
-                pick = instance.pick_voice(VoiceSpeaker(gender=gender, voice_type=voice_type))
+                speaker = VoiceSpeaker(gender=gender, voice_type=voice_type)
+                check_test_voice(instance, speaker)
+                pick = instance.pick_voice(speaker)
                 instance.voice_into(text, pick, out_path, use_word_lists, ipa_word, in_conversation=False)
+                check_test_voice(instance, speaker) # refused during this press: the line was spoken in the built-in voice
                 if as_heard:
                     instance.finish_line(out_path, pitch=instance.pitch_for(pick))
                 return out_path

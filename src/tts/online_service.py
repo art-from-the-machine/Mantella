@@ -503,9 +503,18 @@ class OnlineCloneService(OnlineService):
         gender = speaker.gender if speaker else None
         if pick.clip_path:
             self.__genders[pick.key] = gender
-            if not self.can_copy_voices and not self.voice_ready(pick) and self._voices.get(pick.key) is None:
+            if self.__built_in_for_now(pick):
                 return VoicePick(BUILT_IN, self.built_in_voice(gender), None)
         return pick
+
+    def test_refusal(self, speaker: VoiceSpeaker | None, named_voice: str | None = None) -> str:
+        """Cloning is refused for now and this voice has no copy yet: a Test button would hear the built-in voice, so it says why instead"""
+        pick = super().pick_voice(speaker, named_voice)
+        return self.why_not if pick.clip_path and self.__built_in_for_now(pick) else ""
+
+    def __built_in_for_now(self, pick: VoicePick) -> bool:
+        """Cloning is refused for now, and the voice has no copy to keep using: its NPCs get the built-in voice meanwhile"""
+        return not self.can_copy_voices and not self.voice_ready(pick) and self._voices.get(pick.key) is None
 
     def prepare_voice(self, pick: VoicePick) -> Any:
         """A voice is cloned on the service once; other clips chosen mean cloning again, and the old voice is deleted there"""
