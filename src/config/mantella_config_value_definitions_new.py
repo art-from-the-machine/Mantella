@@ -145,6 +145,20 @@ class MantellaConfigValueDefinitionsNew:
             "",
             []
         ))
+        hidden_category.add_config_value(ConfigValueString(
+            "llm_services",
+            "Your LLM services",
+            "Kept by Mantella: the LLM services saved under Your LLM services on the Game page (name, address, key file, your models). Keys are never kept here.",
+            "",
+            []
+        ))
+        hidden_category.add_config_value(ConfigValueString(
+            "llm_remembered_models",
+            "Models remembered for each LLM service",
+            "Kept by Mantella: for each LLM Service list, the model last picked with each service.",
+            "",
+            []
+        ))
         result.add_base_group(hidden_category)
         
         llm_category = ConfigValueGroup("LLM", "Large Language Model", "Settings for the LLM providers and the LLMs themselves.", on_value_change_callback)

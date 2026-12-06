@@ -67,7 +67,7 @@ class LLMDefinitions:
     def get_llm_api_config_value() -> ConfigValue:
         description = """Selects the LLM service to connect to (either local or via an API).
         
-            If you are connecting to a local service (KoboldCpp, textgenwebui etc), please ensure that the service is running and a model is loaded. You can also ignore the dropdown options and instead enter a custom URL to connect to other LLM services that provide an OpenAI compatible endpoint.
+            If you are connecting to a local service (KoboldCpp, textgenwebui etc), please ensure that the service is running and a model is loaded. Your LLM services from the Game page are in this list too: save any other online service, such as DeepSeek, or an AI program on your PC there once, with its own key. An address typed here is saved there for you.
             After selecting a service, select the model using the option below. Press the *Update* button to load a list of models available from the service.
 
             If you are using an API (OpenAI, OpenRouter, NanoGPT, etc) ensure you have the correct secret key set in the appropriate file for the respective service you are using:
@@ -195,7 +195,7 @@ class LLMDefinitions:
         description = """Allow per-character LLM model overrides for one-on-one conversations.
                         When enabled, individual characters can use different LLM models specified in the character CSV files.
                         You need to add two new columns in the main CSV file and override csv/json files:
-                        - llm_service: specifies the service provider (e.g., "nano", "or").
+                        - llm_service: specifies the service provider (e.g., "nano", "or", "openai", or the name of one of Your LLM services from the Game page, such as "DeepSeek").
                         - model: specifies the model name.
                         The global LLM settings will still be used as the default for characters without specific overrides."""
         return ConfigValueBool("allow_per_character_llm_overrides", "Allow Per-Character LLM Overrides", description, False, tags=[ConfigValueTag.share_row, ConfigValueTag.advanced])
@@ -319,7 +319,7 @@ class LLMDefinitions:
     def get_summary_llm_api_config_value() -> ConfigValue:
         description = """Selects the LLM service to use for generating conversation summaries.
         
-            If you are connecting to a local service (KoboldCpp, textgenwebui etc), please ensure that the service is running and a model is loaded. You can also ignore the dropdown options and instead enter a custom URL to connect to other LLM services that provide an OpenAI compatible endpoint.
+            If you are connecting to a local service (KoboldCpp, textgenwebui etc), please ensure that the service is running and a model is loaded. Your LLM services from the Game page are in this list too: save any other online service, such as DeepSeek, or an AI program on your PC there once, with its own key. An address typed here is saved there for you.
             After selecting a service, select the model using the option below. Press the *Update* button to load a list of models available from the service.
 
             If you are using an API (OpenAI, OpenRouter, etc) ensure you have the correct secret key set in `GPT_SECRET_KEY.txt` for the respective service you are using.
@@ -364,7 +364,7 @@ class LLMDefinitions:
         when_own_model = f" when 'Use Summary Model for {label}' is disabled" if has_summary_option else ""
         description = f"""Selects the LLM service to use for {label}{when_own_model}.
 
-            If you are connecting to a local service (KoboldCpp, textgenwebui etc), please ensure that the service is running and a model is loaded. You can also ignore the dropdown options and instead enter a custom URL to connect to other LLM services that provide an OpenAI compatible endpoint.
+            If you are connecting to a local service (KoboldCpp, textgenwebui etc), please ensure that the service is running and a model is loaded. Your LLM services from the Game page are in this list too: save any other online service, such as DeepSeek, or an AI program on your PC there once, with its own key. An address typed here is saved there for you.
             After selecting a service, select the model using the option below. Press the *Update* button to load a list of models available from the service.
 
             If you are using an API (OpenAI, OpenRouter, etc) ensure you have the correct secret key set in `GPT_SECRET_KEY.txt` for the respective service you are using."""
@@ -415,7 +415,7 @@ class LLMDefinitions:
     def get_multi_npc_llm_api_config_value() -> ConfigValue:
         description = """Selects the LLM service to connect to for multi-NPC conversations (either local or via an API).
         
-            If you are connecting to a local service (KoboldCpp, textgenwebui etc), please ensure that the service is running and a model is loaded. You can also ignore the dropdown options and instead enter a custom URL to connect to other LLM services that provide an OpenAI compatible endpoint.
+            If you are connecting to a local service (KoboldCpp, textgenwebui etc), please ensure that the service is running and a model is loaded. Your LLM services from the Game page are in this list too: save any other online service, such as DeepSeek, or an AI program on your PC there once, with its own key. An address typed here is saved there for you.
             After selecting a service, select the model using the option below. Press the *Update* button to load a list of models available from the service.
 
             If you are using an API (OpenAI, OpenRouter, NanoGPT, etc) ensure you have the correct secret key set in the appropriate file for the respective service you are using:
@@ -581,7 +581,7 @@ class LLMDefinitions:
         description = """Selects the LLM service the Game Master uses to decide who speaks next in multi-NPC Game Master Mode.
             Only used when Multi-NPC Game Master Mode is enabled.
 
-            If you are connecting to a local service (KoboldCpp, textgenwebui etc), please ensure that the service is running and a model is loaded. You can also ignore the dropdown options and instead enter a custom URL to connect to other LLM services that provide an OpenAI compatible endpoint.
+            If you are connecting to a local service (KoboldCpp, textgenwebui etc), please ensure that the service is running and a model is loaded. Your LLM services from the Game page are in this list too: save any other online service, such as DeepSeek, or an AI program on your PC there once, with its own key. An address typed here is saved there for you.
             After selecting a service, select the model using the option below. Press the *Update* button to load a list of models available from the service.
 
             If you are using an API (OpenAI, OpenRouter, NanoGPT, etc) ensure you have the correct secret key set in the appropriate file for the respective service you are using:

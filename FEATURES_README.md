@@ -50,6 +50,7 @@ My question:
 
 **Models and prompts Management**
 
+- [Your LLM Services](#your-llm-services)
 - [Multiple Profile System](#multiple-profile-system)
 - [Prompt Profiles](#prompt-profiles)
 - [Conditional blocks in prompts](#conditional-blocks)
@@ -1009,6 +1010,45 @@ That recreates game data and the rememberer from disk (including lorebook CSVs).
 - After reloading, start a **new** conversation and mention a key (or rely on location / events) to confirm the entry appears under `{lorebook}`.
 - Remember: without `{lorebook}` in the active prompt, entries never show up even if they match.
 
+## Your LLM Services
+
+### What it does
+
+Lets you use any online AI service that works like OpenAI's, such as DeepSeek or Groq, or an AI program on your PC, such as LM Studio or Ollama, next to OpenRouter. You save each one once, with a name, its address and its own key. From then on it's in every **LLM Service** list by that name.
+
+- **Several at once.** Each service keeps its own key, so NPCs can talk through DeepSeek while summaries use Groq.
+- **Its models are listed.** Mantella asks the service which models it has, the same way it asks OpenRouter. Models it doesn't list can be added by name under **Your models**. A model name you type into a **Model** box is kept there too.
+- **Switching keeps your model.** Every **LLM Service** box remembers the model you used with each service, OpenRouter and the other built-in services included. Switch Summary from OpenRouter to Groq and back, and your OpenRouter model is picked again.
+- **Characters can use them.** A character's `llm_service` column takes a saved service's name, for example `DeepSeek` (see [Per-Character LLM and TTS Service](#per-character-llm-and-tts-service)).
+- **Model profiles work for them.** Pick the service in the model profiles' **Service** list.
+
+Asking a service for its model list costs nothing and sends no conversation. Mantella asks when it starts, when you save a service or pick it in a list, and when you press **Update** next to a **Model** list. A program on your PC that you start later shows its models after **Update**.
+
+### Where to find it
+
+**Game** tab → **Your LLM services**, right under **Your keys**. The **LLM Service** lists are on the **Large Language Model** tab, the **Vision** tab (**Custom Vision Model Service**) and in the **Bio Editor**. **Game Master Decision Service** doesn't list them: it only takes decision models.
+
+### Quick start
+
+1. **Game** tab → open **Your LLM services**. **Service to edit** shows **New service**.
+2. Type a **Name** (`DeepSeek`), the **Address** from the service's guide (`https://api.deepseek.com/v1`) and your **Key** from the service's site. For a program on your PC, type its address (LM Studio: `http://localhost:1234/v1`, Ollama: `http://localhost:11434/v1`) and leave **Key** empty.
+3. Press **Add service**. Mantella asks the service for its models and says what it answered:
+   - "DeepSeek answered with 2 models": all set.
+   - "DeepSeek refused the key": check the key on the service's site, paste it again and press **Save**.
+   - "Nothing answered at …": check the address, or that the program on your PC is running with a model loaded.
+   - "DeepSeek answered, but doesn't list its models": add the model names you want under **Your models**, as the service's guide writes them.
+4. **Large Language Model** tab → pick **DeepSeek** in **Single NPC LLM Service** (or any other **LLM Service** list), then a model in the **Model** box under it.
+
+**Good to know**
+
+- To change a saved service's address or key, pick it in **Service to edit**, change the box and press **Save**. An empty **Key** box keeps the saved key.
+- The name can't be changed later. To rename a service, add it again under the new name, switch your lists to it, then remove the old one.
+- A service still picked in an **LLM Service** list can't be removed: **Remove service** says which lists use it. Removing a service also deletes its key.
+- Typing an address straight into an **LLM Service** box saves it as a service, named after the address (for example `api.deepseek.com`). Add its key under **Your LLM services**.
+- Keys are kept in text files next to `GPT_SECRET_KEY.txt` (for DeepSeek, `LLM_DEEPSEEK_SECRET_KEY.txt`), never in `config.ini`, and are never shown again.
+- Some services also list models that can't hold a conversation, such as speech-to-text models. Pick a chat model.
+- Set the **Custom Token Count** of each list you switched to the model's "context length" from the service's guide, unless the service lists it. Otherwise NPCs remember less.
+
 ## Multiple Profile System
 
 ### Use cases
@@ -1457,7 +1497,7 @@ You set it in the character CSV, one row per NPC, with these columns:
 
 | Column | What to write | What it does |
 | --- | --- | --- |
-| `llm_service` | `or` (OpenRouter), `nano` (NanoGPT) or `openai` (OpenAI) | The service this NPC's model comes from |
+| `llm_service` | `or` (OpenRouter), `nano` (NanoGPT), `openai` (OpenAI), or the name of one of [your LLM services](#your-llm-services), e.g. `DeepSeek` | The service this NPC's model comes from |
 | `model` | The model name, as the service spells it, e.g. `deepseek/deepseek-v4-pro-0813` | The model this NPC talks with |
 | `tts_service` | `piper`, `xtts`, `xvasynth` (or `xva`), `pocket`, `elevenlabs` (or `11labs`), `inworld`, `heygen`, `qwen` (or `alibaba`), `boson` (or `higgs`), `iodine`, or the name of one of your [voice setups](#text-to-speech-services) | The voice service this NPC is voiced with. The **Bio Editor**'s **Voice service** list writes it for you |
 | `voice_effect` | The name of a [voice effect](#text-to-speech-services), e.g. `ghost`, or `none` | This NPC's voice effect, instead of the one their race gets. Only an effect ticked under **Voice Effects** is heard. The **Bio Editor**'s **Voice effect** list writes it for you |

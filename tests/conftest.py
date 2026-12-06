@@ -7,6 +7,7 @@ from src.remember.summaries import Summaries
 from src.llm.llm_client import LLMClient
 from src.characters_manager import Characters
 from src.config.config_loader import ConfigLoader
+from src.llm.llm_services import llm_services
 from src.http.http_server import http_server
 from src.http.routes.mantella_route import mantella_route
 from src.ui.start_ui import StartUI
@@ -39,6 +40,8 @@ def default_config(tmp_path: Path) -> ConfigLoader:
     # Not all default values workout of the box
     # Override default config values with known paths from actual config
     default_ish_config = override_default_config_values(default_config, actual_config)
+    # Loading the real config.ini made Your LLM services read and save there: tests use the temporary one
+    llm_services.use(default_ish_config)
 
     return default_ish_config
 

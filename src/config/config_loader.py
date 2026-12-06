@@ -20,7 +20,9 @@ from src.config.stt_carry_over import OLD_STT_KEYS, carried_over_stt
 from src.config.retired_models import CURRENT_FREE_MODEL, replace_retired_models
 from src.config.definitions.log_definitions import RETIRED_LOG_KEYS
 from src.stt_backends.presets import PRESETS as STT_PRESETS
-from src.stt_backends.keys import STT_KEY_FILE, copy_old_key
+from src.stt_backends.keys import CHAT_KEY_FILE, STT_KEY_FILE, copy_old_key
+from src.llm.llm_services import carry_over_typed_addresses, llm_services
+from src.llm.key_file_resolver import OTHER_SERVICE_KEY_FILE
 from src.config.config_values import ConfigValues
 from src.config.mantella_config_value_definitions_new import MantellaConfigValueDefinitionsNew
 from src.config.definitions.language_definitions import LanguageDefinitions
@@ -147,15 +149,26 @@ class ConfigLoader:
         moved_texts, replaced_texts = self.__carry_over_built_in_texts(stored_texts, BuiltInTexts())
         if replaced_texts:
             create_back_up_configini = True # The saved prompts it replaced stay in the backup, also if one was the player's on purpose
+        llm_services.use(self) # Your LLM services: every LLM Service list and request reads them from this config.ini
+        moved_llm_services = self.__carry_over_typed_llm_addresses()
         if create_back_up_configini:
             self.__write_config_state(self.__definitions, True)
-        elif moved_models or has_retired_log_keys or has_retired_models or moved_from_piper or moved_texts:
+        elif moved_models or has_retired_log_keys or has_retired_models or moved_from_piper or moved_texts or moved_llm_services:
             self.__write_config_state(self.__definitions)
 
         self.__is_initial_load = False
         self.__update_config_values_from_current_state()
         self.__has_any_value_changed = False
     
+    def __carry_over_typed_llm_addresses(self) -> bool:
+        """Someone updating: an address typed in an LLM Service list becomes one of Your LLM services, with the key it was using until
+        now (the Other LLM service key, else the one in GPT_SECRET_KEY.txt). True when something changed"""
+        moved = carry_over_typed_addresses(self, llm_services, [OTHER_SERVICE_KEY_FILE, CHAT_KEY_FILE])
+        if moved:
+            log.info("The addresses you typed in LLM Service lists are now saved under Game → Your LLM services, each with its own key: "
+                     + "; ".join(moved) + ".")
+        return bool(moved)
+
     def __use_shared_sections_in_prompts_tab(self) -> None:
         """The Prompts tab's prompts accept the shared sections of the prompt profiles, as a profile's text does (Fallout 4's prompts,
         which have no profiles, don't). They are filled in when the prompt is sent (PromptProfileManager.resolve_prompt)"""

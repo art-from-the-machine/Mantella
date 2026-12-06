@@ -1,11 +1,11 @@
-"""The Other LLM service key: a typed-in address reads its own key file first, the named services keep theirs"""
+"""The old Other LLM service key: an address typed in but not saved as one of Your LLM services (tests/llm/test_llm_services.py) reads
+it first, the named services keep theirs"""
 import pytest
 
 from src.config.config_loader import ConfigLoader
 from src.llm.key_file_resolver import OTHER_SERVICE_KEY_FILE, key_file_resolver
 from src.llm.llm_client import LLMClient
 from src.llm.summary_client import SummaryLLMCLient
-from src.ui.chat_keys_ui import CHAT_KEY_SERVICES, HOW_TO
 
 CHAT_KEY_FILE = "GPT_SECRET_KEY.txt"
 IMAGE_KEY_FILE = "IMAGE_SECRET_KEY.txt"
@@ -55,12 +55,8 @@ def test_a_typed_in_address_without_its_own_key_still_sends_the_chat_key(default
     mantella_folder = tmp_path / "a" / "b" / "c"
     mantella_folder.mkdir(parents=True)
     monkeypatch.setattr("src.utils.resolve_path", lambda: mantella_folder)
+    monkeypatch.chdir(tmp_path) # key files in Mantella's own folder, where the tests run, are out of reach
     (tmp_path / CHAT_KEY_FILE).write_text("sk-openrouter")
     default_config.llm_api = TYPED_ADDRESS
     assert LLMClient(default_config, CHAT_KEY_FILE, IMAGE_KEY_FILE)._api_key == "sk-openrouter"
 
-
-def test_your_keys_has_a_box_that_saves_the_other_service_key():
-    boxes = {service.name: service.key_file for service in CHAT_KEY_SERVICES}
-    assert boxes["Other LLM service"] == OTHER_SERVICE_KEY_FILE
-    assert "**Other LLM service:**" in HOW_TO

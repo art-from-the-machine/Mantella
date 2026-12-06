@@ -45,6 +45,8 @@ from src.ui.bio_editor_memory_files import (
     thoughts_base_dir,
 )
 from src.llm.client_base import ClientBase
+from src.llm.llm_services import RememberedModels, llm_services, normalized as llm_normalized
+from src.ui.llm_services_ui import LLMServiceLists
 from src.logs.log_topic import LogTopic
 from src.logs.topic_logger import get_topic_logger
 
@@ -294,6 +296,7 @@ class StartUI(routeable):
 
     def __generate_bio_editor_page(self):
         config = self._config
+        remembered_models = RememberedModels(config) # the model last used with each service in the Bio Editor's LLM Service list
 
         def _get_game_folder_name() -> str:
             # Use capitalization consistent with Gameable override loader
@@ -895,7 +898,7 @@ class StartUI(routeable):
                 params_editor = gr.Text(value=json.dumps({"max_tokens": 5000}, indent=2), lines=6, label="Parameters (JSON)")
                 with gr.Row():
                     service_dropdown = gr.Dropdown(
-                        choices=["OpenRouter", "OpenAI", "NanoGPT", "KoboldCpp", "textgenwebui"],
+                        choices=LLMServiceLists.choices(), # Mantella's services, then Your LLM services
                         value=config.definitions.get_string_value("bio_llm_api") or config.llm_api,
                         multiselect=False,
                         allow_custom_value=True,
@@ -1331,15 +1334,23 @@ class StartUI(routeable):
                 pattern = re.compile(r"\{\s*(bio|summary|player_description|conversation_history)\s*\}", re.IGNORECASE)
                 return pattern.sub(repl, template_text or "")
 
-            def update_model_list_for_service(service_value: str) -> gr.Dropdown:
+            def update_model_list_for_service(service_value: str, switched: bool = False) -> gr.Dropdown:
+                """*switched*: the service was just changed. Then the model last used with it here is picked, else its default"""
                 try:
                     from src.llm.key_file_resolver import key_file_resolver as _kfr
                     skf = _kfr.get_key_files_for_service(service_value, 'GPT_SECRET_KEY.txt')
                     skf0 = skf[0] if skf else 'GPT_SECRET_KEY.txt'
+                    saved_service = llm_services.find(service_value) if switched else None
+                    if saved_service is not None:
+                        llm_services.ask(saved_service) # picked: ask it again which models it has
                     ml = ClientBase.get_model_list(service_value, skf0, 'openrouter/free', False)
-                    # prefer saved bio_llm_model when available
-                    saved_model = config.definitions.get_string_value("bio_llm_model") or config.llm
-                    sel = saved_model if ml.is_model_in_list(saved_model) else (model_dropdown.value if hasattr(model_dropdown, 'value') and ml.is_model_in_list(model_dropdown.value) else ml.default_model)
+                    if switched:
+                        earlier = remembered_models.get("bio_llm_model", service_value)
+                        sel = earlier if earlier and llm_services.can_pick(service_value, earlier, ml) else ml.default_model
+                    else:
+                        # prefer saved bio_llm_model when available
+                        saved_model = config.definitions.get_string_value("bio_llm_model") or config.llm
+                        sel = saved_model if ml.is_model_in_list(saved_model) else (model_dropdown.value if hasattr(model_dropdown, 'value') and ml.is_model_in_list(model_dropdown.value) else ml.default_model)
                     if not ml.is_model_in_list(sel):
                         sel = ml.default_model
                     return gr.Dropdown(value=sel, choices=ml.available_models, multiselect=False, allow_custom_value=ml.allows_manual_model_input, label="Model")
@@ -1781,9 +1792,17 @@ class StartUI(routeable):
 
             # Persist Bio LLM UI selections into config.ini so they survive restarts
             def on_service_change_persist(new_service: str):
+                """Also the end of Update models. A typed address is saved as one of Your LLM services, shown by its name"""
+                name = llm_services.name_for(new_service)
+                switched = False
                 try:
                     cv = config.definitions.get_config_value_definition("bio_llm_api")
-                    cv.value = new_service
+                    switched = llm_normalized(cv.value) != llm_normalized(name)
+                    if switched:
+                        old_model = config.definitions.get_string_value("bio_llm_model")
+                        remembered_models.keep("bio_llm_model", cv.value, old_model)
+                        llm_services.keep_typed_model(cv.value, str(old_model or "")) # one it doesn't list stays pickable
+                    cv.value = name
                     try:
                         config._ConfigLoader__write_config_state(config.definitions)
                     except Exception:
@@ -1791,10 +1810,21 @@ class StartUI(routeable):
                     config.update_config_loader_with_changed_config_values()
                 except Exception:
                     pass
-                return update_model_list_for_service(new_service)
+                service_update = gr.update(choices=LLMServiceLists.choices(), value=name) if name != new_service else gr.update()
+                return update_model_list_for_service(name, switched), service_update
+
+            def on_update_models(service_value: str):
+                """Update models: a saved service is asked again which models it has, never the list kept from earlier"""
+                saved_service = llm_services.find(service_value)
+                if saved_service is not None:
+                    llm_services.ask(saved_service)
+                return on_service_change_persist(service_value)
 
             def on_model_change_persist(new_model: str):
                 try:
+                    service = config.definitions.get_string_value("bio_llm_api")
+                    remembered_models.keep("bio_llm_model", service, new_model)
+                    llm_services.keep_typed_model(service, str(new_model or ""))
                     cv = config.definitions.get_config_value_definition("bio_llm_model")
                     cv.value = new_model
                     try:
@@ -1885,8 +1915,9 @@ class StartUI(routeable):
             save_prompt_btn.click(save_prompt_profile, inputs=[prompt_editor, new_prompt_name, prompt_selector], outputs=[info_line, prompt_selector, new_prompt_name])
             delete_prompt_btn.click(delete_prompt_profile, inputs=[prompt_selector], outputs=[info_line, prompt_selector, prompt_editor, new_prompt_name])
 
-            service_dropdown.change(on_service_change_persist, inputs=[service_dropdown], outputs=[model_dropdown], show_progress="hidden")
-            update_models_btn.click(on_service_change_persist, inputs=[service_dropdown], outputs=[model_dropdown])
+            service_dropdown.change(on_service_change_persist, inputs=[service_dropdown], outputs=[model_dropdown, service_dropdown], show_progress="hidden")
+            update_models_btn.click(on_update_models, inputs=[service_dropdown], outputs=[model_dropdown, service_dropdown])
+            self.__constructor.llm_service_lists.add(service_dropdown) # Your LLM services on the Game page update its list
             model_dropdown.change(on_model_change_persist, inputs=[model_dropdown], outputs=[model_dropdown], show_progress="hidden")
             apply_profile_checkbox.change(on_apply_profile_change_persist, inputs=[apply_profile_checkbox], outputs=[], show_progress="hidden")
             omit_stop_checkbox.change(on_omit_stop_change_persist, inputs=[omit_stop_checkbox], outputs=[], show_progress="hidden")

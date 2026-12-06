@@ -14,6 +14,7 @@ from src.llm.ai_client import AIClient
 from src.llm.message_thread import message_thread
 from src.llm.messages import Message, ImageMessage, UserMessage
 from src.llm.llm_model_list import LLMModelList
+from src.llm.llm_services import llm_services
 import src.utils as utils
 from src.llm.sonnet_cache_connector import SonnetCacheConnector
 from src.prompt_conditions import apply_model_conditions_to_request
@@ -125,17 +126,7 @@ class ClientBase(AIClient):
         self._response_deadline: float | None = None
         self._image_client = None
         self._sonnet_cache_connector: SonnetCacheConnector | None = None
-
-        if 'https' in self._base_url: # Cloud LLM
-            self._is_local: bool = False
-            api_key = ClientBase._get_api_key(secret_key_files)
-            if api_key:
-                self._api_key = api_key
-            else:
-                self._api_key: str = 'abc123'
-        else: # Local LLM
-            self._is_local: bool = True
-            self._api_key: str = 'abc123'
+        self._is_local, self._api_key = self.__local_and_key(api_url, self._base_url, secret_key_files)
 
         referer = "https://art-from-the-machine.github.io/Mantella/"
         xtitle = "Mantella"
@@ -524,17 +515,8 @@ class ClientBase(AIClient):
                     self._response_timeout = float(response_timeout)
                 
                 # Update API key handling
-                if 'https' in self._base_url:  # Cloud LLM
-                    self._is_local = False
-                    new_api_key = ClientBase._get_api_key(secret_key_files)
-                    if new_api_key:
-                        self._api_key = new_api_key
-                    else:
-                        self._api_key = 'abc123'
-                else:  # Local LLM
-                    self._is_local = True
-                    self._api_key = 'abc123'
-                
+                self._is_local, self._api_key = self.__local_and_key(api_url, self._base_url, secret_key_files)
+
                 # Update token limit for new model
                 self._token_limit = self.__get_token_limit(self._model_name, custom_token_count, self._is_local)
                 
@@ -585,11 +567,22 @@ class ClientBase(AIClient):
             endpoint = endpoints['kobold']
         elif cleaned_api_url_or_name in ['textgenwebui','text-gen-web-ui','textgenerationwebui','text-generation-web-ui']:
             endpoint = endpoints['textgenwebui']
-        else: # if endpoint isn't named, assume it is a direct URL
-            endpoint = api_url_or_name
+        else: # one of Your LLM services, else an address typed in
+            endpoint = llm_services.address_of(api_url_or_name) or api_url_or_name
 
         return endpoint
-    
+
+    @staticmethod
+    def __local_and_key(api_url: str, base_url: str, secret_key_files: list[str]) -> tuple[bool, str]:
+        """Whether the service runs on the player's PC, and the key to send. An online service gets its key. A program on the PC gets
+        none, except one of Your LLM services with a key saved (a home server can ask for one)"""
+        no_key = 'abc123'
+        if 'https' in base_url: # Cloud LLM
+            return False, ClientBase._get_api_key(secret_key_files) or no_key
+        if llm_services.find(api_url) is not None:
+            return True, ClientBase._get_api_key(secret_key_files, show_error=False) or no_key
+        return True, no_key
+
 
     def __get_llm_priority(self, llm: str, priority: str, api_url: str) -> str:
         '''https://openrouter.ai/docs/features/provider-routing'''
@@ -647,7 +640,7 @@ class ClientBase(AIClient):
                 if show_error:
                     # No error sound or pause: the settings page asks for the key once per model list, so a missing key would beep many times at start-up
                     log.warning(f'''No secret key found in {' or '.join(key_files)}.
-Please create a secret key and save it on the settings page: Game tab -> Your keys.
+Please create a secret key and save it on the settings page: Game tab -> Your keys (or Your LLM services, for a service you added there).
 If you are using OpenRouter (default), you can create a secret key in Account -> Keys once you have created an account: https://openrouter.ai/
 If using OpenAI, see here on how to create a secret key: https://help.openai.com/en/articles/4936850-where-do-i-find-my-openai-api-key
 If you are running a model locally, please ensure the service (eg Kobold / Text generation web UI) is selected and running via: http://localhost:4999/ui
@@ -803,7 +796,8 @@ For more information, see here: https://art-from-the-machine.github.io/Mantella/
     @staticmethod
     def get_model_list(service: str, secret_key_file: str, default_model: str = "openrouter/free", is_vision: bool = False) -> LLMModelList:
         if service not in ['OpenAI', 'OpenRouter', 'NanoGPT']:
-            return ClientBase.custom_model_list()
+            # One of Your LLM services: the models it lists, and the ones the player added
+            return llm_services.model_list(service) or ClientBase.custom_model_list()
         try:
             if service == "OpenAI":
                 default_model = "gpt-4o-mini"

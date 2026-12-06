@@ -50,7 +50,7 @@ class VisionDefinitions:
     def get_vision_llm_api_config_value() -> ConfigValue:
         description = """Selects the vision model service to connect to (either local or via an API).
         
-            If you are connecting to a local service (KoboldCpp, textgenwebui etc), please ensure that the service is running and a model is loaded. You can also enter a custom URL to connect to other LLM services that provide an OpenAI compatible endpoint.
+            If you are connecting to a local service (KoboldCpp, textgenwebui etc), please ensure that the service is running and a model is loaded. Your LLM services from the Game page are in this list too: save any other online service, such as DeepSeek, or an AI program on your PC there once, with its own key. An address typed here is saved there for you.
             After selecting a service, select the model using the option below. Press the *Update* button to load a list of models available from the service.
 
             Some services require an API secret key. This secret key either needs to be set in your `GPT_SECRET_KEY.txt` file, or by creating a new text file called `IMAGE_SECRET_KEY.txt` in the same folder as `GPT_SECRET_KEY.txt` and adding the API key there."""

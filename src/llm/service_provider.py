@@ -200,9 +200,30 @@ class OpenAIServiceProvider(LLMServiceProvider):
     
     def get_api_url(self) -> str:
         return "OpenAI"
-    
+
     def get_secret_key_files(self, fallback_key_file: str) -> List[str]:
         return [fallback_key_file]
+
+
+class SavedServiceProvider(OpenAIServiceProvider):
+    """One of Your LLM services, named in a character's llm_service column (e.g. DeepSeek). Its client is built the same way as
+    OpenAI's, with the service's own address and key"""
+
+    def __init__(self, name: str) -> None:
+        self.__name = name
+
+    def get_service_name(self) -> str:
+        return self.__name
+
+    def get_display_name(self) -> str:
+        return self.__name
+
+    def get_api_url(self) -> str:
+        return self.__name # ClientBase turns the name into the service's address
+
+    def get_secret_key_files(self, fallback_key_file: str) -> List[str]:
+        from src.llm.llm_services import llm_services
+        return llm_services.key_files_of(self.__name) or []
 
 
 class LLMServiceProviderFactory:
@@ -222,7 +243,13 @@ class LLMServiceProviderFactory:
         normalized = str(service_name).strip().lower()
         if normalized in ('nan', 'none', 'null', ''):
             return None
-        return self._providers.get(normalized)
+        provider = self._providers.get(normalized)
+        if provider is None: # one of Your LLM services, by its name
+            from src.llm.llm_services import llm_services
+            saved = llm_services.find(service_name)
+            if saved is not None:
+                return SavedServiceProvider(saved.name)
+        return provider
     
     def register_provider(self, provider: LLMServiceProvider) -> None:
         """Register a new service provider"""
@@ -236,10 +263,7 @@ class LLMServiceProviderFactory:
         """Check if a service is supported"""
         if not service_name:
             return False
-        normalized = str(service_name).strip().lower()
-        if normalized in ('nan', 'none', 'null', ''):
-            return False
-        return normalized in self._providers
+        return self.get_provider(service_name) is not None
 
 
 # Global factory instance

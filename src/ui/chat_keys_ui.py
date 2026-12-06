@@ -1,6 +1,6 @@
-"""Your keys, at the top of the Game page: a box for the OpenRouter key, one for the NanoGPT key and one for a service whose address
-the player typed in an LLM Service box. Each key goes in the text file Mantella reads it from (GPT_SECRET_KEY.txt, NANOGPT_SECRET_KEY.txt,
-OTHER_LLM_SECRET_KEY.txt), never in config.ini, and is never shown again: the box only says a key is saved"""
+"""Your keys, at the top of the Game page: a box for the OpenRouter key and one for the NanoGPT key. Each key goes in the text file
+Mantella reads it from (GPT_SECRET_KEY.txt, NANOGPT_SECRET_KEY.txt), never in config.ini, and is never shown again: the box only says a
+key is saved. Any other service, with its own key, is added under Your LLM services, right below (llm_services_ui.py)"""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -8,7 +8,6 @@ from dataclasses import dataclass
 import gradio as gr
 
 from src.config.config_loader import ConfigLoader
-from src.llm.key_file_resolver import OTHER_SERVICE_KEY_FILE
 from src.stt_backends.keys import CHAT_KEY_FILE, read_key, save_key
 from src.logs.log_topic import LogTopic
 from src.logs.topic_logger import get_topic_logger
@@ -32,10 +31,6 @@ def how_to_line(service: ChatKeyService) -> str:
 CHAT_KEY_SERVICES = (
     ChatKeyService("OpenRouter", CHAT_KEY_FILE, "https://openrouter.ai/settings/keys"),
     ChatKeyService("NanoGPT", "NANOGPT_SECRET_KEY.txt", "https://nano-gpt.com/api"),
-    ChatKeyService("Other LLM service", OTHER_SERVICE_KEY_FILE,
-                   how_to="for an online service whose address you typed in an **LLM Service** box (it starts with `https://`), such as DeepSeek. "
-                          "Make a key on that service's site, paste it in its box and press **Save key**. "
-                          "Every typed-in address uses this one key, so use one such service at a time."),
 )
 
 SAVED_PLACEHOLDER = "A key is saved. Paste a new one to replace it."
@@ -45,7 +40,8 @@ HOW_TO = "\n".join(
     + ["- The key works from your next line in game. No restart needed.",
        "- Once saved, a key is never shown again: the box only says a key is saved.",
        f"- The OpenRouter key and an OpenAI key share one file ({CHAT_KEY_FILE}): saving one replaces the other.",
-       f"- Until NanoGPT or another LLM service has its own key, it uses the one in {CHAT_KEY_FILE}.",
+       f"- Until NanoGPT has its own key, it uses the one in {CHAT_KEY_FILE}.",
+       "- Another online service, such as DeepSeek: add it under **Your LLM services**, right below, with its own key.",
        "- A program on your PC (KoboldCpp, LM Studio, Ollama…) needs no key."])
 
 

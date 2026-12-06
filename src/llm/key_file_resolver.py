@@ -6,7 +6,8 @@ Provides a clean OOP interface for determining which API key files to use for ea
 from typing import List
 from abc import ABC, abstractmethod
 
-# The key of a service whose address the player typed in an LLM Service box (the Other LLM service key box on the Game page)
+# The old shared key of every address typed in an LLM Service box. Its box is gone: each of Your LLM services has a key of its own, and this
+# file is only read for an address not saved as one, and once when typed addresses move over (llm_services.carry_over_typed_addresses)
 OTHER_SERVICE_KEY_FILE = 'OTHER_LLM_SECRET_KEY.txt'
 
 
@@ -82,7 +83,14 @@ class KeyFileResolver:
         """
         # Normalize service name
         normalized_service = service.lower().strip().replace(' ', '').replace('-', '')
-        
+
+        # One of Your LLM services: its own key file only
+        if normalized_service not in self._strategies:
+            from src.llm.llm_services import llm_services
+            saved_key_files = llm_services.key_files_of(service)
+            if saved_key_files is not None:
+                return saved_key_files
+
         # Get appropriate strategy
         strategy = self._strategies.get(normalized_service, self._default_strategy)
         

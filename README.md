@@ -171,7 +171,7 @@ You need a strong graphics card, because Skyrim and the AI share its memory. Wit
 1. Install a program that runs AI models on your PC, and start it with a model loaded. Start it before Skyrim each time.
 2. When you load the model, set its context size (how much text it reads at once) to at least 8192. Mantella's requests are long: the NPC's bio, what they remember and the conversation so far.
 3. On the settings page, open the **Large Language Model** tab. Set **Single NPC LLM Service**, **Multi-NPC & Radiant LLM Service** and **Summary LLM Service** to your program, as in the table below. Summaries are what NPCs remember after a talk.
-4. In each of their **Model** boxes, type the name of the model you loaded, as your program shows it. **Update** only lists the models of online services, not the ones on your PC.
+4. In each of their **Model** boxes, pick the model you loaded. LM Studio, Ollama and llama.cpp list their models once you've added them (see below). KoboldCpp and textgenwebui don't: type the model's name as your program shows it.
 5. The Game Master, which picks who speaks in group conversations, Shout, NPC Events and NPC Initiative, uses OpenRouter out of the box. To run it on your PC too, turn off **Use Decision Model for Game Master**, set **Game Master LLM Service** to your program and type your model in **Game Master Model**.
 6. Open **Advanced** at the bottom of the tab. Set **Single NPC Custom Token Count**, **Multi-NPC & Radiant Custom Token Count**, **Summary Custom Token Count** and **Game Master Custom Token Count** to the context size you loaded, for example 8192. Mantella can't tell a local model's size and uses 4096 otherwise.
 
@@ -183,7 +183,7 @@ You need a strong graphics card, because Skyrim and the AI share its memory. Wit
 | [Ollama](https://ollama.com) | Type `http://localhost:11434/v1` |
 | [llama.cpp](https://github.com/ggml-org/llama.cpp) server | Type `http://localhost:8080/v1` |
 
-Any other program that offers an OpenAI-style server works too: type the address it shows, ending in `/v1`. Mantella sends no key to a program on your PC.
+To add a program from the table, or any other that offers an OpenAI-style server: **Game** tab → **Your LLM services** → type a **Name** (for example `LM Studio`) and the **Address** it shows, ending in `/v1`, then press **Add service**. Leave **Key** empty. It then shows by that name in every **LLM Service** list. Typing the address straight into an **LLM Service** box works too: Mantella saves it there for you, named after the address (`localhost:1234`).
 
 </details>
 
@@ -198,22 +198,26 @@ The service has to say "OpenAI-compatible" in its guide. From its site you need 
 
 Then, on the settings page:
 
-1. **Save the key.** **Game** tab → **Your keys** → paste it in **Other LLM service key** → **Save key**.
-2. **Point Mantella at the service.** On the **Large Language Model** tab, every box named **… LLM Service** can use it. In each one you want to switch, delete what's there and type the address. Switch as many as you like: the rest keep using OpenRouter.
-3. **Pick the model.** In the **Model** box under each one you switched, type the model's name exactly as the service's guide writes it. The **Update** button can't list these models.
+1. **Save the service.** **Game** tab → **Your LLM services**. Type a **Name** (for example `DeepSeek`), the **Address** and the **Key**, then press **Add service**. Mantella asks the service which models it has and says what it answered. "Refused the key" or "Nothing answered" means the key or the address is wrong.
+2. **Pick it.** On the **Large Language Model** tab, every box named **… LLM Service** now lists it by name. Pick it in each one you want to switch. Switch as many as you like: the rest keep using OpenRouter.
+3. **Pick the model.** The **Model** box under each one you switched lists the service's models. If the service doesn't list them, type the model's name exactly as the service's guide writes it. Mantella keeps it under **Your models**, so it's listed next time.
 4. **Say how much the model can read.** Open **Advanced** at the bottom of the tab. For each one you switched, set its **Custom Token Count** to the "context length" in the service's guide. If you skip this, NPCs remember less.
 
 **Example:** NPCs talk with DeepSeek, and summaries stay on OpenRouter's free models.
 
 | Where | What to put |
 | --- | --- |
-| **Your keys** → **Other LLM service key** | Your DeepSeek key |
-| **Single NPC LLM Service** | `https://api.deepseek.com` |
+| **Your LLM services** → **Name** | `DeepSeek` |
+| **Your LLM services** → **Address** | `https://api.deepseek.com` |
+| **Your LLM services** → **Key** | Your DeepSeek key |
+| **Single NPC LLM Service** | `DeepSeek` |
 | **Single NPC Model** | `deepseek-v4-flash` |
 | **Single NPC Custom Token Count**  | The context length on DeepSeek's Models & Pricing page  |
 
 Good to know:
-- You can use only one such service at a time, because they all share the one key box.
+- Save as many services as you like, each with its own key, and use them side by side, for example DeepSeek for conversations and Groq for summaries.
+- Each **LLM Service** box remembers your model for every service. Switch to another service and back, and your model is picked again.
+- Typing an address straight into an **LLM Service** box saves it under **Your LLM services** too, named after the address. Add its key there.
 
 </details>
 
@@ -1097,7 +1101,7 @@ The AI isn't answering. Removed the original Mantella? Your key went with it: sa
 <details>
 <summary><b>AI on my own PC: no models show after pressing Update</b></summary>
 
-Start your AI program with a model loaded before Skyrim, and check that the address in the **LLM Service** box matches the one the program shows.
+Start your AI program with a model loaded, then press **Update** again. Check that the address under **Game** → **Your LLM services** matches the one the program shows.
 
 </details>
 

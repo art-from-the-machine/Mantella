@@ -41,6 +41,8 @@ from src.stt_backends.model_lists import speech_models
 from src.stt_backends.presets import ONLINE_PRESETS, takes_name_list
 from src.ui.stt_ui import render_key_box, render_stt_test
 from src.ui.chat_keys_ui import render_chat_keys
+from src.ui.llm_services_ui import LLMServiceLists, LLMServicesUI
+from src.llm.llm_services import SERVICE_SETTINGS, RememberedModels, is_address, llm_services, normalized
 from src.logs.log_topic import LogTopic
 from src.logs.topic_logger import get_topic_logger
 
@@ -151,10 +153,17 @@ class SettingsUIConstructor(ConfigValueVisitor):
         self.__inside_setting: dict[str, Callable[[], None]] = {} # By identifier: draws more inside that setting's box, under its controls
         self.__action_list_defaults: dict[str, Any] = {} # By identifier: the Default button of each Actions list, wired by __link_action_lists
         self.__second_in_row = False # The setting drawn now is the right one of two side by side: its help opens to the left
+        self.__llm_service_lists = LLMServiceLists() # every LLM Service list: they all offer Your LLM services
+        self.__llm_services_ui: LLMServicesUI | None = None # Your LLM services, on the Game page
 
     @property
     def config_value_to_ui_element(self) -> dict[ConfigValue, gr.Column]:
         return self.__config_value_to_ui_element
+
+    @property
+    def llm_service_lists(self) -> LLMServiceLists:
+        """Every LLM Service list on the page, the Bio Editor's too: Your LLM services updates them all"""
+        return self.__llm_service_lists
     
     def get_profile_manager(self) -> ModelProfileManager:
         """Lazily initialize and return the profile manager"""
@@ -248,6 +257,12 @@ class SettingsUIConstructor(ConfigValueVisitor):
             }
         }
         
+        for identifier in SERVICE_SETTINGS: # the LLM page's LLM Service lists
+            selection = self.__identifier_to_config_value.get(identifier)
+            if isinstance(selection, ConfigValueSelection):
+                self.__llm_service_lists.add(self.__config_value_to_ui_element.get(selection), selection=selection)
+        remembered = RememberedModels(self.__config_loader) if self.__config_loader is not None else None
+
         for model_id, service_id in self.__model_dependencies:
             model_config = self.__identifier_to_config_value.get(model_id)
             service_config = self.__identifier_to_config_value.get(service_id)
@@ -271,6 +286,35 @@ class SettingsUIConstructor(ConfigValueVisitor):
                                 # Return updated model dropdown
                                 return update_func()
                             return on_service_change
+
+                        def create_llm_service_change_handler(model_cfg, service_cfg, handler_cfg, service_dropdown):
+                            """An LLM Service list that offers Your LLM services: a typed address is saved as one, and the Model list
+                            picks the model last used with the new service in this list (else its default)"""
+                            box = model_cfg.identifier
+                            last = {"service": service_cfg.value}
+                            def on_service_change(new_service_value):
+                                name = llm_services.name_for(new_service_value)
+                                if normalized(name) == normalized(last["service"]): # the same service: nothing to switch
+                                    return [gr.update(), *self.__llm_service_lists.no_updates()]
+                                if remembered is not None:
+                                    remembered.keep(box, last["service"], model_cfg.value)
+                                llm_services.keep_typed_model(last["service"], str(model_cfg.value or "")) # one it doesn't list stays pickable
+                                last["service"] = name
+                                service_cfg.value = name
+                                model_update = self.__create_model_dropdown(model_cfg, handler_cfg, switched_to=name, remembered=remembered)
+                                if is_address(new_service_value): # typed in: saved as one of Your LLM services, shown by its name everywhere
+                                    gr.Info(f"Saved as {name} under Game → Your LLM services. Add its key there.")
+                                    return [model_update, *self.__llm_service_lists.updates({id(service_dropdown): name})]
+                                return [model_update, *self.__llm_service_lists.no_updates()]
+                            return on_service_change
+
+                        def create_model_change_handler(model_cfg, service_cfg):
+                            """The model picked in a list is remembered for its service, and a typed name joins Your models"""
+                            def on_model_change(new_model):
+                                if remembered is not None:
+                                    remembered.keep(model_cfg.identifier, service_cfg.value, new_model)
+                                llm_services.keep_typed_model(service_cfg.value, str(new_model or ""))
+                            return on_model_change
                         
                         update_func = create_update_function(model_config, handler)
                         change_handler = create_change_handler(model_config, service_config, update_func)
@@ -306,6 +350,15 @@ class SettingsUIConstructor(ConfigValueVisitor):
                                     outputs=model_ui,
                                     show_progress="hidden"
                                 )
+                        elif service_config.identifier in SERVICE_SETTINGS:
+                            service_ui.change(
+                                create_llm_service_change_handler(model_config, service_config, handler, service_ui),
+                                inputs=service_ui,
+                                outputs=[model_ui, *self.__llm_service_lists.dropdowns],
+                                show_progress="hidden"
+                            )
+                            model_ui.change(create_model_change_handler(model_config, service_config), inputs=model_ui, outputs=None,
+                                            show_progress="hidden")
                         else:
                             service_ui.change(
                                 change_handler,
@@ -313,6 +366,9 @@ class SettingsUIConstructor(ConfigValueVisitor):
                                 outputs=model_ui,
                                 show_progress="hidden"
                             )
+
+        if self.__llm_services_ui is not None:
+            self.__llm_services_ui.wire(self.__llm_service_lists)
         
         # Set up automatic profile loading for model profiles  
         # This will be handled by the standard model dependency system above, 
@@ -362,9 +418,14 @@ class SettingsUIConstructor(ConfigValueVisitor):
                     show_progress="hidden"
                 )
     
-    def __create_model_dropdown(self, model_config: ConfigValue, handler: ModelConfig) -> gr.Dropdown:
-        """Create a model dropdown for the given config and handler"""
+    def __create_model_dropdown(self, model_config: ConfigValue, handler: ModelConfig, switched_to: str | None = None,
+                                remembered: RememberedModels | None = None) -> gr.Dropdown:
+        """Create a model dropdown for the given config and handler. *switched_to*: the list's service was just switched to this one. Then
+        the model last used with it in this list is picked (*remembered*), else the service's default, never the old service's model"""
         service: str = self.__identifier_to_config_value[handler["dependent_config"]].value
+        saved_service = llm_services.find(service) if switched_to is not None else None
+        if saved_service is not None:
+            llm_services.ask(saved_service) # picked in a list: ask it again which models it has
         # Choose appropriate secret key file based on service and model type
         if model_config.identifier == 'vision_model':
             secret_key_file = 'IMAGE_SECRET_KEY.txt'
@@ -377,6 +438,14 @@ class SettingsUIConstructor(ConfigValueVisitor):
         is_vision = True if model_config.identifier == 'vision_model' else False
         model_list = handler["model_list_getter"](service, secret_key_file, default_model, is_vision)
         selected_model = model_config.value
+        if switched_to is not None:
+            earlier = remembered.get(model_config.identifier, switched_to) if remembered is not None else None
+            if earlier and llm_services.can_pick(switched_to, earlier, model_list): # not one the service has since dropped
+                selected_model = earlier
+            elif not (model_config.identifier in SUMMARY_FALLBACK_MODEL_IDS and not selected_model):
+                selected_model = model_list.default_model
+            if selected_model and model_config.value != selected_model:
+                model_config.value = selected_model
         # Leave an unselected summary-fallback model empty instead of replacing it with the default model
         if model_config.identifier in SUMMARY_FALLBACK_MODEL_IDS and not selected_model:
             selected_model = None
@@ -774,14 +843,16 @@ class SettingsUIConstructor(ConfigValueVisitor):
             return result
 
         selected_model, initial_model_list = get_models_for_service(selected_service, selected_model)
+        profile_services = ("OpenRouter", "OpenAI", "NanoGPT")
         with gr.Row():
             service_ui = gr.Dropdown(
                 value=selected_service,
-                choices=["OpenRouter", "OpenAI", "NanoGPT"],
+                choices=LLMServiceLists.choices(profile_services), # and Your LLM services
                 allow_custom_value=False,
                 label="Service"
             )
             model_ui = make_model_dropdown(selected_model, initial_model_list)
+        self.__llm_service_lists.add(service_ui, profile_services)
 
         slot_inputs: list[Any] = []
         initial_slots = self.get_profile_manager().get_profile_slots(selected_service, selected_model)
@@ -1657,6 +1728,8 @@ class SettingsUIConstructor(ConfigValueVisitor):
             gr.Markdown(config_value.description)
         if config_value.identifier == "Game" and self.__config_loader is not None: # Your keys, at the top of the Game page
             render_chat_keys(self.__config_loader)
+            self.__llm_services_ui = LLMServicesUI(self.__config_loader)
+            self.__llm_services_ui.render()
 
         has_advanced_values = False
         has_basic_values = False
@@ -2445,6 +2518,11 @@ class SettingsUIConstructor(ConfigValueVisitor):
 
         def update_model_list() -> gr.Dropdown:
             current_config = self.__identifier_to_config_value[config_value.identifier]
+            handler = special_handlers.get(config_value.identifier)
+            if handler:
+                saved_service = llm_services.find(self.__identifier_to_config_value[handler["dependent_config"]].value)
+                if saved_service is not None:
+                    llm_services.ask(saved_service) # Update: ask the service again, never the list kept from earlier
             return create_input_component(current_config)
 
         stt_preset = next((p for p in ONLINE_PRESETS if p.model_setting == config_value.identifier), None)
@@ -2497,6 +2575,8 @@ class SettingsUIConstructor(ConfigValueVisitor):
             # Default handling for non-special cases
             if config_value.identifier in ("tts_service", "tts_backup_service"):
                 TTSDefinitions.refresh_voice_service_options(config_value) # the player's voice setups are listed too
+            if config_value.identifier in SERVICE_SETTINGS:
+                config_value.set_options(LLMServiceLists.choices()) # Your LLM services are listed too
             choices = config_value.options
             if config_value.option_labels:
                 # (shown text, saved option): the dropdown shows the label, and the option is still what is saved. A saved value no
