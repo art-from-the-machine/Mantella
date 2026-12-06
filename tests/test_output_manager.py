@@ -520,7 +520,7 @@ def _enable_sequential_one_on_one(config: ConfigLoader, models: list[str]):
 def _patch_pool_clients(output_manager: ChatManager, monkeypatch, clients_by_model: dict[str, MockAIClient]):
     created: list[str] = []
 
-    def fake_create(selection):
+    def fake_create(selection, *_):
         created.append(selection.model)
         client = clients_by_model[selection.model]
         client.model_name = selection.model
@@ -648,7 +648,7 @@ def test_pool_selection_does_not_reuse_client_that_only_matches_config_default(o
 
     created: list[str] = []
 
-    def fake_create(selection):
+    def fake_create(selection, *_):
         created.append(selection.model)
         replacement = MockAIClient()
         replacement.service_name = selection.service
@@ -680,7 +680,7 @@ def test_pool_selection_reuses_live_client_when_it_is_the_selected_model(output_
     live_client._request_params = {"temperature": 0.7}
     output_manager._ChatManager__client = live_client
 
-    def fail_if_created(selection):
+    def fail_if_created(selection, *_):
         raise AssertionError(f"Should reuse live client, not create {selection.model}")
 
     monkeypatch.setattr(output_manager, "_get_or_create_random_client", fail_if_created)
@@ -708,7 +708,7 @@ def test_pool_selection_does_not_reuse_live_client_when_params_differ(output_man
 
     created: list[str] = []
 
-    def fake_create(selection):
+    def fake_create(selection, *_):
         created.append(selection.model)
         replacement = MockAIClient()
         replacement.model_name = selection.model

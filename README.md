@@ -173,7 +173,7 @@ You need a strong graphics card, because Skyrim and the AI share its memory. Wit
 3. On the settings page, open the **Large Language Model** tab. Set **Single NPC LLM Service**, **Multi-NPC & Radiant LLM Service** and **Summary LLM Service** to your program, as in the table below. Summaries are what NPCs remember after a talk.
 4. In each of their **Model** boxes, pick the model you loaded. LM Studio, Ollama and llama.cpp list their models once you've added them (see below). KoboldCpp and textgenwebui don't: type the model's name as your program shows it.
 5. The Game Master, which picks who speaks in group conversations, Shout, NPC Events and NPC Initiative, uses OpenRouter out of the box. To run it on your PC too, turn off **Use Decision Model for Game Master**, set **Game Master LLM Service** to your program and type your model in **Game Master Model**.
-6. Open **Advanced** at the bottom of the tab. Set **Single NPC Custom Token Count**, **Multi-NPC & Radiant Custom Token Count**, **Summary Custom Token Count** and **Game Master Custom Token Count** to the context size you loaded, for example 8192. Mantella can't tell a local model's size and uses 4096 otherwise.
+6. Open **Advanced** at the bottom of the tab. Set **Single NPC Custom Token Count**, **Multi-NPC & Radiant Custom Token Count**, **Summary Custom Token Count** and **Game Master Custom Token Count** to the context size you loaded, for example 8192. Mantella can't tell a local model's size and uses 64000 otherwise, far more than a model on your PC can read, so long conversations go wrong or fail.
 
 | Program | What to put in the LLM Service box |
 | --- | --- |
@@ -201,7 +201,7 @@ Then, on the settings page:
 1. **Save the service.** **Game** tab → **Your LLM services**. Type a **Name** (for example `DeepSeek`), the **Address** and the **Key**, then press **Add service**. Mantella asks the service which models it has and says what it answered. "Refused the key" or "Nothing answered" means the key or the address is wrong.
 2. **Pick it.** On the **Large Language Model** tab, every box named **… LLM Service** now lists it by name. Pick it in each one you want to switch. Switch as many as you like: the rest keep using OpenRouter.
 3. **Pick the model.** The **Model** box under each one you switched lists the service's models. If the service doesn't list them, type the model's name exactly as the service's guide writes it. Mantella keeps it under **Your models**, so it's listed next time.
-4. **Say how much the model can read.** Open **Advanced** at the bottom of the tab. For each one you switched, set its **Custom Token Count** to the "context length" in the service's guide. If you skip this, NPCs remember less.
+4. **Say how much the model can read.** Open **Advanced** at the bottom of the tab. For each one you switched, set its **Custom Token Count** to the "context length" in the service's guide. Mantella uses 64000 otherwise: if the model reads less, long conversations fail.
 
 **Example:** NPCs talk with DeepSeek, and summaries stay on OpenRouter's free models.
 
@@ -218,6 +218,22 @@ Good to know:
 - Save as many services as you like, each with its own key, and use them side by side, for example DeepSeek for conversations and Groq for summaries.
 - Each **LLM Service** box remembers your model for every service. Switch to another service and back, and your model is picked again.
 - Typing an address straight into an **LLM Service** box saves it under **Your LLM services** too, named after the address. Add its key there.
+
+</details>
+
+<details>
+<summary><b>Optional: Use Player2</b></summary>
+
+[Player2](https://player2.game) is an app you install and sign in to. It has a free model, and you can pay for others with its credits (joules). You don't need a key.
+
+1. Install the Player2 app, sign in, and start it before Skyrim each time.
+2. On the settings page, open the **Large Language Model** tab. Set **Single NPC LLM Service** (and any other **LLM Service** list you like) to **Player2**.
+3. Leave its **Model** at **Picked in the Player2 app** to use the model chosen in the Player2 app: the free model, unless you picked another there. Or pick one of Player2's models in the list. Models marked "(Player2 supporters)" need a Player2 supporter plan.
+4. To also turn your speech into text through Player2: **Speech-to-Text** tab → **Speech-to-Text Service** → **Online Service**, then **Online Service** → **Player2**.
+
+Good to know:
+- Player2's free model thinks before it answers, and the thinking counts against `max_tokens` in the parameters boxes, such as **Single NPC Parameters**. Mantella's defaults are fine. If you lowered it below a few hundred, raise it again or replies get cut off.
+- While Mantella uses Player2, it tells the Player2 app so once a minute. Player2 counts Mantella's use from it.
 
 </details>
 

@@ -42,6 +42,7 @@ HOW_TO = "\n".join(
        f"- The OpenRouter key and an OpenAI key share one file ({CHAT_KEY_FILE}): saving one replaces the other.",
        f"- Until NanoGPT has its own key, it uses the one in {CHAT_KEY_FILE}.",
        "- Another online service, such as DeepSeek: add it under **Your LLM services**, right below, with its own key.",
+       "- Player2 needs no key: start the Player2 app and sign in.",
        "- A program on your PC (KoboldCpp, LM Studio, Ollama…) needs no key."])
 
 

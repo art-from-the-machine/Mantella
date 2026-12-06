@@ -843,7 +843,7 @@ class SettingsUIConstructor(ConfigValueVisitor):
             return result
 
         selected_model, initial_model_list = get_models_for_service(selected_service, selected_model)
-        profile_services = ("OpenRouter", "OpenAI", "NanoGPT")
+        profile_services = ("OpenRouter", "OpenAI", "NanoGPT", "Player2")
         with gr.Row():
             service_ui = gr.Dropdown(
                 value=selected_service,

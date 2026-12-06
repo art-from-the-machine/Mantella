@@ -226,6 +226,22 @@ class SavedServiceProvider(OpenAIServiceProvider):
         return llm_services.key_files_of(self.__name) or []
 
 
+class Player2ServiceProvider(OpenAIServiceProvider):
+    """Player2, named in a character's llm_service column. The Player2 app on the player's PC: no key, the player is signed in there"""
+
+    def get_service_name(self) -> str:
+        return "player2"
+
+    def get_display_name(self) -> str:
+        return "Player2"
+
+    def get_api_url(self) -> str:
+        return "Player2"
+
+    def get_secret_key_files(self, fallback_key_file: str) -> List[str]:
+        return []
+
+
 class LLMServiceProviderFactory:
     """Factory for creating and managing LLM service providers"""
     
@@ -234,6 +250,7 @@ class LLMServiceProviderFactory:
             "or": OpenRouterServiceProvider(),
             "nano": NanoGPTServiceProvider(),
             "openai": OpenAIServiceProvider(),
+            "player2": Player2ServiceProvider(),
         }
     
     def get_provider(self, service_name: str) -> LLMServiceProvider | None:

@@ -32,6 +32,7 @@ class OpenAIStyleFormat(ServiceFormat):
         if self.names_field:
             data.extend((self.names_field, name) for name in names_within(names))
         headers = {"Authorization": f"Bearer {self.key}"} if self.key else {}
+        headers.update(self.extra_headers)
         return {"files": {"file": ("audio.wav", sound, "audio/wav")}, "data": data, "headers": headers}
 
     def _text(self, body: Any) -> str:

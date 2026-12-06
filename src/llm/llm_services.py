@@ -1,6 +1,6 @@
 """Your LLM services: online LLM services, or AI programs on the player's PC, saved once under a name of the player's own, with their
 address, their own key and the model names the player added. Saved services show by name in every LLM Service list, next to
-Mantella's own services (OpenRouter, OpenAI, NanoGPT, KoboldCpp, textgenwebui).
+Mantella's own services (OpenRouter, OpenAI, NanoGPT, Player2, KoboldCpp, textgenwebui).
 
 The services are kept in the hidden setting llm_services of config.ini, their keys in text files next to GPT_SECRET_KEY.txt (never in
 config.ini). RememberedModels keeps, for each LLM Service list, the model last picked with each service"""
@@ -25,10 +25,10 @@ log = get_topic_logger(LogTopic.MODELS_AND_PROFILES)
 
 SERVICES_SETTING = "llm_services"
 REMEMBERED_SETTING = "llm_remembered_models"
-BUILT_IN_SERVICES = ("OpenRouter", "OpenAI", "NanoGPT", "KoboldCpp", "textgenwebui")
+BUILT_IN_SERVICES = ("OpenRouter", "OpenAI", "NanoGPT", "Player2", "KoboldCpp", "textgenwebui")
 # Names a saved service can't have: Mantella's own services, the other spellings Mantella takes for them, and their short names in the
 # character files and model profiles ("or", "nano")
-RESERVED_NAMES = {"openrouter", "openai", "nanogpt", "koboldcpp", "kobold", "textgenwebui", "textgen", "textgenerationwebui", "or", "nano"}
+RESERVED_NAMES = {"openrouter", "openai", "nanogpt", "player2", "koboldcpp", "kobold", "textgenwebui", "textgen", "textgenerationwebui", "or", "nano"}
 # Names a character file's llm_service column reads as empty (no override), in normalized form: such a service could never be picked there
 EMPTY_NAMES = {"none", "nan", "null", "na", "n/a", "#n/a", "#na", "#n/an/a", "<na>", "1.#ind", "1.#qnan"}
 # The LLM Service lists that offer saved services. Not game_master_decision_service: decision models are a different kind of model

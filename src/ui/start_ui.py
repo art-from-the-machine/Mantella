@@ -45,6 +45,7 @@ from src.ui.bio_editor_memory_files import (
     thoughts_base_dir,
 )
 from src.llm.client_base import ClientBase
+from src.llm import player2
 from src.llm.llm_services import RememberedModels, llm_services, normalized as llm_normalized
 from src.ui.llm_services_ui import LLMServiceLists
 from src.logs.log_topic import LogTopic
@@ -1276,6 +1277,7 @@ class StartUI(routeable):
                             config.custom_token_count,
                             skf,
                             response_timeout=config.llm_response_timeout,
+                            player2_feature=player2.REFLECTIONS,
                         )
                     language_name = getattr(config, "language", "English") or "English"
                     player_name = (player_name_text or "").strip() or "the player"

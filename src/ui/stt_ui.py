@@ -27,6 +27,7 @@ TEST_NAMES = ("Balgruuf", "Proventus", "Dragonsreach")
 SAVED_PLACEHOLDER = "A key is saved. Paste a new one to replace it."
 CHAT_KEY_PLACEHOLDER = f"Your chat key from {CHAT_KEY_FILE} is used. Paste a key to use another one."
 EMPTY_PLACEHOLDER = "Paste your key here"
+PLAYER2_PLACEHOLDER = "No key needed: start the Player2 app and sign in."
 KEY_HELP = ("Each service keeps its own key, in a text file named after it next to GPT_SECRET_KEY.txt, never in config.ini. "
             "Once saved, the key is never shown again: the box only says a key is saved.")
 TEST_INTRO = "Check the service above with a short recording, without starting the game."
@@ -70,10 +71,12 @@ def key_file_for(online_service: str | None, custom: bool) -> str:
 
 def placeholder_for(online_service: str | None, custom: bool, llm_api: str = "") -> str:
     """What the empty Key box says: a key of its own is saved, the chat key is used (OpenAI with OpenAI), or nothing yet"""
+    preset = None if custom else find(online_service or "")
+    if preset is not None and preset.player2:
+        return PLAYER2_PLACEHOLDER
     key_file = key_file_for(online_service, custom)
     if key_file and read_key(key_file):
         return SAVED_PLACEHOLDER
-    preset = None if custom else find(online_service or "")
     if preset is not None and key_for(preset, llm_api)[1] == CHAT_KEY_FILE:
         return CHAT_KEY_PLACEHOLDER
     return EMPTY_PLACEHOLDER
@@ -117,6 +120,9 @@ def render_key_box(online_service_ui: Any | None, refresh_running_key: Callable[
         return gr.update(value="", placeholder=placeholder_for(service, custom, llm_api_getter())), ""
 
     def on_save(key: str, service: str | None = None):
+        picked = None if custom else find(service or "")
+        if picked is not None and picked.player2:
+            return gr.update(value=""), PLAYER2_PLACEHOLDER
         saved, message = save_from_box(key_file_for(service, custom), key)
         if not saved:
             return gr.update(), message

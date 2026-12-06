@@ -75,7 +75,7 @@ def test_a_saved_service_gets_its_own_key_file_and_shows_in_every_list(default_c
     assert service is not None and message == "Saved DeepSeek."
     assert service.key_file == "LLM_DEEPSEEK_SECRET_KEY.txt"
     assert (keys_folder / service.key_file).read_text().strip() == "sk-deepseek"
-    assert LLMServiceLists.choices() == ["OpenRouter", "OpenAI", "NanoGPT", "KoboldCpp", "textgenwebui", "DeepSeek"]
+    assert LLMServiceLists.choices() == ["OpenRouter", "OpenAI", "NanoGPT", "Player2", "KoboldCpp", "textgenwebui", "DeepSeek"]
     # Kept in config.ini, never with the key
     stored = default_config.definitions.get_config_value_definition("llm_services").value
     assert "DeepSeek" in stored and "sk-deepseek" not in stored

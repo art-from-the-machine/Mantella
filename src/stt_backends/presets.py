@@ -48,6 +48,7 @@ class STTPreset:
     model_list: str = "" # where Update finds the service's speech models; "" keeps the suggestions
     model_words: tuple[str, ...] = () # the service's model list keeps only names with one of these
     timeout: float = DEFAULT_TIMEOUT_SECONDS
+    player2: bool = False # the Player2 app on this PC: its address is read when used, no key, Mantella's Game Client Id with each request
 
 
 PC_PRESETS: tuple[STTPreset, ...] = (
@@ -90,6 +91,8 @@ ONLINE_PRESETS: tuple[STTPreset, ...] = (
               ("openai/gpt-transcribe", "openai/whisper-large-v3-turbo", "deepgram/nova-3", "mistralai/voxtral-mini-transcribe-3-0"),
               base_address="https://openrouter.ai/api/v1", key_file="OPENROUTER_SECRET_KEY.txt", chat_service="OpenRouter", online=True,
               sends_prompt=False, model_list=OPENROUTER_MODEL_LIST),
+    # Player2: the Player2 app the player is signed in to, in OpenAI's form. Whisper-1 is its one speech model
+    STTPreset("Player2", OPENAI_STYLE, "stt_model_player2", "whisper-1", ("whisper-1",), online=True, player2=True),
 )
 
 PRESETS: tuple[STTPreset, ...] = PC_PRESETS + ONLINE_PRESETS
@@ -143,7 +146,7 @@ class STTChoice:
     def identity(self) -> tuple:
         """Changes when a new backend is needed"""
         p = self.preset
-        return (p.name, p.kind, p.base_address, self.model, tuple(sorted(self.settings.items())), p.timeout, p.sends_prompt, p.names_field)
+        return (p.name, p.kind, p.base_address, self.model, tuple(sorted(self.settings.items())), p.timeout, p.sends_prompt, p.names_field, p.player2)
 
 
 def chosen(config) -> STTChoice:

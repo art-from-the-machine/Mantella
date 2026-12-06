@@ -103,9 +103,11 @@ class ServiceFormat(SpeechBackend):
     ENDING = "" # added to a base address, e.g. /audio/transcriptions
 
     def __init__(self, service: str, address: str, model: str, key: str = "", key_file: str = "", needs_key: bool = False,
-                 sends_prompt: bool = True, default_model: str = "", timeout: float = DEFAULT_TIMEOUT_SECONDS, names_field: str = "") -> None:
+                 sends_prompt: bool = True, default_model: str = "", timeout: float = DEFAULT_TIMEOUT_SECONDS, names_field: str = "",
+                 extra_headers: dict[str, str] | None = None) -> None:
         """*service*: the name in messages. *needs_key*: an online service, where no key means no request at all.
-        *sends_prompt*: sends the hint sentence. *names_field*: sends each name as its own field of this name instead"""
+        *sends_prompt*: sends the hint sentence. *names_field*: sends each name as its own field of this name instead.
+        *extra_headers*: sent with each request too, such as Player2's Game Client Id"""
         self.service = service
         self.url = endpoint(address, self.ENDING)
         self.model = model
@@ -116,10 +118,18 @@ class ServiceFormat(SpeechBackend):
         self.default_model = default_model
         self.timeout = timeout or DEFAULT_TIMEOUT_SECONDS
         self.names_field = names_field
+        self.extra_headers = dict(extra_headers or {})
         self.takes_hint = sends_prompt or bool(names_field)
 
     def set_key(self, key: str) -> None:
         self.key = key
+
+    def _is_player2(self) -> bool:
+        return "player2-game-key" in self.extra_headers
+
+    @property
+    def uses_player2(self) -> bool:
+        return self._is_player2()
 
     def _request(self, sound: bytes, hint: str, names: list[str], language: str) -> dict[str, Any]:
         """The requests.post arguments besides the address and time limit: params, data, files, headers"""
@@ -173,6 +183,9 @@ class ServiceFormat(SpeechBackend):
                 response = None
                 if attempt == 0:
                     continue
+                if self._is_player2():
+                    from src.llm import player2
+                    raise SpeechError(UNREACHABLE, f"{player2.NOT_RUNNING} Typing still works. ({type(e).__name__})") from e
                 raise SpeechError(UNREACHABLE, f"Could not reach {self.service} at {self.url} ({type(e).__name__}). Check the internet connection, "
                                   "or that the program at that address is running.") from e
             if response.status_code >= 500 and attempt == 0:
@@ -196,6 +209,9 @@ class ServiceFormat(SpeechBackend):
                 raise SpeechError(FAILED, f"{self.service} answered in a form Mantella doesn't know. {fix}")
         said = _excerpt(response, self.key)
         lowered = said.lower()
+        if self._is_player2() and status in (401, 402, 429):
+            from src.llm import player2
+            raise SpeechError(KEY_REFUSED, f"{player2.problem(status)} ({said})")
         if status in (401, 403):
             raise SpeechError(KEY_REFUSED, f"{self.service} refused the key. Check the key in {self._where_key_goes()}. ({said})")
         if status == 402 or (status == 429 and ("quota" in lowered or "credit" in lowered or "billing" in lowered)):

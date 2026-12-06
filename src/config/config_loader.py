@@ -48,6 +48,12 @@ log = get_topic_logger(LogTopic.STARTUP)
 VOICE_SERVICE_KEYS = ("tts_service", "tts_backup_service")
 SECRET_WORDS = ("key", "token", "password", "secret") # a setting whose identifier or name has one of these is never written to the log
 
+# The Custom Token Count settings, raised once from the old default by __raise_old_token_counts
+TOKEN_COUNT_SETTINGS = ("custom_token_count", "multi_npc_custom_token_count", "game_master_custom_token_count", "summary_custom_token_count",
+                        "thoughts_custom_token_count", "reflection_custom_token_count", "npc_event_custom_token_count",
+                        "fallback_custom_token_count", "advanced_actions_custom_token_count", "vision_custom_token_count")
+
+
 class ConfigLoader:
     def __init__(self, mygame_folder_path: str, file_name='config.ini', game_override: GameEnum | None = None, prompt_profiles_path: str | None = None):
         # Started by the game, or from where the game would start it (e.g. from Mod Organizer 2): the game's folders are worked out from where Mantella.exe is
@@ -151,15 +157,41 @@ class ConfigLoader:
             create_back_up_configini = True # The saved prompts it replaced stay in the backup, also if one was the player's on purpose
         llm_services.use(self) # Your LLM services: every LLM Service list and request reads them from this config.ini
         moved_llm_services = self.__carry_over_typed_llm_addresses()
+        raised_token_counts = self.__raise_old_token_counts()
         if create_back_up_configini:
             self.__write_config_state(self.__definitions, True)
-        elif moved_models or has_retired_log_keys or has_retired_models or moved_from_piper or moved_texts or moved_llm_services:
+        elif moved_models or has_retired_log_keys or has_retired_models or moved_from_piper or moved_texts or moved_llm_services or raised_token_counts:
             self.__write_config_state(self.__definitions)
 
         self.__is_initial_load = False
         self.__update_config_values_from_current_state()
         self.__has_any_value_changed = False
     
+    def __raise_old_token_counts(self) -> bool:
+        """Someone updating: each Custom Token Count still at the old default of 4096 becomes the new one, 64000, once. A count the player
+        set to anything else is kept, and so is 4096 set again later. True when something changed (the marker is set on the first start)"""
+        from src.config.definitions.llm_definitions import DEFAULT_TOKEN_COUNT, OLD_DEFAULT_TOKEN_COUNT
+        try:
+            marker = self.__definitions.get_config_value_definition("token_counts_raised")
+        except Exception:
+            return False # definitions without it (Fallout 4's)
+        if marker.value:
+            return False
+        raised = []
+        for identifier in TOKEN_COUNT_SETTINGS:
+            try:
+                setting = self.__definitions.get_config_value_definition(identifier)
+            except Exception:
+                continue
+            if setting.value == OLD_DEFAULT_TOKEN_COUNT:
+                setting.value = DEFAULT_TOKEN_COUNT
+                raised.append(setting.name)
+        marker.value = True
+        if raised:
+            log.info(f"Raised from 4096 to {DEFAULT_TOKEN_COUNT}, so NPCs remember more: {', '.join(raised)}. "
+                     "If you run a model on your PC with a smaller context, set these back to its context size on the Large Language Model tab.")
+        return True
+
     def __carry_over_typed_llm_addresses(self) -> bool:
         """Someone updating: an address typed in an LLM Service list becomes one of Your LLM services, with the key it was using until
         now (the Other LLM service key, else the one in GPT_SECRET_KEY.txt). True when something changed"""

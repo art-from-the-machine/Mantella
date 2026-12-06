@@ -62,6 +62,13 @@ class DecensorPlacementEnum(Enum):
             self.END_AS_SYSTEM: "End of request, as system",
         }[self]
 
+# What a Custom Token Count is when the player hasn't set one. It was 4096 until December 2026, which made NPCs forget early with most
+# models: config.ini moves a count still at the old default up once (ConfigLoader)
+DEFAULT_TOKEN_COUNT = 64000
+OLD_DEFAULT_TOKEN_COUNT = 4096
+MIN_TOKEN_COUNT = 4096
+
+
 class LLMDefinitions:
     @staticmethod
     def get_llm_api_config_value() -> ConfigValue:
@@ -72,8 +79,9 @@ class LLMDefinitions:
 
             If you are using an API (OpenAI, OpenRouter, NanoGPT, etc) ensure you have the correct secret key set in the appropriate file for the respective service you are using:
             - OpenAI/OpenRouter: `GPT_SECRET_KEY.txt`
-            - NanoGPT: `NANOGPT_SECRET_KEY.txt` (or `GPT_SECRET_KEY.txt` as fallback)"""
-        return ConfigValueSelection("llm_api","Single NPC LLM Service",description, "OpenRouter", ["OpenRouter", "OpenAI", "NanoGPT", "KoboldCpp", "textgenwebui"], allows_free_edit=True, tags=[ConfigValueTag.basic, ConfigValueTag.share_row])
+            - NanoGPT: `NANOGPT_SECRET_KEY.txt` (or `GPT_SECRET_KEY.txt` as fallback)
+            Player2 needs no key: start the Player2 app and sign in. Leave the model at Picked in the Player2 app for the model chosen there (the free model unless you picked another), or pick one of Player2's models."""
+        return ConfigValueSelection("llm_api","Single NPC LLM Service",description, "OpenRouter", ["OpenRouter", "OpenAI", "NanoGPT", "Player2", "KoboldCpp", "textgenwebui"], allows_free_edit=True, tags=[ConfigValueTag.basic, ConfigValueTag.share_row])
 
     @staticmethod
     def get_model_config_value() -> ConfigValue:
@@ -157,7 +165,7 @@ class LLMDefinitions:
         description = """If the model chosen is not recognised by Mantella, the token count for the given model will default to this number.
                     If this is not the correct token count for your chosen model, you can change it here.
                     Keep in mind that if this number is greater than the actual token count of the model, then Mantella will crash if a given conversation exceeds the model's token limit."""
-        return ConfigValueInt("custom_token_count","Single NPC Custom Token Count",description, 4096, 4096, 9999999, tags=[ConfigValueTag.advanced], row_group="token_count_row")
+        return ConfigValueInt("custom_token_count","Single NPC Custom Token Count",description, DEFAULT_TOKEN_COUNT, MIN_TOKEN_COUNT, 9999999, tags=[ConfigValueTag.advanced], row_group="token_count_row")
     
     @staticmethod
     def get_wait_time_buffer_config_value() -> ConfigValue:
@@ -325,7 +333,7 @@ class LLMDefinitions:
             If you are using an API (OpenAI, OpenRouter, etc) ensure you have the correct secret key set in `GPT_SECRET_KEY.txt` for the respective service you are using.
             
             By default, summaries use the same LLM as conversations. Configure this to use a different (potentially cheaper) model for summaries."""
-        return ConfigValueSelection("summary_llm_api","Summary LLM Service",description, "OpenRouter", ["OpenRouter", "OpenAI", "NanoGPT", "KoboldCpp", "textgenwebui"], allows_free_edit=True, tags=[ConfigValueTag.basic, ConfigValueTag.share_row])
+        return ConfigValueSelection("summary_llm_api","Summary LLM Service",description, "OpenRouter", ["OpenRouter", "OpenAI", "NanoGPT", "Player2", "KoboldCpp", "textgenwebui"], allows_free_edit=True, tags=[ConfigValueTag.basic, ConfigValueTag.share_row])
 
     @staticmethod
     def get_summary_model_config_value() -> ConfigValue:
@@ -341,7 +349,7 @@ class LLMDefinitions:
         description = """If the summary model chosen is not recognised by Mantella, the token count for the given model will default to this number.
                     If this is not the correct token count for your chosen model, you can change it here.
                     Keep in mind that if this number is greater than the actual token count of the model, then Mantella will crash if a given conversation exceeds the model's token limit."""
-        return ConfigValueInt("summary_custom_token_count","Summary Custom Token Count",description, 4096, 4096, 9999999, tags=[ConfigValueTag.advanced], row_group="token_count_row")
+        return ConfigValueInt("summary_custom_token_count","Summary Custom Token Count",description, DEFAULT_TOKEN_COUNT, MIN_TOKEN_COUNT, 9999999, tags=[ConfigValueTag.advanced], row_group="token_count_row")
 
     @staticmethod
     def get_summary_llm_params_config_value() -> ConfigValue:
@@ -368,7 +376,7 @@ class LLMDefinitions:
             After selecting a service, select the model using the option below. Press the *Update* button to load a list of models available from the service.
 
             If you are using an API (OpenAI, OpenRouter, etc) ensure you have the correct secret key set in `GPT_SECRET_KEY.txt` for the respective service you are using."""
-        return ConfigValueSelection(f"{key}_llm_api",f"{label} LLM Service",description, "OpenRouter", ["OpenRouter", "OpenAI", "NanoGPT", "KoboldCpp", "textgenwebui"], allows_free_edit=True, tags=[ConfigValueTag.basic, ConfigValueTag.share_row])
+        return ConfigValueSelection(f"{key}_llm_api",f"{label} LLM Service",description, "OpenRouter", ["OpenRouter", "OpenAI", "NanoGPT", "Player2", "KoboldCpp", "textgenwebui"], allows_free_edit=True, tags=[ConfigValueTag.basic, ConfigValueTag.share_row])
 
     @staticmethod
     def get_memory_task_model_config_value(key: str, label: str, has_summary_option: bool = True, default_model: str = "openrouter/free") -> ConfigValue:
@@ -385,7 +393,7 @@ class LLMDefinitions:
         if has_summary_option:
             description += f"""
                     Only used when 'Use Summary Model for {label}' is disabled."""
-        return ConfigValueInt(f"{key}_custom_token_count",f"{label} Custom Token Count",description, 4096, 4096, 9999999, tags=[ConfigValueTag.advanced], row_group="memory_token_count_row")
+        return ConfigValueInt(f"{key}_custom_token_count",f"{label} Custom Token Count",description, DEFAULT_TOKEN_COUNT, MIN_TOKEN_COUNT, 9999999, tags=[ConfigValueTag.advanced], row_group="memory_token_count_row")
 
     @staticmethod
     def get_memory_task_llm_params_config_value(key: str, label: str, has_summary_option: bool = True) -> ConfigValue:
@@ -421,7 +429,7 @@ class LLMDefinitions:
             If you are using an API (OpenAI, OpenRouter, NanoGPT, etc) ensure you have the correct secret key set in the appropriate file for the respective service you are using:
             - OpenAI/OpenRouter: `GPT_SECRET_KEY.txt`
             - NanoGPT: `NANOGPT_SECRET_KEY.txt` (or `GPT_SECRET_KEY.txt` as fallback)"""
-        return ConfigValueSelection("multi_npc_llm_api","Multi-NPC & Radiant LLM Service",description, "OpenRouter", ["OpenRouter", "OpenAI", "NanoGPT", "KoboldCpp", "textgenwebui"], allows_free_edit=True, tags=[ConfigValueTag.basic, ConfigValueTag.share_row])
+        return ConfigValueSelection("multi_npc_llm_api","Multi-NPC & Radiant LLM Service",description, "OpenRouter", ["OpenRouter", "OpenAI", "NanoGPT", "Player2", "KoboldCpp", "textgenwebui"], allows_free_edit=True, tags=[ConfigValueTag.basic, ConfigValueTag.share_row])
 
     @staticmethod
     def get_multi_npc_model_config_value() -> ConfigValue:
@@ -438,7 +446,7 @@ class LLMDefinitions:
         description = """If the multi-NPC model chosen is not recognised by Mantella, the token count for the given model will default to this number.
                     If this is not the correct token count for your chosen model, you can change it here.
                     Keep in mind that if this number is greater than the actual token count of the model, then Mantella will crash if a given conversation exceeds the model's token limit."""
-        return ConfigValueInt("multi_npc_custom_token_count","Multi-NPC & Radiant Custom Token Count",description, 4096, 4096, 9999999, tags=[ConfigValueTag.advanced], row_group="token_count_row")
+        return ConfigValueInt("multi_npc_custom_token_count","Multi-NPC & Radiant Custom Token Count",description, DEFAULT_TOKEN_COUNT, MIN_TOKEN_COUNT, 9999999, tags=[ConfigValueTag.advanced], row_group="token_count_row")
 
     @staticmethod
     def get_multi_npc_llm_params_config_value() -> ConfigValue:
@@ -587,7 +595,7 @@ class LLMDefinitions:
             If you are using an API (OpenAI, OpenRouter, NanoGPT, etc) ensure you have the correct secret key set in the appropriate file for the respective service you are using:
             - OpenAI/OpenRouter: `GPT_SECRET_KEY.txt`
             - NanoGPT: `NANOGPT_SECRET_KEY.txt` (or `GPT_SECRET_KEY.txt` as fallback)"""
-        return ConfigValueSelection("game_master_llm_api","Game Master LLM Service",description, "OpenRouter", ["OpenRouter", "OpenAI", "NanoGPT", "KoboldCpp", "textgenwebui"], allows_free_edit=True, tags=[ConfigValueTag.basic, ConfigValueTag.share_row])
+        return ConfigValueSelection("game_master_llm_api","Game Master LLM Service",description, "OpenRouter", ["OpenRouter", "OpenAI", "NanoGPT", "Player2", "KoboldCpp", "textgenwebui"], allows_free_edit=True, tags=[ConfigValueTag.basic, ConfigValueTag.share_row])
 
     @staticmethod
     def get_game_master_model_config_value() -> ConfigValue:
@@ -670,7 +678,7 @@ class LLMDefinitions:
     def get_game_master_custom_token_count_config_value() -> ConfigValue:
         description = """If the Game Master model chosen is not recognised by Mantella, the token count for the given model will default to this number.
                     Only used when Multi-NPC Game Master Mode is enabled."""
-        return ConfigValueInt("game_master_custom_token_count","Game Master Custom Token Count",description, 4096, 4096, 9999999, tags=[ConfigValueTag.advanced], row_group="token_count_row")
+        return ConfigValueInt("game_master_custom_token_count","Game Master Custom Token Count",description, DEFAULT_TOKEN_COUNT, MIN_TOKEN_COUNT, 9999999, tags=[ConfigValueTag.advanced], row_group="token_count_row")
 
     @staticmethod
     def get_game_master_llm_params_config_value() -> ConfigValue:

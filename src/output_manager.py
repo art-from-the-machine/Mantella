@@ -52,6 +52,7 @@ from src.actions.tool_request import ToolRequest
 from src.actions.action_rules import LOOK
 from src.llm.key_file_resolver import key_file_resolver
 from src.llm.sonnet_cache_connector import SonnetCacheConnector
+from src.llm import player2
 from src.games.gameable import Gameable
 from src.tts.ttsable import TTSable
 from src.tts.clip_service import ClipVoiceService, NoSoundSymbols
@@ -217,11 +218,12 @@ class ChatManager:
         self.__per_character_clients.clear()
         log.debug("Cleared per-character LLM client cache")
     
-    def _get_or_create_random_client(self, selection) -> AIClient:
+    def _get_or_create_random_client(self, selection, player2_feature: str = player2.CONVERSATION) -> AIClient:
         """Get or create a cached client for random LLM selection.
         
         Args:
             selection: LLMSelection object with service, model, parameters, etc.
+            player2_feature: with Player2, the Mantella feature the client's requests are for
             
         Returns:
             AIClient: Cached or newly created client for the selected LLM
@@ -229,7 +231,7 @@ class ChatManager:
         # Create cache key based on service, model, and parameters hash (stable JSON encoding)
         params_json = json.dumps(selection.parameters or {}, sort_keys=True, separators=(",", ":"))
         params_hash = hashlib.md5(params_json.encode()).hexdigest()[:8]
-        cache_key = f"random_{selection.service}_{selection.model}_{params_hash}"
+        cache_key = f"random_{selection.service}_{selection.model}_{params_hash}_{player2_feature}"
         
         # Return cached client if available
         if cache_key in self.__per_character_clients:
@@ -246,6 +248,7 @@ class ChatManager:
                 selection.token_count,
                 selected_secret_key_files,
                 response_timeout=self.__config.llm_response_timeout,
+                player2_feature=player2_feature,
             )
             try:
                 # Respect global config toggle for Sonnet prompt caching when using OpenRouter
@@ -295,7 +298,7 @@ class ChatManager:
                     f"Reusing live LLM client for pool selection: {selection.service}/{selection.model}"
                 )
                 return client
-        return self._get_or_create_random_client(selection)
+        return self._get_or_create_random_client(selection, player2.GROUP_CONVERSATION if is_multi_npc else player2.CONVERSATION)
 
     def _select_next_sequential_client(self, is_multi_npc: bool) -> AIClient | None:
         """Advance the sequential pool and return a client, skipping models that fail to construct."""
@@ -373,7 +376,7 @@ class ChatManager:
             token_count=fallback_token_count,
             from_profile=True
         )
-        return self._get_or_create_random_client(selection)
+        return self._get_or_create_random_client(selection, getattr(base_client, "player2_feature", player2.CONVERSATION))
 
     def _get_fallback_client(self) -> AIClient | None:
         """The Fallback model for a reply the LLM service rejected or didn't answer in time, or None when it is off or cannot be created"""
@@ -391,7 +394,7 @@ class ChatManager:
                 token_count=config.fallback_custom_token_count,
                 from_profile=profile is not None
             )
-            return self._get_or_create_random_client(selection)
+            return self._get_or_create_random_client(selection, player2.FALLBACK)
         except Exception as e:
             models_and_profiles_log.error(f"Could not use the Fallback model {config.fallback_llm_api}/{config.fallback_llm}: {e}")
             return None
@@ -942,7 +945,7 @@ class ChatManager:
                 token_count=config.advanced_actions_custom_token_count,
                 from_profile=profile is not None
             )
-            return self._get_or_create_random_client(selection)
+            return self._get_or_create_random_client(selection, player2.ACTIONS)
         except Exception as e:
             actions_log.error(f"Could not use the Advanced Actions model {config.advanced_actions_llm_api}/{config.advanced_actions_llm}: {e}")
             return None

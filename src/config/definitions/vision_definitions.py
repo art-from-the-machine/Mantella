@@ -4,6 +4,7 @@ from src.config.types.config_value_bool import ConfigValueBool
 from src.config.types.config_value_int import ConfigValueInt
 from src.config.types.config_value_selection import ConfigValueSelection
 from src.config.types.config_value_string import ConfigValueString
+from src.config.definitions.llm_definitions import DEFAULT_TOKEN_COUNT, MIN_TOKEN_COUNT
 
 class VisionDefinitions:
     @staticmethod
@@ -54,7 +55,7 @@ class VisionDefinitions:
             After selecting a service, select the model using the option below. Press the *Update* button to load a list of models available from the service.
 
             Some services require an API secret key. This secret key either needs to be set in your `GPT_SECRET_KEY.txt` file, or by creating a new text file called `IMAGE_SECRET_KEY.txt` in the same folder as `GPT_SECRET_KEY.txt` and adding the API key there."""
-        options = ["OpenRouter", "OpenAI", "NanoGPT", "KoboldCpp", "textgenwebui"]
+        options = ["OpenRouter", "OpenAI", "NanoGPT", "Player2", "KoboldCpp", "textgenwebui"]
         return ConfigValueSelection("vision_llm_api", "Custom Vision Model Service", description, "OpenRouter", options, allows_free_edit=True, tags=[ConfigValueTag.advanced])
     
     @staticmethod
@@ -70,7 +71,7 @@ class VisionDefinitions:
         description = """If the vision model chosen is not recognised by Mantella, the token count for the given model will default to this number.
                     If this is not the correct token count for your chosen model, you can change it here.
                     Keep in mind that if this number is greater than the actual token count of the model, then Mantella will crash if a given conversation exceeds the model's token limit."""
-        return ConfigValueInt("vision_custom_token_count", "Custom Vision Model Token Count", description, 4096, 4096, 9999999, tags=[ConfigValueTag.advanced])
+        return ConfigValueInt("vision_custom_token_count", "Custom Vision Model Token Count", description, DEFAULT_TOKEN_COUNT, MIN_TOKEN_COUNT, 9999999, tags=[ConfigValueTag.advanced])
     
     @staticmethod
     def get_vision_llm_params_config_value() -> ConfigValue:

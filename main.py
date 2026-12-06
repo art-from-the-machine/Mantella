@@ -11,6 +11,7 @@ from src.logs.log_topic import LogTopic
 from src.logs.topic_logger import get_topic_logger
 from src.ui.start_ui import StartUI
 from src.ui.ui_files_folder import use_own_ui_files_folder
+from src.llm import player2
 
 MANTELLA_VERSION = '1.0.1'
 
@@ -38,6 +39,7 @@ def main():
             language_info=language_info
         )
         conversation.start_loading_in_background()
+        player2.start_check_in() # Player2 counts Mantella's usage minutes from it, while Mantella uses Player2
         use_own_ui_files_folder() # before the page is built: test sounds from the last run are removed
         ui = StartUI(config)
         config_reload = config_route(config)

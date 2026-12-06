@@ -26,6 +26,13 @@ def build_backend(choice: STTChoice, config, chat_key_file: str = CHAT_KEY_FILE)
             from src.stt_backends.elevenlabs_style import ElevenLabsStyleFormat as Format
         else:
             from src.stt_backends.openai_style import OpenAIStyleFormat as Format
+        if preset.player2:
+            from src.llm import player2
+            backend = Format(preset.name, player2.address() + player2.STT_PATH, choice.model, "", "", needs_key=False,
+                             sends_prompt=preset.sends_prompt, default_model=preset.default_model, timeout=preset.timeout,
+                             names_field=preset.names_field, extra_headers=player2.headers())
+            player2.register(backend) # the check-in runs while it's in use
+            return backend
         key, _ = key_for(preset, getattr(config, "llm_api", ""), chat_key_file)
         return Format(preset.name, preset.base_address, choice.model, key, preset.key_file, needs_key=preset.online,
                       sends_prompt=preset.sends_prompt, default_model=preset.default_model, timeout=preset.timeout,

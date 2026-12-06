@@ -32,6 +32,7 @@ from src.games.fallout4 import Fallout4
 from src.games.skyrim import Skyrim
 from src.games import new_npc_bios
 from src.llm.sonnet_cache_connector import SonnetCacheConnector
+from src.llm import player2
 from src.quest_tags.tracker import QuestTagTracker
 from src.heard_lines.heard_lines_receiver import GameHeardLinesReceiver, HeardLinesReceiver
 from src.heard_lines.heard_lines_store import HeardLinesStore, JsonHeardLinesStore
@@ -119,6 +120,7 @@ class GameStateManager:
                 config.multi_npc_custom_token_count,
                 multi_npc_secret_key_files,
                 response_timeout=config.llm_response_timeout,
+                player2_feature=player2.GROUP_CONVERSATION,
             )
             self._attach_sonnet_cache(multi_npc_client, config, "multi-NPC client (diff settings)")
         elif config.apply_profile_multi_npc:
@@ -155,6 +157,7 @@ class GameStateManager:
                 config.custom_token_count,
                 multi_npc_secret_key_files,
                 response_timeout=config.llm_response_timeout,
+                player2_feature=player2.GROUP_CONVERSATION,
             )
             self._attach_sonnet_cache(multi_npc_client, config, "multi-NPC client (profiled main settings)")
         else:
@@ -362,6 +365,7 @@ class GameStateManager:
                     config.multi_npc_custom_token_count,
                     multi_npc_secret_key_files,
                     response_timeout=config.llm_response_timeout,
+                    player2_feature=player2.GROUP_CONVERSATION,
                 )
                 self._attach_sonnet_cache(multi_npc_client, config, "multi-NPC hot-swap client (diff settings)")
             elif config.apply_profile_multi_npc:
@@ -398,6 +402,7 @@ class GameStateManager:
                     config.custom_token_count,
                     multi_npc_secret_key_files,
                     response_timeout=config.llm_response_timeout,
+                    player2_feature=player2.GROUP_CONVERSATION,
                 )
                 self._attach_sonnet_cache(multi_npc_client, config, "multi-NPC hot-swap client (profiled main settings)")
             else:
@@ -508,6 +513,7 @@ class GameStateManager:
                             multi_npc_selection.token_count,
                             multi_npc_secret_key_files,
                             response_timeout=config.llm_response_timeout,
+                            player2_feature=player2.GROUP_CONVERSATION,
                         )
                         self._attach_sonnet_cache(multi_npc_conversation_client, config, "random multi-NPC hot-swap client")
                         # Update the chat manager with the randomly selected multi-NPC client
@@ -644,6 +650,7 @@ class GameStateManager:
                     multi_npc_selection.token_count,
                     multi_npc_secret_key_files,
                     response_timeout=self.__config.llm_response_timeout,
+                    player2_feature=player2.GROUP_CONVERSATION,
                 )
                 
                 self._attach_sonnet_cache(multi_npc_conversation_client, self.__config, "random multi-NPC client")
@@ -1266,6 +1273,7 @@ class GameStateManager:
                     config.npc_event_custom_token_count,
                     key_file_resolver.get_key_files_for_service(config.npc_event_llm_api, self.__api_file),
                     response_timeout=config.llm_response_timeout,
+                    player2_feature=player2.NPC_EVENTS,
                 )
             except Exception as e:
                 game_master_log.error(f"Could not create the NPC Event generator client: {e}")
@@ -1321,6 +1329,7 @@ class GameStateManager:
                 config.summary_custom_token_count,
                 summary_secret_key_files,
                 response_timeout=config.llm_response_timeout,
+                player2_feature=player2.SUMMARIES,
             )
 
         if config.apply_profile_summaries:
@@ -1354,6 +1363,7 @@ class GameStateManager:
                 config.custom_token_count,
                 summary_secret_key_files,
                 response_timeout=config.llm_response_timeout,
+                player2_feature=player2.SUMMARIES,
             )
 
         return None
@@ -1365,7 +1375,7 @@ class GameStateManager:
             return summary_client
         return GameStateManager.__create_memory_task_client(
             "private thoughts", config.thoughts_llm_api, config.thoughts_llm, config.thoughts_llm_params,
-            config.thoughts_custom_token_count, config.apply_profile_thoughts, config, api_file, log_prefix)
+            config.thoughts_custom_token_count, config.apply_profile_thoughts, config, api_file, log_prefix, player2.THOUGHTS)
 
     @staticmethod
     def create_reflection_client(config: ConfigLoader, api_file: str, summary_client: "ClientBase | None", log_prefix: str = "") -> "ClientBase | None":
@@ -1374,7 +1384,7 @@ class GameStateManager:
             return summary_client
         return GameStateManager.__create_memory_task_client(
             "personal reflections", config.reflection_llm_api, config.reflection_llm, config.reflection_llm_params,
-            config.reflection_custom_token_count, config.apply_profile_reflection, config, api_file, log_prefix)
+            config.reflection_custom_token_count, config.apply_profile_reflection, config, api_file, log_prefix, player2.REFLECTIONS)
 
     @staticmethod
     def create_game_master_client(config: ConfigLoader, api_file: str, log_prefix: str = "") -> "ClientBase | None":
@@ -1405,15 +1415,16 @@ class GameStateManager:
                 config.game_master_custom_token_count,
                 key_file_resolver.get_key_files_for_service(service, api_file),
                 response_timeout=config.llm_response_timeout,
+                player2_feature=player2.GAME_MASTER,
             )
         return GameStateManager.__create_memory_task_client(
             "Game Master", config.game_master_llm_api, config.game_master_llm, config.game_master_llm_params,
-            config.game_master_custom_token_count, config.apply_profile_game_master, config, api_file, log_prefix)
+            config.game_master_custom_token_count, config.apply_profile_game_master, config, api_file, log_prefix, player2.GAME_MASTER)
 
     @staticmethod
     def __create_memory_task_client(task_name: str, llm_api: str, llm: str, llm_params: dict[str, Any] | None,
                                     custom_token_count: int, apply_profile: bool, config: ConfigLoader,
-                                    api_file: str, log_prefix: str) -> "ClientBase":
+                                    api_file: str, log_prefix: str, player2_feature: str) -> "ClientBase":
         from src.llm.client_base import ClientBase
         from src.llm.key_file_resolver import key_file_resolver
 
@@ -1441,6 +1452,7 @@ class GameStateManager:
             custom_token_count,
             key_file_resolver.get_key_files_for_service(llm_api, api_file),
             response_timeout=config.llm_response_timeout,
+            player2_feature=player2_feature,
         )
 
     def refresh_summary_client_from_ui_config(self) -> None:

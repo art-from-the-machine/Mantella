@@ -1,7 +1,7 @@
 from threading import Lock
 from typing import AsyncGenerator, Any
 import asyncio
-from openai import APIConnectionError, APIError, APITimeoutError, BadRequestError, OpenAI, AsyncOpenAI, RateLimitError
+from openai import APIConnectionError, APIError, APIStatusError, APITimeoutError, BadRequestError, OpenAI, AsyncOpenAI, RateLimitError
 import httpx
 import json
 import logging
@@ -15,6 +15,7 @@ from src.llm.message_thread import message_thread
 from src.llm.messages import Message, ImageMessage, UserMessage
 from src.llm.llm_model_list import LLMModelList
 from src.llm.llm_services import llm_services
+from src.llm import player2
 import src.utils as utils
 from src.llm.sonnet_cache_connector import SonnetCacheConnector
 from src.prompt_conditions import apply_model_conditions_to_request
@@ -105,7 +106,8 @@ class ClientBase(AIClient):
     WRITE_POOL_TIMEOUT_SECONDS = 600.0
     DEFAULT_RESPONSE_TIMEOUT_SECONDS = 120
 
-    def __init__(self, api_url: str, llm: str, llm_params: dict[str, Any] | None, custom_token_count: int, secret_key_files: list[str], response_timeout: float = DEFAULT_RESPONSE_TIMEOUT_SECONDS) -> None:
+    def __init__(self, api_url: str, llm: str, llm_params: dict[str, Any] | None, custom_token_count: int, secret_key_files: list[str], response_timeout: float = DEFAULT_RESPONSE_TIMEOUT_SECONDS,
+                 player2_feature: str = player2.CONVERSATION) -> None:
         '''
         Args:
             api_url (str): The API endpoint URL or a known service name (e.g., 'OpenAI', 'OpenRouter')
@@ -114,8 +116,10 @@ class ClientBase(AIClient):
             custom_token_count (int): A fallback token limit if the model's limit isn't known
             secret_key_files (list[str]): A list of filenames to search for the API key, in order of priority
             response_timeout (float): Seconds to wait for the next piece of an LLM response. The connection limit stays at 5 seconds.
+            player2_feature (str): With Player2, the Mantella feature the requests are for (player2.FEATURES), where the player can pick a model in the Player2 app
         '''
         super().__init__()
+        self._player2_feature = player2_feature
         self._generation_lock: Lock = Lock()
         self._service_name: str = api_url
         self._model_name: str = llm
@@ -128,9 +132,9 @@ class ClientBase(AIClient):
         self._sonnet_cache_connector: SonnetCacheConnector | None = None
         self._is_local, self._api_key = self.__local_and_key(api_url, self._base_url, secret_key_files)
 
-        referer = "https://art-from-the-machine.github.io/Mantella/"
-        xtitle = "Mantella"
-        self._header: dict[str, str] = {"HTTP-Referer": referer, "X-Title": xtitle}
+        self._header: dict[str, str] = self.__headers()
+        if self.uses_player2:
+            player2.register(self) # the check-in runs while this client exists
         self._token_limit: int = self.__get_token_limit(self._model_name, custom_token_count, self._is_local)
         self._encoding = self.__get_model_encoding(api_url, self._model_name)
 
@@ -140,6 +144,21 @@ class ClientBase(AIClient):
         """The token limit of the model
         """
         return self._token_limit
+
+    def __headers(self) -> dict[str, str]:
+        """The headers every request carries. Player2's add Mantella's Game Client Id, the feature, and the model picked as a suggestion"""
+        result = {"HTTP-Referer": "https://art-from-the-machine.github.io/Mantella/", "X-Title": "Mantella"}
+        if player2.is_player2(self._service_name):
+            result.update(player2.headers(self._player2_feature, self._model_name))
+        return result
+
+    @property
+    def uses_player2(self) -> bool:
+        return player2.is_player2(self._service_name)
+
+    @property
+    def player2_feature(self) -> str:
+        return self._player2_feature
 
     @property
     def model_name(self) -> str:
@@ -423,7 +442,9 @@ class ClientBase(AIClient):
                 log.error(f"LLM API Error: timed out after the first token")
             except Exception as e:
                 utils.play_error_sound()
-                if isinstance(e, APIConnectionError):
+                if player2.is_player2(self._service_name) and isinstance(e, (APIConnectionError, APIStatusError)):
+                    log.error(f"{player2.problem(getattr(e, 'status_code', None))} ({e})")
+                elif isinstance(e, APIConnectionError):
                     if e.code in [401, 'invalid_api_key']: # incorrect API key
                         if self._base_url == 'https://api.openai.com/v1':
                             service_connection_attempt = 'OpenRouter' # check if player means to connect to OpenRouter
@@ -516,6 +537,9 @@ class ClientBase(AIClient):
                 
                 # Update API key handling
                 self._is_local, self._api_key = self.__local_and_key(api_url, self._base_url, secret_key_files)
+                self._header = self.__headers() # Player2's depend on the service and model
+                if self.uses_player2:
+                    player2.register(self)
 
                 # Update token limit for new model
                 self._token_limit = self.__get_token_limit(self._model_name, custom_token_count, self._is_local)
@@ -557,7 +581,9 @@ class ClientBase(AIClient):
         }
 
         cleaned_api_url_or_name = api_url_or_name.strip().lower().replace(' ', '')
-        if cleaned_api_url_or_name == 'openai':
+        if player2.is_player2(cleaned_api_url_or_name):
+            endpoint = player2.address()
+        elif cleaned_api_url_or_name == 'openai':
             endpoint = endpoints['openai']
         elif cleaned_api_url_or_name == 'openrouter':
             endpoint = endpoints['openrouter']
@@ -577,6 +603,8 @@ class ClientBase(AIClient):
         """Whether the service runs on the player's PC, and the key to send. An online service gets its key. A program on the PC gets
         none, except one of Your LLM services with a key saved (a home server can ask for one)"""
         no_key = 'abc123'
+        if player2.is_player2(api_url): # the Player2 app on the PC: the player is signed in there, and its models run online
+            return False, no_key
         if 'https' in base_url: # Cloud LLM
             return False, ClientBase._get_api_key(secret_key_files) or no_key
         if llm_services.find(api_url) is not None:
@@ -795,6 +823,8 @@ For more information, see here: https://art-from-the-machine.github.io/Mantella/
 
     @staticmethod
     def get_model_list(service: str, secret_key_file: str, default_model: str = "openrouter/free", is_vision: bool = False) -> LLMModelList:
+        if player2.is_player2(service):
+            return player2.model_list()
         if service not in ['OpenAI', 'OpenRouter', 'NanoGPT']:
             # One of Your LLM services: the models it lists, and the ones the player added
             return llm_services.model_list(service) or ClientBase.custom_model_list()

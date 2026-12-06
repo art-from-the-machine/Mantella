@@ -51,6 +51,7 @@ My question:
 **Models and prompts Management**
 
 - [Your LLM Services](#your-llm-services)
+- [Player2](#player2)
 - [Multiple Profile System](#multiple-profile-system)
 - [Prompt Profiles](#prompt-profiles)
 - [Conditional blocks in prompts](#conditional-blocks)
@@ -1047,7 +1048,41 @@ Asking a service for its model list costs nothing and sends no conversation. Man
 - Typing an address straight into an **LLM Service** box saves it as a service, named after the address (for example `api.deepseek.com`). Add its key under **Your LLM services**.
 - Keys are kept in text files next to `GPT_SECRET_KEY.txt` (for DeepSeek, `LLM_DEEPSEEK_SECRET_KEY.txt`), never in `config.ini`, and are never shown again.
 - Some services also list models that can't hold a conversation, such as speech-to-text models. Pick a chat model.
-- Set the **Custom Token Count** of each list you switched to the model's "context length" from the service's guide, unless the service lists it. Otherwise NPCs remember less.
+- Set the **Custom Token Count** of each list you switched to the model's "context length" from the service's guide, unless the service lists it. Mantella uses 64000 otherwise: with a model that reads less, long conversations fail.
+
+## Player2
+
+### What it does
+
+Lets NPCs talk through [Player2](https://player2.game), an app you install and sign in to, and lets Player2 turn your speech into text. Player2 has a free model, and you pay for its other models with Player2's credits (joules). You don't need a key.
+
+- **The free model works out of the box.** Pick **Player2** in an **LLM Service** list and leave its **Model** at **Picked in the Player2 app**. NPCs then use the model chosen for that feature in the Player2 app: the free model, unless you picked another there.
+- **Or pick a model in Mantella.** The **Model** list also shows Player2's models. Picking one there tells Player2 to use it for that feature, unless you picked another one in the Player2 app. Models marked "(Player2 supporters)" need a Player2 supporter plan. Without one, Player2 uses your default model in the Player2 app instead.
+- **One model per feature.** Conversations, group conversations, summaries, private thoughts, personal reflections, the Game Master, NPC Events, Vision, the Fallback model, Advanced Actions and the Bio Editor each show up in the Player2 app as their own feature, so each can use a different model. A feature that shares another's model in Mantella's settings goes with it: private thoughts and personal reflections use the summary model until you turn off **Use Summary Model for Private Thoughts** (or **for Personal Reflection**), and summaries set exactly like conversations go with conversations.
+- **Speech-to-text too.** Player2 can turn what you say into text, through the Player2 app.
+- **Characters can use it.** A character's `llm_service` column takes `Player2` (see [Per-Character LLM and TTS Service](#per-character-llm-and-tts-service)).
+
+While Mantella uses Player2, for NPCs or for speech-to-text, it tells the Player2 app so once a minute, and Player2 counts Mantella's use from it. A list set to Player2 that isn't in use, such as the Fallback model while it's turned off, doesn't count. When the app is closed, Mantella says so once in its window and goes on.
+
+### Where to find it
+
+- **Large Language Model** tab → any **LLM Service** list → **Player2**, then its **Model** list. **Player2** is also in **Custom Vision Model Service** on the **Vision** tab, in the **Bio Editor** and in the model profiles' **Service** list. **Game Master Decision Service** doesn't offer it: it only takes decision models.
+- **Speech-to-Text** tab → **Speech-to-Text Service** → **Online Service**, then **Online Service** → **Player2**.
+
+### Quick start
+
+1. Install the [Player2](https://player2.game) app, sign in, and start it before Skyrim each time.
+2. **Large Language Model** tab → **Single NPC LLM Service** → **Player2**. Leave **Model** at **Picked in the Player2 app**.
+3. Talk to an NPC.
+
+**Good to know**
+
+- "Player2 didn't answer" in the Mantella window means the app isn't running. Start it and sign in.
+- "You're out of Player2 joules" means the model picked costs more than you have left. Top up in the Player2 app, or switch back to **Picked in the Player2 app** for the free model.
+- Player2 models don't say how much they can read, so Mantella uses each list's **Custom Token Count**, 64000 unless you changed it.
+- Player2's free model thinks before it answers, and the thinking counts against `max_tokens` in the parameters boxes, such as **Single NPC Parameters**. Mantella's defaults are fine. If you lowered it below a few hundred, raise it again or replies get cut off.
+- Player2 sends a reply in a few large pieces, so the first line of a reply can take a moment longer than with OpenRouter.
+- Player2 doesn't do NPC voices in Mantella: its free voices are ready-made ones that can't sound like the NPC.
 
 ## Multiple Profile System
 
@@ -1497,7 +1532,7 @@ You set it in the character CSV, one row per NPC, with these columns:
 
 | Column | What to write | What it does |
 | --- | --- | --- |
-| `llm_service` | `or` (OpenRouter), `nano` (NanoGPT), `openai` (OpenAI), or the name of one of [your LLM services](#your-llm-services), e.g. `DeepSeek` | The service this NPC's model comes from |
+| `llm_service` | `or` (OpenRouter), `nano` (NanoGPT), `openai` (OpenAI), `player2` (Player2), or the name of one of [your LLM services](#your-llm-services), e.g. `DeepSeek` | The service this NPC's model comes from |
 | `model` | The model name, as the service spells it, e.g. `deepseek/deepseek-v4-pro-0813` | The model this NPC talks with |
 | `tts_service` | `piper`, `xtts`, `xvasynth` (or `xva`), `pocket`, `elevenlabs` (or `11labs`), `inworld`, `heygen`, `qwen` (or `alibaba`), `boson` (or `higgs`), `iodine`, or the name of one of your [voice setups](#text-to-speech-services) | The voice service this NPC is voiced with. The **Bio Editor**'s **Voice service** list writes it for you |
 | `voice_effect` | The name of a [voice effect](#text-to-speech-services), e.g. `ghost`, or `none` | This NPC's voice effect, instead of the one their race gets. Only an effect ticked under **Voice Effects** is heard. The **Bio Editor**'s **Voice effect** list writes it for you |
@@ -2674,7 +2709,7 @@ On the **Large Language Model** tab:
 1. Turn on **Multi-NPC Game Master Mode**, and leave **Use Decision Model for Game Master** on (the default).
 2. In **Game Master Decision Service**, type the full address the server gives for decision requests, e.g. `http://localhost:8009/v1/systemone`. Mantella sends requests to exactly that address and adds nothing to it.
 3. In **Game Master Decision Model**, press **Update**, then type the model name the server expects.
-4. Under **Advanced**, set **Game Master Custom Token Count** to the model's token limit. Raise it above the default of 4096 if the model allows: a group with several bios can be too long for 4096.
+4. Under **Advanced**, set **Game Master Custom Token Count** to the model's token limit, if it isn't listed. The default is 64000. Lower it for a model that reads less, such as one on your PC.
 
 [NPC Initiative](#npc-initiative) and [NPC Events](#npc-events) use the same server.
 

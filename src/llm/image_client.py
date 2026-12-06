@@ -54,7 +54,8 @@ class ImageClient(ClientBase):
         
         from src.llm.key_file_resolver import key_file_resolver
         service_key_files = key_file_resolver.get_key_files_for_service(setup_values['api_url'], secret_key_file)
-        super().__init__(**setup_values, secret_key_files=[image_secret_key_file, *service_key_files])
+        from src.llm import player2
+        super().__init__(**setup_values, secret_key_files=[image_secret_key_file, *service_key_files], player2_feature=player2.VISION)
 
         try:
             self._sonnet_cache_connector = SonnetCacheConnector(getattr(config, 'sonnet_prompt_caching_enabled', False))

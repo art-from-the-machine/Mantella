@@ -62,7 +62,8 @@ class STTDefinitions:
                         Mistral: strong at European languages.
                         Deepgram: the recommended one. Very fast and accurate, and new accounts get $200 of free credit, thousands of hours of play.
                         ElevenLabs: among the most accurate. Uses the same key as the ElevenLabs voices.
-                        OpenRouter: uses your OpenRouter chat key when you chat through OpenRouter, so one key and one bill. It can't take names."""
+                        OpenRouter: uses your OpenRouter chat key when you chat through OpenRouter, so one key and one bill. It can't take names.
+                        Player2: no key. Start the Player2 app and sign in, and it uses your Player2 account."""
         value = ConfigValueSelection("stt_online_service", "Online Service", description, "OpenAI", presets.online_choices(), allows_free_edit=False)
         value.shown_when = f"stt_service={presets.ONLINE_CHOICE}"
         return value

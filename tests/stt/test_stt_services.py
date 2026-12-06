@@ -34,7 +34,7 @@ def query(request):
 
 
 def test_the_online_service_list():
-    assert online_choices() == ["OpenAI", "Groq", "Mistral", "Deepgram", "ElevenLabs", "OpenRouter"]
+    assert online_choices() == ["OpenAI", "Groq", "Mistral", "Deepgram", "ElevenLabs", "OpenRouter", "Player2"]
 
 
 def test_deepgram_sends_the_recording_and_each_name_as_its_own_keyterm(key_folders):

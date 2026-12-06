@@ -69,7 +69,7 @@ class MantellaConfigValueDefinitionsNew:
             "Bio LLM Service",
             "Service used by Bio Editor LLM requests.",
             "OpenRouter",
-            ["OpenRouter", "OpenAI", "NanoGPT", "KoboldCpp", "textgenwebui"],
+            ["OpenRouter", "OpenAI", "NanoGPT", "Player2", "KoboldCpp", "textgenwebui"],
             allows_free_edit=True
         ))
         hidden_category.add_config_value(ConfigValueString(
@@ -151,6 +151,12 @@ class MantellaConfigValueDefinitionsNew:
             "Kept by Mantella: the LLM services saved under Your LLM services on the Game page (name, address, key file, your models). Keys are never kept here.",
             "",
             []
+        ))
+        hidden_category.add_config_value(ConfigValueBool(
+            "token_counts_raised",
+            "Custom Token Counts raised",
+            "Kept by Mantella: the Custom Token Counts still at the old default of 4096 were raised to 64000, once.",
+            False
         ))
         hidden_category.add_config_value(ConfigValueString(
             "llm_remembered_models",
