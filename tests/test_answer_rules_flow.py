@@ -207,9 +207,10 @@ def test_with_two_npcs_even_by_an_npc_still_makes_the_other_answer(game: FakeGam
     game.around = [] # Nobody nearby: Mikael is the only one Hulda's line can be meant for
     start(game, situation, HULDA, MIKAEL)
     since = len(game.lines)
-    # The player speaks (or directs) to Hulda only. Hulda's line is spoken to Mikael, but the Game Master picks the player, or Hulda again in Director Mode
-    next_pick = HULDA.name if situation == "director" else PLAYER.name
-    model.picks, model.also = [HULDA.name, next_pick, next_pick], [[], [MIKAEL.name], []]
+    # The player speaks (or directs) to Hulda only. Hulda's line is spoken to Mikael, but the Game Master picks the player. In Director Mode
+    # Mikael is its only choice: Hulda has just replied, and nobody gives two replies in a row
+    later_picks = [MIKAEL.name, HULDA.name] if situation == "director" else [PLAYER.name, PLAYER.name]
+    model.picks, model.also = [HULDA.name] + later_picks, [[], [MIKAEL.name], []]
     game.say("Hulda tells the news." if situation == "director" else "Hulda, what's the news?")
 
     assert speakers(game, since)[:len(expected)] == expected
@@ -299,9 +300,9 @@ def test_most_replies_per_person_wins_over_who_still_has_to_answer(game: FakeGam
 def test_at_100_most_replies_per_person_changes_nothing(game: FakeGame, model: FakeModel):
     start(game, "group_conversation", HULDA, MIKAEL)
     since = len(game.lines)
-    model.picks = [HULDA.name, HULDA.name, HULDA.name]
+    model.picks = [HULDA.name, MIKAEL.name, HULDA.name]
     game.say("Tell me everything.")
-    assert speakers(game, since) == [HULDA.name, HULDA.name, HULDA.name] # Up to Game Master Max NPC Turns (3)
+    assert speakers(game, since) == [HULDA.name, MIKAEL.name, HULDA.name] # Up to Game Master Max NPC Turns (3)
 
 
 def test_most_replies_per_person_counts_from_the_players_last_line(game: FakeGame, model: FakeModel):
@@ -313,6 +314,53 @@ def test_most_replies_per_person_counts_from_the_players_last_line(game: FakeGam
     model.picks = [HULDA.name, PLAYER.name]
     game.say("Hulda, again?")
     assert speakers(game, since) == [HULDA.name] # She may speak again after the player's next line
+
+
+# Nobody gives two replies in a row
+
+@pytest.mark.parametrize("situation", ["group_conversation", "shout", "director"])
+def test_the_npc_who_just_replied_is_not_offered_the_next_reply(game: FakeGame, model: FakeModel, default_config: ConfigLoader, situation):
+    default_config.multi_npc_game_master_director_max_npc_turns = 3 # As the others' Max NPC Turns
+    game.around = []
+    start(game, situation, HULDA, MIKAEL, SAADIA)
+    since, asked = len(game.lines), len(model.game_master_choices)
+    model.picks = [HULDA.name, MIKAEL.name, HULDA.name]
+    game.say("Hulda, what's the news?")
+
+    assert speakers(game, since) == [HULDA.name, MIKAEL.name, HULDA.name]
+    choices = model.game_master_choices[asked:]
+    assert HULDA.name in choices[0] # The first reply after the player's line: anyone
+    assert HULDA.name not in choices[1] and MIKAEL.name in choices[1]
+    assert MIKAEL.name not in choices[2] and HULDA.name in choices[2]
+
+
+def test_the_npc_who_spoke_last_may_answer_the_players_next_line(game: FakeGame, model: FakeModel):
+    start(game, "group_conversation", HULDA, MIKAEL)
+    model.picks = [HULDA.name, PLAYER.name]
+    game.say("Hulda?")
+    since, asked = len(game.lines), len(model.game_master_choices)
+    model.picks = [HULDA.name, PLAYER.name]
+    game.say("Hulda, again?")
+
+    assert speakers(game, since) == [HULDA.name]
+    assert HULDA.name in model.game_master_choices[asked]
+
+
+def test_a_reply_that_said_nothing_doesnt_keep_the_npc_from_the_next_one(game: FakeGame, model: FakeModel, monkeypatch):
+    """As for the reply limit, a reply in which the NPC said nothing doesn't count"""
+    start(game, "group_conversation", HULDA, MIKAEL)
+    since, asked = len(game.lines), len(model.game_master_choices)
+    says = iter(["", "Aye, I saw that too."])
+    async def first_says_nothing(messages, is_multi_npc, response_started_at=None):
+        text = next(says, "Aye, I saw that too.")
+        if text:
+            yield text
+    monkeypatch.setattr(model, "streaming_call", first_says_nothing)
+    model.picks = [HULDA.name, HULDA.name, PLAYER.name]
+    game.say("Hulda?")
+
+    assert speakers(game, since) == [HULDA.name]
+    assert HULDA.name in model.game_master_choices[asked + 1]
 
 
 # Events
@@ -400,37 +448,35 @@ def test_an_event_in_director_mode_follows_the_shared_set_and_its_own_max_npc_tu
 
 # Watched NPC Events
 
-def npc_event(game: FakeGame, model: FakeModel, picks: list[str], also: list[list[str]] | None = None):
-    model.participants = [HULDA.name, MIKAEL.name]
+def npc_event(game: FakeGame, model: FakeModel, picks: list[str], also: list[list[str]] | None = None, participants=(HULDA, MIKAEL)):
+    model.participants = [person.name for person in participants]
     model.picks, model.also = picks, also or []
     game.npc_event_check()
 
 
 @pytest.mark.parametrize("rule, expected", [
-    (GAME_MASTER_PICKS, [HULDA.name, HULDA.name, HULDA.name]), # Today's behaviour: Mikael may stay silent
-    (EVERYONE, [HULDA.name, HULDA.name, HULDA.name, MIKAEL.name]), # Mikael speaks past the line limit
+    (GAME_MASTER_PICKS, [HULDA.name, SAADIA.name, HULDA.name]), # Today's behaviour: Mikael may stay silent
+    (EVERYONE, [HULDA.name, SAADIA.name, HULDA.name, MIKAEL.name]), # Mikael speaks past the line limit
 ])
 def test_a_watched_npc_event_everyone_gets_to_speak(game: FakeGame, model: FakeModel, default_config: ConfigLoader, rule, expected):
     default_config.npc_event_max_lines_without_player = 3
     old_option(default_config, "npc_event", rule)
-    game.around = [HULDA, MIKAEL]
-    npc_event(game, model, [HULDA.name, HULDA.name, HULDA.name])
+    game.around = [HULDA, MIKAEL, SAADIA]
+    npc_event(game, model, [HULDA.name, SAADIA.name, HULDA.name], participants=(HULDA, MIKAEL, SAADIA))
 
     assert speakers(game, 0) == expected
     assert not game.is_running # The scene ended
 
 
-@pytest.mark.parametrize("rule, expected", [
-    (GAME_MASTER_PICKS, [HULDA.name, HULDA.name]), # Mikael is spoken to, but the Game Master's pick stands
-    (EVEN_BY_NPC, [HULDA.name, MIKAEL.name]), # Mikael answers Hulda
-])
-def test_a_watched_npc_event_someone_spoken_to_answers(game: FakeGame, model: FakeModel, default_config: ConfigLoader, rule, expected):
+@pytest.mark.parametrize("rule", [GAME_MASTER_PICKS, EVEN_BY_NPC])
+def test_a_watched_npc_event_someone_spoken_to_answers(game: FakeGame, model: FakeModel, default_config: ConfigLoader, rule):
     default_config.npc_event_max_lines_without_player = 2
     old_option(default_config, "npc_event", rule)
     game.around = [HULDA, MIKAEL, SAADIA] # Saadia nearby, so the Game Master is asked who each line was spoken to
-    npc_event(game, model, [HULDA.name, HULDA.name], [[MIKAEL.name]])
+    # Hulda's line is spoken to Mikael. Hulda has just spoken, so the Game Master picks Mikael, not Hulda again, whatever the rule
+    npc_event(game, model, [HULDA.name, MIKAEL.name], [[MIKAEL.name]])
 
-    assert speakers(game, 0) == expected
+    assert speakers(game, 0) == [HULDA.name, MIKAEL.name]
     assert game.joined == []
 
 
@@ -438,7 +484,8 @@ def test_a_watched_npc_event_of_two_even_by_an_npc_makes_the_other_answer(game: 
     default_config.npc_event_max_lines_without_player = 2
     old_option(default_config, "npc_event", EVEN_BY_NPC)
     game.around = [HULDA, MIKAEL] # Nobody else nearby: Mikael is the only one Hulda's line can be meant for
-    npc_event(game, model, [HULDA.name, HULDA.name], [[MIKAEL.name]])
+    # Hulda has just spoken, so Mikael is also the Game Master's only choice
+    npc_event(game, model, [HULDA.name, MIKAEL.name], [[MIKAEL.name]])
 
     assert speakers(game, 0) == [HULDA.name, MIKAEL.name]
 
@@ -664,15 +711,15 @@ def test_everyone_and_anyone_an_npc_talks_to_make_someone_who_spoke_answer_again
 
 
 @pytest.mark.parametrize("must, expected", [
-    ([MUST_NOBODY], [HULDA.name, HULDA.name, HULDA.name]),
-    ([MUST_YOU], [HULDA.name, HULDA.name, HULDA.name, MIKAEL.name]), # Mikael is part of the direction, so he counts as talked to
+    ([MUST_NOBODY], [HULDA.name, SAADIA.name, HULDA.name]),
+    ([MUST_YOU], [HULDA.name, SAADIA.name, HULDA.name, MIKAEL.name]), # Mikael is part of the direction, so he counts as talked to
 ])
 def test_in_director_mode_the_people_a_direction_is_about_count_as_talked_to(game: FakeGame, model: FakeModel, default_config: ConfigLoader, must, expected):
     default_config.multi_npc_game_master_director_max_npc_turns = 3
     talk(default_config, "director", must=must, between=0, rounds=MAX_EXTRA_ROUNDS)
     start(game, "director", HULDA, MIKAEL, SAADIA)
     since = len(game.lines)
-    model.picks, model.also = [HULDA.name] * 5, [[MIKAEL.name]]
+    model.picks, model.also = [HULDA.name, SAADIA.name] * 3, [[MIKAEL.name]] # The Game Master never picks Mikael
     game.say("Hulda and Mikael start arguing about the price of mead.")
 
     assert speakers(game, since) == expected
@@ -695,9 +742,9 @@ def test_after_an_event_the_people_it_is_about_count_as_talked_to(game: FakeGame
 def test_each_answers_in_turn_then_the_game_master_picks_freely(game: FakeGame, model: FakeModel):
     talk(game.config, "", must=[MUST_NOBODY], after_you=IN_TURN)
     since = group(game, 5)
-    # Spoken to Saadia, Hulda and Mikael. The Game Master keeps picking Saadia: she answers once, then Hulda and Mikael answer.
+    # Spoken to Saadia, Hulda and Mikael. Saadia answers first, then the Game Master keeps picking Ysolda: Hulda and Mikael answer instead.
     # After that the Game Master picks freely, also Hulda again
-    model.picks, model.also = [SAADIA.name, SAADIA.name, SAADIA.name, HULDA.name, PLAYER.name], [[HULDA.name, MIKAEL.name]]
+    model.picks, model.also = [SAADIA.name, YSOLDA.name, YSOLDA.name, HULDA.name, PLAYER.name], [[HULDA.name, MIKAEL.name]]
     game.say("Saadia, Hulda, Mikael, what's new?")
 
     assert speakers(game, since) == [SAADIA.name, HULDA.name, MIKAEL.name, HULDA.name]
@@ -774,15 +821,15 @@ def test_only_the_reply_limit_stops_a_chain_of_each_answers_in_turn(game: FakeGa
 
 
 @pytest.mark.parametrize("at_limit, expected", [
-    (NOT_ANSWERED_YOU, [HULDA.name, HULDA.name, MIKAEL.name]), # Saadia only owes Hulda an answer
-    (EVERYONE_LEFT, [HULDA.name, HULDA.name, MIKAEL.name, SAADIA.name]),
-    (NOBODY_LEFT, [HULDA.name, HULDA.name]),
+    (NOT_ANSWERED_YOU, [HULDA.name, YSOLDA.name, MIKAEL.name]), # Saadia only owes Hulda an answer
+    (EVERYONE_LEFT, [HULDA.name, YSOLDA.name, MIKAEL.name, SAADIA.name]),
+    (NOBODY_LEFT, [HULDA.name, YSOLDA.name]),
 ])
 def test_who_still_speaks_at_the_reply_limit(game: FakeGame, model: FakeModel, at_limit, expected):
     talk(game.config, "", must=[MUST_YOU, MUST_NPC], after_npc=GM_DECIDES, at_limit=at_limit, between=0, rounds=MAX_EXTRA_ROUNDS)
     since = group(game, 2)
-    # You talk to Hulda and Mikael. Hulda answers, then talks to Saadia, and the Game Master picks Hulda again: the reply limit of 2
-    model.picks, model.also = [HULDA.name, HULDA.name], [[MIKAEL.name], [SAADIA.name]]
+    # You talk to Hulda and Mikael. Hulda answers, then talks to Saadia, and the Game Master picks Ysolda: the reply limit of 2
+    model.picks, model.also = [HULDA.name, YSOLDA.name], [[MIKAEL.name], [SAADIA.name]]
     game.say("Hulda, Mikael, what's new?")
 
     assert speakers(game, since) == expected
@@ -801,15 +848,16 @@ def test_the_answer_order_ends_at_the_reply_limit_but_who_still_has_to_speak_las
 
 
 @pytest.mark.parametrize("limit, between, expected", [
-    (2, 0, [HULDA.name, HULDA.name, MIKAEL.name, SAADIA.name]), # One after another, nobody replies to them
-    (2, 1, [HULDA.name, HULDA.name, MIKAEL.name, HULDA.name, SAADIA.name, HULDA.name]),
-    (2, MAX_REPLIES_IN_BETWEEN, [HULDA.name, HULDA.name, MIKAEL.name, HULDA.name, SAADIA.name, HULDA.name]), # Never more than the limit - 1
-    (3, 2, [HULDA.name, HULDA.name, HULDA.name, MIKAEL.name, HULDA.name, HULDA.name, SAADIA.name, HULDA.name, HULDA.name]),
+    (2, 0, [HULDA.name, YSOLDA.name, MIKAEL.name, SAADIA.name]), # One after another, nobody replies to them
+    (2, 1, [HULDA.name, YSOLDA.name, MIKAEL.name, OLFINA.name, SAADIA.name, YSOLDA.name]),
+    (2, MAX_REPLIES_IN_BETWEEN, [HULDA.name, YSOLDA.name, MIKAEL.name, OLFINA.name, SAADIA.name, YSOLDA.name]), # Never more than the limit - 1
+    (3, 2, [HULDA.name, YSOLDA.name, OLFINA.name, MIKAEL.name, YSOLDA.name, OLFINA.name, SAADIA.name, YSOLDA.name, OLFINA.name]),
 ])
 def test_each_extra_round_is_one_person_who_still_has_to_speak_then_replies_in_between(game: FakeGame, model: FakeModel, limit, between, expected):
     talk(game.config, "", between=between, rounds=MAX_EXTRA_ROUNDS)
     since = group(game, limit)
-    model.picks, model.also = [HULDA.name] * 10, [[MIKAEL.name, SAADIA.name]] # The Game Master keeps picking Hulda
+    # Hulda answers first, then the Game Master keeps picking Ysolda and Olfina, who don't have to speak
+    model.picks, model.also = [HULDA.name] + [YSOLDA.name, OLFINA.name] * 5, [[MIKAEL.name, SAADIA.name]]
     game.say("Hulda, Mikael, Saadia, what's new?")
 
     assert speakers(game, since) == expected
@@ -817,14 +865,14 @@ def test_each_extra_round_is_one_person_who_still_has_to_speak_then_replies_in_b
 
 
 @pytest.mark.parametrize("rounds, expected", [
-    (0, [HULDA.name, HULDA.name]), # A hard cutoff, like "Nobody, it's your turn now"
-    (1, [HULDA.name, HULDA.name, MIKAEL.name]), # Saadia doesn't get to speak
-    (2, [HULDA.name, HULDA.name, MIKAEL.name, SAADIA.name]),
+    (0, [HULDA.name, YSOLDA.name]), # A hard cutoff, like "Nobody, it's your turn now"
+    (1, [HULDA.name, YSOLDA.name, MIKAEL.name]), # Saadia doesn't get to speak
+    (2, [HULDA.name, YSOLDA.name, MIKAEL.name, SAADIA.name]),
 ])
 def test_when_the_extra_rounds_run_out_its_the_players_turn(game: FakeGame, model: FakeModel, rounds, expected):
     talk(game.config, "", between=0, rounds=rounds)
     since = group(game, 2)
-    model.picks, model.also = [HULDA.name] * 5, [[MIKAEL.name, SAADIA.name]]
+    model.picks, model.also = [HULDA.name] + [YSOLDA.name, OLFINA.name] * 2, [[MIKAEL.name, SAADIA.name]]
     game.say("Hulda, Mikael, Saadia, what's new?")
 
     assert speakers(game, since) == expected
@@ -835,10 +883,10 @@ def test_a_free_pick_of_someone_who_still_has_to_speak_counts_as_their_turn(game
     talk(game.config, "", between=1, rounds=MAX_EXTRA_ROUNDS)
     since = group(game, 2)
     # Mikael speaks in the first extra round, then the Game Master's free pick is Saadia: that is her turn, so no second round
-    model.picks, model.also = [HULDA.name, HULDA.name, SAADIA.name, HULDA.name], [[MIKAEL.name, SAADIA.name]]
+    model.picks, model.also = [HULDA.name, YSOLDA.name, SAADIA.name, HULDA.name], [[MIKAEL.name, SAADIA.name]]
     game.say("Hulda, Mikael, Saadia, what's new?")
 
-    assert speakers(game, since) == [HULDA.name, HULDA.name, MIKAEL.name, SAADIA.name]
+    assert speakers(game, since) == [HULDA.name, YSOLDA.name, MIKAEL.name, SAADIA.name]
     assert game.is_player_turn
 
 
@@ -847,21 +895,21 @@ def test_the_player_given_the_turn_during_a_round_ends_its_free_picks_and_the_ne
     since = group(game, 2)
     # Round 1: Mikael, then the Game Master gives the player the turn while Saadia still has to speak: round 2 starts with her.
     # In round 2 nobody is left, so the Game Master giving the player the turn ends the NPCs' turn
-    model.picks, model.also = [HULDA.name, HULDA.name, PLAYER.name, PLAYER.name], [[MIKAEL.name, SAADIA.name]]
+    model.picks, model.also = [HULDA.name, YSOLDA.name, PLAYER.name, PLAYER.name], [[MIKAEL.name, SAADIA.name]]
     game.say("Hulda, Mikael, Saadia, what's new?")
 
-    assert speakers(game, since) == [HULDA.name, HULDA.name, MIKAEL.name, SAADIA.name]
+    assert speakers(game, since) == [HULDA.name, YSOLDA.name, MIKAEL.name, SAADIA.name]
     assert game.is_player_turn
 
 
 @pytest.mark.parametrize("free_picks, expected", [
-    ([SAADIA.name, PLAYER.name], [HULDA.name, HULDA.name, MIKAEL.name, SAADIA.name]), # The second free pick gives the player the turn
-    ([PLAYER.name], [HULDA.name, HULDA.name, MIKAEL.name]), # Right away
+    ([SAADIA.name, PLAYER.name], [HULDA.name, YSOLDA.name, MIKAEL.name, SAADIA.name]), # The second free pick gives the player the turn
+    ([PLAYER.name], [HULDA.name, YSOLDA.name, MIKAEL.name]), # Right away
 ])
 def test_once_nobody_still_has_to_speak_the_rounds_free_picks_still_happen(game: FakeGame, model: FakeModel, free_picks, expected):
     talk(game.config, "", between=2, rounds=MAX_EXTRA_ROUNDS)
     since = group(game, 2)
-    model.picks, model.also = [HULDA.name, HULDA.name] + free_picks, [[MIKAEL.name]]
+    model.picks, model.also = [HULDA.name, YSOLDA.name] + free_picks, [[MIKAEL.name]]
     game.say("Hulda, Mikael, what's new?")
 
     assert speakers(game, since) == expected
@@ -873,11 +921,11 @@ def test_after_the_reply_limit_an_npc_line_sets_who_answers_next_but_nobody_new_
     has to speak before the player's turn, although Anyone an NPC talks to is ticked"""
     talk(game.config, "", must=[MUST_YOU, MUST_NPC], between=2, rounds=MAX_EXTRA_ROUNDS)
     since = group(game, 2)
-    model.picks = [HULDA.name, HULDA.name, MIKAEL.name, PLAYER.name]
+    model.picks = [HULDA.name, YSOLDA.name, PLAYER.name, PLAYER.name]
     model.also = [[MIKAEL.name], [], [SAADIA.name, OLFINA.name]]
     game.say("Hulda, Mikael, what's new?")
 
-    assert speakers(game, since) == [HULDA.name, HULDA.name, MIKAEL.name, SAADIA.name]
+    assert speakers(game, since) == [HULDA.name, YSOLDA.name, MIKAEL.name, SAADIA.name]
     assert game.is_player_turn
 
 
@@ -886,11 +934,11 @@ def test_director_mode_never_gives_the_player_the_turn_during_the_rounds(game: F
     talk(default_config, "director", between=2, rounds=MAX_EXTRA_ROUNDS)
     start(game, "director", HULDA, MIKAEL, SAADIA)
     since, asked = len(game.lines), len(model.game_master_choices)
-    model.picks, model.also = [HULDA.name, HULDA.name, HULDA.name, SAADIA.name, HULDA.name], [[MIKAEL.name, SAADIA.name]]
+    model.picks, model.also = [HULDA.name, SAADIA.name, HULDA.name, SAADIA.name, HULDA.name], [[MIKAEL.name, SAADIA.name]]
     game.say("Hulda, Mikael and Saadia start arguing about the price of mead.")
 
-    # Round 1: Mikael, then Saadia (her turn) and Hulda as the two replies in between. Nobody is left for round 2
-    assert speakers(game, since) == [HULDA.name, HULDA.name, HULDA.name, MIKAEL.name, SAADIA.name, HULDA.name]
+    # Saadia's free pick before the limit is her turn. Round 1: Mikael, then Saadia and Hulda as the two replies in between. Nobody is left for round 2
+    assert speakers(game, since) == [HULDA.name, SAADIA.name, HULDA.name, MIKAEL.name, SAADIA.name, HULDA.name]
     assert not any(PLAYER.name in choices for choices in model.game_master_choices[asked:])
 
 
@@ -898,10 +946,10 @@ def test_a_watched_npc_event_ends_after_the_rounds_instead_of_giving_the_player_
     default_config.npc_event_max_lines_without_player = 2
     talk(default_config, "npc_event", must=[MUST_NPC], after_npc=GM_DECIDES, at_limit=EVERYONE_LEFT, between=1, rounds=MAX_EXTRA_ROUNDS)
     game.around = [HULDA, MIKAEL, SAADIA]
-    # Hulda talks to Mikael, but the Game Master picks Hulda again: the line limit of 2. Mikael answers in the extra round, then Hulda replies
-    npc_event(game, model, [HULDA.name, HULDA.name, HULDA.name], [[MIKAEL.name]])
+    # Hulda talks to Mikael, but the Game Master picks Saadia: the line limit of 2. Mikael answers in the extra round, then Hulda replies
+    npc_event(game, model, [HULDA.name, SAADIA.name, HULDA.name], [[MIKAEL.name]], participants=(HULDA, MIKAEL, SAADIA))
 
-    assert speakers(game, 0) == [HULDA.name, HULDA.name, MIKAEL.name, HULDA.name]
+    assert speakers(game, 0) == [HULDA.name, SAADIA.name, MIKAEL.name, HULDA.name]
     assert not game.is_running
 
 
@@ -936,7 +984,7 @@ def ingame_check():
 
 @pytest.mark.parametrize("settings, picks, also", [
     (dict(after_you=IN_TURN, between=0, rounds=MAX_EXTRA_ROUNDS), [HULDA.name, SAADIA.name], [[MIKAEL.name, SAADIA.name]]),
-    (dict(must=[MUST_YOU, MUST_NPC], between=1, rounds=1), [HULDA.name, HULDA.name], [[MIKAEL.name, SAADIA.name], [OLFINA.name]]),
+    (dict(must=[MUST_YOU, MUST_NPC], between=1, rounds=1), [HULDA.name, YSOLDA.name], [[MIKAEL.name, SAADIA.name], [OLFINA.name]]),
 ])
 def test_the_in_game_checks_pass_on_the_turn_state_lines_mantella_logs(game: FakeGame, model: FakeModel, caplog, settings, picks, also):
     check = ingame_check()

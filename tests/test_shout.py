@@ -867,6 +867,116 @@ def test_director_mode_with_one_npc_and_no_shout_answers_once_too():
     client.request_call.assert_not_called()
 
 
+# No NPC gives two replies in a row (just_replied)
+
+MIKAEL_NPC = npc("Mikael")
+
+
+def group_game_master(client, cfg=None, director=False, state=None, unavailable=()):
+    """A Game Master of a conversation with Hulda and Mikael, not shouting unless a Shout state is given"""
+    gm = game_master(state, [HULDA_NPC, MIKAEL_NPC], client, cfg)
+    if state is None:
+        gm._GameMaster__conversation_type = MagicMock(spec=multi_npc_game_master)
+        gm._GameMaster__conversation_type.generate_game_master_prompt.return_value = "You are the game master."
+    gm._GameMaster__conversation_type.is_director_mode.return_value = director
+    gm._GameMaster__unavailable = set(unavailable)
+    return gm
+
+
+def hulda_spoke():
+    return [npc_reply(config(), HULDA_NPC, "Ale's gone up again.")]
+
+
+def test_the_npc_who_just_replied_is_not_offered():
+    client = llm_client('{"next": "Mikael", "reason": "r"}')
+    gm = group_game_master(client)
+    assert gm.choose_next_speaker(MagicMock(), hulda_spoke(), True, just_replied=HULDA_NPC) is MIKAEL_NPC
+    assert "Choose one of: Mikael, Dragonborn." in client.request_call.call_args.args[0].get_last_message().text
+
+
+def test_a_pick_of_who_just_replied_doesnt_count_and_the_log_says_why(caplog):
+    """An LLM may still name the NPC who just replied, although it wasn't offered them"""
+    client = llm_client('{"next": "Hulda", "reason": "she keeps going"}')
+    gm = group_game_master(client)
+    with caplog.at_level(logging.WARNING):
+        assert gm.choose_next_speaker(MagicMock(), hulda_spoke(), True, just_replied=HULDA_NPC) is None
+    assert not gm.picked_player
+    assert "Game Master picked Hulda, who just replied and wasn't offered: nobody gives two replies in a row" in caplog.text
+    assert "gave no valid choice" not in caplog.text
+
+
+def test_another_choice_that_cant_be_used_is_logged_as_before(caplog):
+    client = llm_client('{"next": "Nazeem", "reason": "r"}')
+    gm = group_game_master(client)
+    with caplog.at_level(logging.WARNING):
+        assert gm.choose_next_speaker(MagicMock(), hulda_spoke(), True, just_replied=HULDA_NPC) is None
+    assert "Game Master gave no valid choice" in caplog.text
+
+
+def test_without_who_just_replied_everyone_is_offered():
+    """The first choice after the player's line, an event or a direction: whoever spoke last before it may answer"""
+    client = llm_client('{"next": "Hulda", "reason": "r"}')
+    gm = group_game_master(client)
+    assert gm.choose_next_speaker(MagicMock(), hulda_spoke() + player_line("Hulda?"), True) is HULDA_NPC
+    assert "Choose one of: Hulda, Mikael, Dragonborn." in client.request_call.call_args.args[0].get_last_message().text
+
+
+def test_the_decision_model_is_not_offered_who_just_replied():
+    gm = group_game_master(decision_client(), decision_config())
+    response = decision_response("Mikael", {"Mikael": 0.9, "Dragonborn": 0.1}, None)
+    with patch("src.conversation.game_master.post_decision_with_retry", return_value=response) as post:
+        assert gm.choose_next_speaker(MagicMock(), hulda_spoke(), True, just_replied=HULDA_NPC) is MIKAEL_NPC
+    assert list(post.call_args.args[2]["questions"]["next_speaker"]["criteria"]) == ["Mikael", "Dragonborn"]
+
+
+def test_when_nobody_else_in_the_conversation_may_speak_the_player_gets_the_turn(caplog):
+    client = llm_client('{"next": "Hulda", "reason": "r"}')
+    gm = group_game_master(client, unavailable={MIKAEL_NPC.ref_id})
+    with caplog.at_level(logging.INFO):
+        assert gm.choose_next_speaker(MagicMock(), hulda_spoke(), True, just_replied=HULDA_NPC) is None
+    assert not gm.picked_player
+    client.request_call.assert_not_called()
+    assert "Hulda just replied and nobody else in the conversation may speak, so the player gets the turn" in caplog.text
+
+
+def test_when_only_people_nearby_are_left_they_and_the_player_are_offered():
+    client = llm_client('{"next": "Dragonborn", "reason": "r"}')
+    gm = group_game_master(client, state=shout_state(), unavailable={MIKAEL_NPC.ref_id})
+    assert gm.choose_next_speaker(MagicMock(), hulda_spoke(), True, allow_nearby=True, just_replied=HULDA_NPC) is None
+    assert gm.picked_player
+    assert "Choose one of: Ysolda, Whiterun Guard, Dragonborn." in client.request_call.call_args.args[0].get_last_message().text
+
+
+def test_in_director_mode_when_nobody_else_may_speak_the_player_directs_again():
+    client = llm_client('{"next": "Hulda", "reason": "r"}')
+    gm = group_game_master(client, director=True, unavailable={MIKAEL_NPC.ref_id})
+    assert gm.choose_next_speaker(MagicMock(), hulda_spoke(), False, just_replied=HULDA_NPC) is None
+    client.request_call.assert_not_called()
+
+
+@pytest.mark.parametrize("pick, expected", [("Hulda", None), ("Whiterun Guard", GUARD)])
+def test_in_director_mode_someone_nearby_may_still_join_but_the_npc_doesnt_talk_on_alone(pick, expected):
+    client = llm_client(f'{{"next": "{pick}", "reason": "r"}}')
+    gm = group_game_master(client, director=True, state=shout_state(), unavailable={MIKAEL_NPC.ref_id})
+    assert gm.choose_next_speaker(MagicMock(), hulda_spoke(), False, allow_nearby=True, just_replied=HULDA_NPC) is expected
+    assert not gm.picked_player
+
+
+def test_a_watched_scene_with_nobody_else_left_lets_the_npc_go_on():
+    """Without the player and outside Director Mode (a watched NPC Event) the scene can't stop here: without a pick it would only start again"""
+    client = llm_client('{"next": "Hulda", "reason": "r"}')
+    gm = group_game_master(client, unavailable={MIKAEL_NPC.ref_id})
+    assert gm.choose_next_speaker(MagicMock(), hulda_spoke(), False, just_replied=HULDA_NPC) is HULDA_NPC
+
+
+def test_who_just_replied_and_has_reached_most_replies_is_left_out_as_before(caplog):
+    client = llm_client('{"next": "Mikael", "reason": "r"}')
+    gm = group_game_master(client, unavailable={HULDA_NPC.ref_id})
+    with caplog.at_level(logging.INFO):
+        assert gm.choose_next_speaker(MagicMock(), hulda_spoke(), True, just_replied=HULDA_NPC) is MIKAEL_NPC
+    assert "just replied" not in caplog.text
+
+
 def test_switching_to_private_in_director_mode_does_not_name_the_player():
     conversation = shout_conversation(shout_state())
     context = conversation.context

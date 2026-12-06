@@ -462,14 +462,15 @@ class GameMaster:
         self.is_line_protected: bool = False # The player said or directed it, or it is an event: the people it is aimed at answer even past the limit of NPC replies in a row
         self.__is_direction: bool = False # The latest line is a direction the player gave in Director Mode
         self.__is_director: bool = False # Director Mode: the player is not part of the scene, so they take no place in the conversation
-        self.__lone_npc_spoke_last: Character | None = None # Director Mode with one NPC, who said the latest line: not picked again
+        self.__lone_npc_spoke_last: Character | None = None # Director Mode: the NPC who said the latest line and is the only one who may speak: not picked again
+        self.__left_out: Character | None = None # The NPC who just replied and was left out of the choices (see __without_who_just_replied)
         self.__line: tuple[int, str] = (0, "") # The latest line: how many messages there are, and its text
         self.__free_places: int = 0
         self.__usual_free_places: int = 0 # What Most People in Conversation lets in without the exception for an event
         self.__is_past_limit_allowed: bool = False # Reacting to a Nearby or Random Event: its people join past Most People in Conversation
 
     def choose_next_speaker(self, live_messages: message_thread, history: list[Message], allow_player: bool, allow_nearby: bool = False,
-                            always_ask: bool = False, after_event: bool = False) -> Character | EventPerson | None:
+                            always_ask: bool = False, after_event: bool = False, just_replied: Character | None = None) -> Character | EventPerson | None:
         """Asks the Game Master who speaks next
 
         Args:
@@ -480,6 +481,9 @@ class GameMaster:
                 before they can speak. Only when Shout's limits allow someone to join right now, or the player watching an NPC Event can be noticed
             always_ask (bool): ask even when Shout has only one NPC and nobody nearby to offer, e.g. who reacts first to an event: the NPC or the player
             after_event (bool): the first choice after a Conversation, Nearby or Random Event: the decision model is asked who reacts to it first
+            just_replied (Character | None): the NPC whose reply has just ended, in the middle of the NPCs' replies. They don't give the next one
+                (see __without_who_just_replied). None for the first choice after the player's line, an event or a direction, and after a reply
+                that said nothing
 
         Returns:
             Character | EventPerson | None: the NPC to speak next, or the person nearby who joins first. None if the player should speak (see picked_player)
@@ -490,6 +494,7 @@ class GameMaster:
         self.__is_direction = False
         self.__is_past_limit_allowed = False
         self.__lone_npc_spoke_last = None
+        self.__left_out = None
         if not self.__client:
             return None
         config = self.__context.config
@@ -522,6 +527,10 @@ class GameMaster:
             # One NPC and nobody nearby offered: like a one-on-one conversation, the NPC answers and then the player speaks.
             # Director Mode: the NPC answers the direction once (the first speaker falls back to them), then the player directs again
             return None if allow_player or is_director or not pickable else npcs[0]
+        if just_replied is not None:
+            pickable, ends_run = self.__without_who_just_replied(just_replied, pickable, allow_player, is_director, nearby)
+            if ends_run:
+                return None
         if npcs and not pickable and not nearby:
             log.info(f"Game Master: everyone has reached Most Replies per Person ({self.__rules.most_replies}), so nobody else speaks")
             return None
@@ -597,11 +606,49 @@ class GameMaster:
             return self.__nobody_answers(decision[0] if decision else "", decision[1] if decision else "", reply)
         is_valid, speaker, reason = parse_decision(reply, pickable, player_name, allow_player)
         if not is_valid:
-            log.warning(f"Game Master gave no valid choice: {reply}")
+            self.__log_no_valid_choice(decision[0] if decision else "", reply)
             return self.__with_aimed_at(None, flagged, listed)
         log.info(f"Game Master: {speaker.name if speaker else player_name} speaks next ({reason})")
         self.picked_player = speaker is None
         return self.__with_aimed_at(speaker, flagged, listed)
+
+    def __log_no_valid_choice(self, choice: str, answer: str):
+        """Logs a choice that can't be used. Says so when it is the NPC who just replied: the Game Master wasn't offered them"""
+        left_out = self.__left_out
+        if left_out and choice.strip().lower() == left_out.name.lower():
+            log.warning(f"Game Master picked {left_out.name}, who just replied and wasn't offered: nobody gives two replies in a row. "
+                        f"The pick doesn't count: {answer}")
+        else:
+            log.warning(f"Game Master gave no valid choice: {answer}")
+
+    def __without_who_just_replied(self, just_replied: Character, pickable: list[Character], allow_player: bool, is_director: bool,
+                                   nearby: list[EventPerson]) -> tuple[list[Character], bool]:
+        """No NPC gives two replies in a row: the NPC whose reply has just ended is not offered, when someone else can take over (another NPC
+        in the conversation who hasn't reached Most Replies per Person, someone nearby, or the player). If nobody else in the conversation can:
+        - the player gets the turn, as when everyone else has reached Most Replies per Person
+        - Director Mode: someone nearby may still join, otherwise the player directs again (as with one NPC, see __lone_npc_spoke_last)
+        - a watched NPC Event: the NPC may go on. Without a pick the scene would only start again, with them
+
+        Returns:
+            tuple[list[Character], bool]: the NPCs who may be picked, and True if the NPCs' replies end here
+        """
+        if not any(npc.ref_id == just_replied.ref_id for npc in pickable):
+            return pickable, False # Already left out: they have reached Most Replies per Person
+        others = [npc for npc in pickable if npc.ref_id != just_replied.ref_id]
+        if others or nearby and allow_player:
+            log.info(f"Game Master: {just_replied.name} just replied, so someone else speaks next")
+            self.__left_out = just_replied
+            return others, False
+        if allow_player:
+            log.info(f"Game Master: {just_replied.name} just replied and nobody else in the conversation may speak, so the player gets the turn")
+            return [], True
+        if is_director:
+            if not nearby:
+                log.info(f"Game Master: {just_replied.name} just replied and nobody else in the scene may speak, so the player directs again")
+                return [], True
+            # Someone nearby may still join, but the NPC doesn't talk on alone
+            self.__lone_npc_spoke_last = just_replied
+        return pickable, False
 
     def __aimed_at_candidates(self, shout_state: ShoutState | None, history: list[Message], after_event: bool, npcs: list[Character], pickable: list[Character],
                               nearby: list[EventPerson], player_name: str) -> list[Character | EventPerson]:
@@ -684,7 +731,10 @@ class GameMaster:
         """Shout: applies who the latest line was aimed at to the Game Master's own choice of who speaks next (see __apply_aimed_at)"""
         speaker = self.__apply_aimed_at(usual, flagged, listed)
         if speaker is not None and speaker is self.__lone_npc_spoke_last:
-            log.info(f"Game Master: {speaker.name} already answered the direction and is the only NPC, so the player directs again")
+            if len(self.__context.get_characters_excluding_player().get_all_characters()) == 1:
+                log.info(f"Game Master: {speaker.name} already answered the direction and is the only NPC, so the player directs again")
+            else:
+                log.info(f"Game Master: {speaker.name} just replied and nobody else in the scene may speak, so the player directs again")
             return None
         self.__log_past_limit(speaker)
         return speaker
@@ -856,7 +906,7 @@ class GameMaster:
             return self.__nobody_answers(choice, format_confidence(answer), choice)
         is_valid, speaker = match_speaker(choice, npcs, player_name, allow_player)
         if not is_valid:
-            log.warning(f"Game Master gave no valid choice: {choice}")
+            self.__log_no_valid_choice(choice, choice)
             return self.__with_aimed_at(None, flagged)
         log.info(f"Game Master: {speaker.name if speaker else player_name} speaks next ({format_confidence(answer)})")
         self.picked_player = speaker is None
@@ -1589,7 +1639,9 @@ class GameMasterTurns:
                 with self.__lock:
                     game_master = self.__game_master(conversation_type, get_output_manager(), rules)
                 allow_nearby = is_bystander_scene or self.__bystanders() is not None
-                next_speaker = game_master.choose_next_speaker(thread_for_lorebook(config, history), history, allow_player=not is_director, allow_nearby=allow_nearby)
+                # No NPC gives two replies in a row. A reply that said nothing doesn't count, as for the reply limit
+                next_speaker = game_master.choose_next_speaker(thread_for_lorebook(config, history), history, allow_player=not is_director, allow_nearby=allow_nearby,
+                                                               just_replied=None if said_nothing else speaker)
             else:
                 start_next_round = True
         with self.__lock:
