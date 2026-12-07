@@ -261,6 +261,10 @@ class MantellaConfigValueDefinitionsNew:
             LLMDefinitions.get_summary_custom_token_count_config_value(),
             *(LLMDefinitions.get_memory_task_custom_token_count_config_value(key, label, has_summary_option)
               for key, label, has_summary_option in memory_tasks),
+            LLMDefinitions.get_bios_and_memories_room_config_value(),
+            LLMDefinitions.get_summarize_conversation_at_config_value(),
+            LLMDefinitions.get_lines_kept_after_summarizing_config_value(),
+            LLMDefinitions.get_shorten_memories_at_config_value(),
         ]
         for part, settings in ((QUALITY_OF_LIFE_PART, quality_of_life), (FEATURE_TOGGLES_PART, feature_toggles), (THOUGHTS_PART, thoughts),
                                (NARRATIONS_PART, narrations), (ADVANCED_PART, advanced)):

@@ -17,6 +17,7 @@ from src.conversation.action import Action
 from src.actions.function_manager import FunctionManager
 from src.config.definitions.action_definitions import ACTION_KINDS, NOT_OFFERED, OLD_KEYWORDS, actions_key, carried_over_ticks
 from src.config.stt_carry_over import OLD_STT_KEYS, carried_over_stt
+from src.config.conversation_room import fit_conversation_room
 from src.config.retired_models import CURRENT_FREE_MODEL, replace_retired_models
 from src.config.definitions.log_definitions import RETIRED_LOG_KEYS
 from src.stt_backends.presets import PRESETS as STT_PRESETS
@@ -753,6 +754,13 @@ Summary LLM parameter list must follow the Python dictionary format: https://www
             # if self.llm_api == "Custom":
             #     self.llm_api = self.__definitions.get_string_value("llm_custom_service_url")
             self.custom_token_count = self.__definitions.get_int_value("custom_token_count")
+            # How much of the model's room each part of a conversation may take, as shares (0.45 for 45%)
+            self.conversation_room, corrections = fit_conversation_room(self.__definitions.get_int_value("bios_and_memories_room"),
+                                                                        self.__definitions.get_int_value("summarize_conversation_at"),
+                                                                        self.__definitions.get_int_value("lines_kept_after_summarizing"),
+                                                                        self.__definitions.get_int_value("shorten_memories_at"))
+            for correction in corrections:
+                log.warning(correction)
             try:
                 self.llm_params: dict[str, Any] | None = json.loads(self.__definitions.get_string_value("llm_params").replace('\n', ''))
             except Exception as e:

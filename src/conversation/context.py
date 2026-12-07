@@ -114,8 +114,6 @@ class add_or_update_result:
 class context:
     """Holds the context of a conversation
     """
-    TOKEN_LIMIT_PERCENT: float = 0.45
-
     @utils.time_it
     def __init__(self, world_id: str, config: ConfigLoader, client: LLMClient, rememberer: Remembering, language: dict[Hashable, str]) -> None:
         self.__world_id = world_id
@@ -918,7 +916,9 @@ class context:
         ]
         have_bios_been_dropped = False
         have_summaries_been_dropped = False
-        ai_replies_log.debug(f'Maximum size of prompt is {self.__client.token_limit} x {self.TOKEN_LIMIT_PERCENT} = {int(round(self.__client.token_limit * self.TOKEN_LIMIT_PERCENT, 0))} tokens.')
+        bios_and_memories_room = self.__config.conversation_room.bios_and_memories # the player's 'Bios and memories: up to'
+        most_tokens = int(round(self.__client.token_limit * bios_and_memories_room, 0))
+        ai_replies_log.debug(f'Maximum size of prompt is {self.__client.token_limit} x {bios_and_memories_room} = {most_tokens} tokens.')
         for step, content in enumerate(removal_content):
             result = self.__fill_prompt(
                 prompt,
@@ -953,7 +953,7 @@ class context:
                 voice_styles=voice_styles,
                 nearby_bios=nearby_bios if step < 2 else "", # Dropped along with the memories when the prompt is too long, also when nobody is in the conversation yet
                 )
-            if self.__client.is_too_long(result, self.TOKEN_LIMIT_PERCENT):
+            if self.__client.is_too_long(result, bios_and_memories_room):
                 if content[0] != "":
                     have_summaries_been_dropped = True
                 else:
@@ -973,11 +973,11 @@ class context:
             name = f" for {labeled.label}" if labeled is not None else ""
             ai_replies_prompt_log.info(f'Prompt{name} ({self.__client.get_count_tokens(shown)} tokens{for_model}): {shown.strip()}')
         if have_summaries_been_dropped and have_bios_been_dropped:
-            log.warning(f'Both the bios and summaries of the NPCs selected could not fit into the maximum prompt size of {int(round(self.__client.token_limit * self.TOKEN_LIMIT_PERCENT, 0))} tokens. NPCs will not remember previous conversations and will have limited knowledge of who they are.')
+            log.warning(f'Both the bios and summaries of the NPCs selected could not fit into the maximum prompt size of {most_tokens} tokens. NPCs will not remember previous conversations and will have limited knowledge of who they are.')
         elif have_summaries_been_dropped:
-            log.warning(f'The summaries of the NPCs selected could not fit into the maximum prompt size of {int(round(self.__client.token_limit * self.TOKEN_LIMIT_PERCENT, 0))} tokens. NPCs will not remember previous conversations.')
+            log.warning(f'The summaries of the NPCs selected could not fit into the maximum prompt size of {most_tokens} tokens. NPCs will not remember previous conversations.')
         if nearby_bios and nearby_bios != NOBODY_DESCRIBED and step >= 2:
-            log.warning(f'The bios and memories of the people nearby could not fit into the maximum prompt size of {int(round(self.__client.token_limit * self.TOKEN_LIMIT_PERCENT, 0))} tokens. The Game Master only knows their names.')
+            log.warning(f'The bios and memories of the people nearby could not fit into the maximum prompt size of {most_tokens} tokens. The Game Master only knows their names.')
         return labeled if labeled is not None else result
     
     def __get_nearby_bios_text(self, player_name: str) -> str:

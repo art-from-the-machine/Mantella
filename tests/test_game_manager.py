@@ -3,7 +3,8 @@ import pytest
 import jsonschema
 from src.http import models
 from src.http.communication_constants import communication_constants as comm_consts
-from src.conversation import conversation as conv_module
+from dataclasses import replace
+from src.config.config_loader import ConfigLoader
 
 def setup_conversation(game_manager: GameStateManager, start_request: dict, continue_request: dict):
     # Start conversation
@@ -29,6 +30,7 @@ def test_reload_conversation(
         example_start_conversation_request: models.StartConversationRequest, 
         example_continue_conversation_request: models.ContinueConversationRequest, 
         example_player_input_textbox_request: models.PlayerInputRequest,
+        default_config: ConfigLoader,
         monkeypatch
     ):
     # Set up conversation
@@ -46,14 +48,15 @@ def test_reload_conversation(
     # Note the current system message
     orig_system_message = default_game_manager._GameStateManager__talk._Conversation__messages._message_thread__messages[0].text
 
-    # Set TOKEN_LIMIT_PERCENT to 0 to simulate a reload
-    monkeypatch.setattr(conv_module.Conversation, "TOKEN_LIMIT_PERCENT", 0)
+    # Set 'Summarize the conversation at' to 0 to simulate a reload
+    room = default_config.conversation_room
+    monkeypatch.setattr(default_config, "conversation_room", replace(room, summarize_at=0))
     response = default_game_manager.continue_conversation(example_continue_conversation_request.model_dump(by_alias=True, exclude_none=True))
     # Assert that the response indicates to the player that a reload will occur
     assert response[comm_consts.KEY_REPLYTYPE_NPCTALK][comm_consts.KEY_ACTOR_LINETOSPEAK] == "I need to gather my thoughts for a moment"
     
-    # Reset TOKEN_LIMIT_PERCENT
-    monkeypatch.setattr(conv_module.Conversation, "TOKEN_LIMIT_PERCENT", 0.9)
+    # Reset 'Summarize the conversation at'
+    monkeypatch.setattr(default_config, "conversation_room", room)
     # The next continue should trigger the reload
     response = default_game_manager.continue_conversation(example_continue_conversation_request.model_dump(by_alias=True, exclude_none=True))
     # Once reloaded, the message list should be reset and contain only the system prompt and automatic player greeting

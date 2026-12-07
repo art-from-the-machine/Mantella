@@ -210,6 +210,24 @@ def test_someone_who_could_not_be_added_is_left_out_until_they_drop_off_the_list
     assert state.nearby == [YSOLDA, GUARD]
 
 
+def test_busy_people_are_named_as_busy_in_the_npcs_prompts_but_not_offered_to_the_game_master(caplog):
+    state = shout_state(nearby=[GUARD])
+    state.update_busy(["Ysolda", "Hulda"], ["in a scene", "in game dialogue with the player"])
+    caplog.set_level(logging.DEBUG)
+    assert state.nearby_text(config(), ["Hulda"]) == "Whiterun Guard, Ysolda (busy right now and can't join in)" # Hulda is in the conversation
+    state.game_master_offer = state.nearby_choices(config(), ["Hulda"], 1)
+    assert state.nearby_text(config(), ["Hulda"]) == "Whiterun Guard"
+    busy = [r.message for r in caplog.records if "busy nearby" in r.message]
+    assert busy == ["Shout: busy nearby now, they can hear but can't join: Ysolda (in a scene)"]
+
+
+def test_busy_people_are_replaced_by_the_next_list():
+    state = shout_state(nearby=[])
+    state.update_busy(["Ysolda"], ["in a scene"])
+    state.update_busy([], []) # The scene ended and she walked off
+    assert state.nearby_text(config(), []) == "nobody"
+
+
 def test_ref_id_from_the_game_refid_ignores_the_load_order():
     assert utils.mask_load_order(utils.convert_to_skyrim_hex_format(str(0x0A01B2C3))) == "01B2C3"
     assert utils.mask_load_order(utils.convert_to_skyrim_hex_format(str(0xFE000803 - 2**32))) == "000803" # FE000803 from a light plugin

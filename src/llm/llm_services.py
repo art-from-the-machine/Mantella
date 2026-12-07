@@ -323,13 +323,13 @@ class LLMServices:
         return service, f"Saved {service.name}."
 
     def remove(self, name: str, in_use: list[str]) -> tuple[bool, str]:
-        """Takes a service off every list and deletes its key file. Refused while an LLM Service list (*in_use*: their names) uses it"""
+        """Takes a service off every list and deletes its key file. Refused while anything uses it (*in_use*: where, as the page names it)"""
         service = self.find(name)
         if service is None:
             return False, f"There's no service called {name}."
         if in_use:
             boxes = in_use[0] if len(in_use) == 1 else ", ".join(in_use[:-1]) + " and " + in_use[-1]
-            return False, f"{boxes} still {'uses' if len(in_use) == 1 else 'use'} {service.name}. Pick another service there first."
+            return False, f"{service.name} is still used in {boxes}. Pick another service there first."
         self.__save([s for s in self.all() if normalized(s.name) != normalized(service.name)])
         self.__listed.pop(normalized(service.name), None)
         if find_key_file(service.key_file) is not None:

@@ -63,7 +63,6 @@ class CharacterDoesNotExist(Exception):
 
 
 class GameStateManager:
-    TOKEN_LIMIT_PERCENT: float = 0.45 # not used?
     WORLD_ID_CLEANSE_REGEX: regex.Pattern = regex.compile('[^A-Za-z0-9]+')
 
     @utils.time_it
@@ -1160,6 +1159,7 @@ class GameStateManager:
         # No list while the game is still looking, right after Shout was switched on: the last one is kept
         if comm_consts.KEY_SHOUT_NEARBY_REFIDS in input_json:
             shout_state.update_nearby(self.__label_nearby(input_json[comm_consts.KEY_SHOUT_NEARBY_REFIDS], input_json.get(comm_consts.KEY_SHOUT_NEARBY_NAMES, [])))
+            shout_state.update_busy(input_json.get(comm_consts.KEY_SHOUT_BUSY_NAMES, []), input_json.get(comm_consts.KEY_SHOUT_BUSY_REASONS, []))
         elif is_switched_on:
             shout_state.is_nearby_known = False
         failed_refids = input_json.get(comm_consts.KEY_SHOUT_ADDFAILED_REFIDS, [])

@@ -52,8 +52,6 @@ class conversation_continue_type(Enum):
     END_CONVERSATION = 3
 
 class Conversation:
-    TOKEN_LIMIT_PERCENT: float = 0.9
-    TOKEN_LIMIT_RELOAD_MESSAGES: float = 0.1
     DIRECTOR_CONTINUE_TEXT: str = "The scene continues."
     __shout_count: int = 0 # Each time Shout is switched on gets its own marker token
     __announce_private: bool = False # Shout was switched off: says who is left, once the game's updated list of people has arrived
@@ -485,7 +483,7 @@ class Conversation:
         if isinstance(self.__conversation_type, radiant) and self.__conversation_type.prompt_unusable:
             self.__has_already_ended = True
             return comm_consts.KEY_REPLYTYPE_ENDCONVERSATION, None        
-        if self.__llm_client.is_too_long(self.__messages, self.TOKEN_LIMIT_PERCENT):
+        if self.__llm_client.is_too_long(self.__messages, self.__context.config.conversation_room.summarize_at):
             # Check if conversation too long and if yes initiate intermittent reload
             self.__initiate_reload_conversation()
 
@@ -913,7 +911,8 @@ class Conversation:
     @utils.time_it
     def reload_and_cull_thread(self, new_prompt):
         """Reloads the message thread and removes old messages if getting close to context limits"""
-        removed_messages = self.__messages.reload_message_thread(new_prompt, self.__llm_client.is_too_long, self.TOKEN_LIMIT_RELOAD_MESSAGES)
+        removed_messages = self.__messages.reload_message_thread(new_prompt, self.__llm_client.is_too_long,
+                                                                    self.__context.config.conversation_room.lines_kept)
         if len(removed_messages) > 0:
             removed_messages_thread = message_thread(self.__context.config, None)
             for message in removed_messages:

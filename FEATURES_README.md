@@ -61,6 +61,7 @@ My question:
 - [Per-Character LLM and TTS Service](#per-character-llm-and-tts-service)
 - [Decensor Bypass](#decensor-bypass)
 - [LLM Response Timeout](#llm-response-timeout)
+- [Conversation Length and Memories](#conversation-length-and-memories)
 - [Claude Prompt Caching](#claude-prompt-caching)
 
 **Voices**
@@ -1044,7 +1045,7 @@ Asking a service for its model list costs nothing and sends no conversation. Man
 
 - To change a saved service's address or key, pick it in **Service to edit**, change the box and press **Save**. An empty **Key** box keeps the saved key.
 - The name can't be changed later. To rename a service, add it again under the new name, switch your lists to it, then remove the old one.
-- A service still picked in an **LLM Service** list can't be removed: **Remove service** says which lists use it. Removing a service also deletes its key.
+- A service still in use can't be removed: picked in an **LLM Service** list, in an **LLM Pool** (random or sequential), or in a character's `llm_service` column. **Remove service** says where. Model profiles don't count: a profile for a removed service stays and works again if you add the service back. Removing a service also deletes its key.
 - Typing an address straight into an **LLM Service** box saves it as a service, named after the address (for example `api.deepseek.com`). Add its key under **Your LLM services**.
 - Keys are kept in text files next to `GPT_SECRET_KEY.txt` (for DeepSeek, `LLM_DEEPSEEK_SECRET_KEY.txt`), never in `config.ini`, and are never shown again.
 - Some services also list models that can't hold a conversation, such as speech-to-text models. Pick a chat model.
@@ -2913,8 +2914,8 @@ In game: **Shout** / **Private** on the [Conversation Wheel](#conversation-wheel
 
 - Skyrim only.
 - Without a working Game Master model, you get a note and Shout stays off.
-- Someone busy in a scene (like a bard playing a song), asleep, hostile or fighting can't join.
-- If someone picked can't join (they walked off or got busy), Mantella's log says why, for example `Shout: Sinmir could not be added to the conversation: in a scene`. With **Show Messages** on, the game shows it too.
+- Someone busy in a scene (like a bard playing a song), asleep or hostile to you can't join. Someone in the middle of a fight can. NPCs still know when someone in a scene, or talking with you in the game's own dialogue, is standing there: they hear of them as busy, so a line you say to them isn't taken as said to someone else.
+- If someone picked can't join (they walked off or got busy), Mantella's log says why, and for a scene which one, for example `Shout: Sinmir could not be added to the conversation: in a scene (scene 0A012345 of quest MyModTavernScene, from MyMod.esp)`. With **Show Messages** on, the game shows it too.
 - With [Director Mode](#multi-conversation-director-mode) on, Shout is directed too, and you don't count toward **Most People in Conversation**.
 - [NPC Events](#npc-events) run in Shout from the start, and Nearby and Random Events switch it on.
 
@@ -3741,6 +3742,34 @@ It applies to one-on-one, multi-NPC, summary, private thoughts, personal reflect
 ### Where to find it
 
 **Large Language Model** tab → **Advanced** → **LLM Response Timeout** (seconds, default **120**, range 1–999).
+
+## Conversation Length and Memories
+
+### What it does
+
+The AI model can only read a limited amount of text at once. With every reply, Mantella sends it the NPC's bio, the NPC's memories of past conversations, and the whole conversation so far. Four settings decide how that room is shared. Each is a percentage of the model's room: the model's own size when Mantella knows it, or else the **Custom Token Count** on the **Large Language Model** tab.
+
+- **Bios and memories: up to (%)**, default **45**. How much room the bio and memories may take. The rest is left for the conversation. If they need more, the NPC forgets past conversations for this talk. If it's still too much, they lose their bio too.
+- **Summarize the conversation at (%)**, default **90**. In a very long conversation, once the text fills this much room, the NPC pauses with a line like "Let me gather my thoughts." The older part of the talk is saved to the NPC's memories as a summary and taken out of the text sent to the model. Then the conversation carries on.
+- **Lines kept after summarizing (%)**, default **10**. At that pause, the most recent lines aren't summarized. They stay exactly as they were said, so the NPC can still answer what you just said.
+- **Shorten memories at (%)**, default **30**. After each conversation, a summary is added to the NPC's memories. Once one NPC's memories fill this much of the summary model's room, they're rewritten into a shorter version. Small details from long ago may be lost.
+
+**Use cases**
+
+- **Cheaper, faster replies with a big model.** Every reply sends the whole conversation again, and paid services charge for every word. With a 128K model, a conversation can grow to about 86,000 words before it's summarized. Lower **Summarize the conversation at** to **50** and lower **Bios and memories: up to** to **25** with it, and a conversation is summarized at about 48,000 words instead. The trade-off: NPCs remember less of the conversation word for word, and NPCs with long histories may forget past conversations sooner.
+- **NPCs with long histories.** Raise **Bios and memories: up to** if Mantella's window says the memories couldn't fit and NPCs forget you.
+
+**Good to know**
+
+- You type each value into its box. Each box only takes numbers in its range: **Bios and memories: up to** 20–70, **Summarize the conversation at** 40–95, **Lines kept after summarizing** 2–30, **Shorten memories at** 10–70.
+- Some values don't work together. Mantella fixes them when it loads your settings and says what it used in its window:
+  - **Bios and memories: up to** plus **Lines kept after summarizing** must stay at least 15 below **Summarize the conversation at**. Otherwise a long conversation would pause to summarize after every reply. With those two at their defaults (45 and 10), that's **Summarize the conversation at** 70 or more. Set it lower and Mantella lowers **Bios and memories: up to** to fit, down to 20, and only then **Lines kept after summarizing**.
+  - **Shorten memories at** can't be higher than **Bios and memories: up to**. Otherwise NPCs' memories would grow too long to fit and be left out.
+- The defaults are the values Mantella always used, so nothing changes until you change them.
+
+### Where to find it
+
+**Large Language Model** tab → **Advanced** → **Bios and memories: up to (%)**, **Summarize the conversation at (%)**, **Lines kept after summarizing (%)** and **Shorten memories at (%)**, below the Custom Token Counts.
 
 ## Claude Prompt Caching
 

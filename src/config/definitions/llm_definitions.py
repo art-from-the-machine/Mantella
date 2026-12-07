@@ -6,6 +6,7 @@ from src.config.types.config_value_int import ConfigValueInt
 from src.config.types.config_value_selection import ConfigValueSelection
 from src.config.types.config_value_string import ConfigValueString
 from src.config.types.config_value_bool import ConfigValueBool
+from src.config import conversation_room
 import json
 
 class NarrationHandlingEnum(Enum):
@@ -166,7 +167,42 @@ class LLMDefinitions:
                     If this is not the correct token count for your chosen model, you can change it here.
                     Keep in mind that if this number is greater than the actual token count of the model, then Mantella will crash if a given conversation exceeds the model's token limit."""
         return ConfigValueInt("custom_token_count","Single NPC Custom Token Count",description, DEFAULT_TOKEN_COUNT, MIN_TOKEN_COUNT, 9999999, tags=[ConfigValueTag.advanced], row_group="token_count_row")
-    
+
+    # How much of the AI model's room each part of a conversation may take (src/config/conversation_room.py corrects values
+    # that don't work together). Each description ends with the same note on what the model's room is
+    __ROOM_NOTE = """
+                    The AI model's room is the model's own size when Mantella knows it, or else its Custom Token Count on this tab (Single NPC, or Multi-NPC & Radiant)."""
+
+    @staticmethod
+    def get_bios_and_memories_room_config_value() -> ConfigValue:
+        description = """The AI model can only read a limited amount of text at once. With every reply, Mantella sends it the NPC's bio, the NPC's memories of past conversations, and the conversation so far.
+                    This is how much of that room the bio and memories may take. The rest is left for the conversation.
+                    If the bio and memories need more room, the NPC forgets past conversations for this talk. If it's still too much, they lose their bio too.""" + LLMDefinitions.__ROOM_NOTE
+        return ConfigValueInt("bios_and_memories_room", "Bios and memories: up to (%)", description, conversation_room.BIOS_AND_MEMORIES_DEFAULT,
+                              conversation_room.BIOS_AND_MEMORIES_LOW, conversation_room.BIOS_AND_MEMORIES_HIGH, tags=[ConfigValueTag.advanced])
+
+    @staticmethod
+    def get_summarize_conversation_at_config_value() -> ConfigValue:
+        description = """In a very long conversation, once the text sent to the AI model fills this much of its room, the NPC pauses with a line like "Let me gather my thoughts." The older part of the talk is saved to the NPC's memories as a summary and taken out of the text sent to the model. Then the conversation carries on.
+                    A lower number means this happens sooner. Each reply then sends less text, so it costs less and comes faster. The trade-off is that the NPC remembers less of the conversation word for word.""" + LLMDefinitions.__ROOM_NOTE
+        return ConfigValueInt("summarize_conversation_at", "Summarize the conversation at (%)", description, conversation_room.SUMMARIZE_AT_DEFAULT,
+                              conversation_room.SUMMARIZE_AT_LOW, conversation_room.SUMMARIZE_AT_HIGH, tags=[ConfigValueTag.advanced])
+
+    @staticmethod
+    def get_lines_kept_after_summarizing_config_value() -> ConfigValue:
+        description = """In a very long conversation, the NPC pauses with a line like "Let me gather my thoughts," and the older part of the talk is saved to their memories as a summary.
+                    The most recent lines aren't summarized. They stay exactly as they were said, up to this much of the AI model's room, so the NPC can still answer what you just said.""" + LLMDefinitions.__ROOM_NOTE
+        return ConfigValueInt("lines_kept_after_summarizing", "Lines kept after summarizing (%)", description, conversation_room.LINES_KEPT_DEFAULT,
+                              conversation_room.LINES_KEPT_LOW, conversation_room.LINES_KEPT_HIGH, tags=[ConfigValueTag.advanced])
+
+    @staticmethod
+    def get_shorten_memories_at_config_value() -> ConfigValue:
+        description = """After each conversation, a summary is added to the NPC's memories. Over many conversations these pile up.
+                    Once one NPC's memories fill this much of the summary model's room, they're rewritten into a shorter version. Small details from long ago may be lost.
+                    The summary model's room is the model's own size when Mantella knows it, or else the Summary Custom Token Count on this tab."""
+        return ConfigValueInt("shorten_memories_at", "Shorten memories at (%)", description, conversation_room.SHORTEN_MEMORIES_DEFAULT,
+                              conversation_room.SHORTEN_MEMORIES_LOW, conversation_room.SHORTEN_MEMORIES_HIGH, tags=[ConfigValueTag.advanced])
+
     @staticmethod
     def get_wait_time_buffer_config_value() -> ConfigValue:
         description = """Time to wait (in seconds) before generating the next voiceline.

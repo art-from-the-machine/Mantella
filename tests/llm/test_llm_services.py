@@ -10,6 +10,8 @@ from src.config.config_loader import ConfigLoader
 from src.llm.client_base import ClientBase
 from src.llm.key_file_resolver import OTHER_SERVICE_KEY_FILE, key_file_resolver
 from src.llm.llm_client import LLMClient
+from src.config.definitions.game_definitions import GameEnum
+from src.llm import service_users
 from src.llm.llm_services import Answer, RememberedModels, carry_over_typed_addresses, llm_services
 from src.llm.service_provider import SavedServiceProvider, llm_service_factory
 from src.llm.summary_client import SummaryLLMCLient
@@ -238,19 +240,62 @@ def test_a_service_in_use_cant_be_removed(default_config: ConfigLoader, keys_fol
     llm_services.add("DeepSeek", DEEPSEEK, "sk-deepseek")
     for identifier in ("summary_llm_api", "thoughts_llm_api"):
         default_config.definitions.get_config_value_definition(identifier).value = "DeepSeek"
-    ui = LLMServicesUI(default_config)
+    ui = LLMServicesUI(default_config, character_files=lambda: [])
     removed, message = ui.on_remove("DeepSeek")
     assert not removed
-    assert message.endswith("still use DeepSeek. Pick another service there first.")
+    assert message.startswith("DeepSeek is still used in ") and message.endswith(". Pick another service there first.")
     assert "Summary LLM Service" in message and llm_services.find("DeepSeek") is not None
 
 
 def test_removing_a_service_deletes_its_key(default_config: ConfigLoader, keys_folder: Path):
     llm_services.add("DeepSeek", DEEPSEEK, "sk-deepseek")
-    removed, message = LLMServicesUI(default_config).on_remove("DeepSeek")
+    removed, message = LLMServicesUI(default_config, character_files=lambda: []).on_remove("DeepSeek")
     assert removed and message == "Removed DeepSeek and its key."
     assert llm_services.find("DeepSeek") is None and not (keys_folder / "LLM_DEEPSEEK_SECRET_KEY.txt").exists()
     assert "DeepSeek" not in LLMServiceLists.choices()
+
+
+def test_a_service_in_an_llm_pool_cant_be_removed(default_config: ConfigLoader, keys_folder: Path):
+    llm_services.add("DeepSeek", DEEPSEEK, "sk-deepseek")
+    default_config.definitions.get_config_value_definition("sequential_llm_pool_multi_npc").value = (
+        '[{"service": "OpenRouter", "model": "a"}, {"service": "deepseek", "model": "deepseek-chat"}]')
+    removed, message = LLMServicesUI(default_config, character_files=lambda: []).on_remove("DeepSeek")
+    assert not removed and message == "DeepSeek is still used in Sequential LLM Pool (Multi-NPC). Pick another service there first."
+    assert llm_services.find("DeepSeek") is not None
+
+
+def test_a_service_a_character_uses_cant_be_removed(default_config: ConfigLoader, keys_folder: Path):
+    llm_services.add("DeepSeek", DEEPSEEK, "sk-deepseek")
+    table = keys_folder / "characters.csv"
+    table.write_text("name,llm_service,model\nLydia,DeepSeek,deepseek-chat\nSerana,or,some-model\n", encoding="utf-8")
+    override = keys_folder / "override.json"
+    override.write_text('[{"name": "Hulda", "llm_service": "deepseek"}, {"name": "Lydia", "llm_service": "DeepSeek"}]', encoding="utf-8")
+    broken = keys_folder / "broken.json"
+    broken.write_text("{not json", encoding="utf-8")
+    ui = LLMServicesUI(default_config, character_files=lambda: [str(table), str(broken), str(override), str(keys_folder / "missing.csv")])
+    removed, message = ui.on_remove("DeepSeek")
+    assert not removed and message == "DeepSeek is still used in the character files of Lydia and Hulda. Pick another service there first."
+
+
+def test_how_remove_service_names_the_characters():
+    assert service_users.characters_text(["Lydia"]) == "Lydia's character file"
+    assert service_users.characters_text(["Lydia", "Serana", "Hulda"]) == "the character files of Lydia, Serana and Hulda"
+    assert service_users.characters_text(["A", "B", "C", "D", "E"]) == "the character files of A, B, C and 2 more"
+
+
+def test_the_character_files_are_the_games_list_then_both_override_folders(tmp_path: Path):
+    mod, save = tmp_path / "mod", tmp_path / "save"
+    for base, parts in ((mod, ("SKSE", "Plugins", "MantellaSoftware")), (save, ())):
+        folder = base.joinpath(*parts, "data", "Skyrim", "character_overrides")
+        folder.mkdir(parents=True)
+        (folder / "b.json").write_text("[]")
+        (folder / "a.csv").write_text("name")
+    config = SimpleNamespace(game=GameEnum.SKYRIM, mod_path_base=str(mod), save_folder=str(save))
+    files = [Path(file) for file in service_users.character_files(config)]
+    assert files[0] == Path("data/Skyrim/skyrim_characters.csv")
+    overrides = "data/Skyrim/character_overrides"
+    assert [file.relative_to(tmp_path).as_posix() for file in files[1:]] == [f"mod/SKSE/Plugins/MantellaSoftware/{overrides}/a.csv", f"mod/SKSE/Plugins/MantellaSoftware/{overrides}/b.json",
+                                                                             f"save/{overrides}/a.csv", f"save/{overrides}/b.json"]
 
 
 def test_add_service_on_the_page_saves_then_says_what_the_service_answered(default_config: ConfigLoader, keys_folder: Path, service_answers):

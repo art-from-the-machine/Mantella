@@ -183,6 +183,8 @@ class FakeGame:
         self.at_line: dict[int, Callable[[], None]] = {} # Done once that many lines have been spoken, before the next request
         self.joined: list[Person] = [] # Everyone who joined by shouting, also after the conversation ended
         self.cant_join: list[str] = [] # The names of people nearby who can't be added, e.g. as they are in a scene
+        self.becomes_busy: dict[str, str] = {} # By name: who turns busy (why) when asked to join, e.g. a scene starts for them
+        self.busy: dict[str, str] = {} # By name: who is nearby but busy (why), so FindNearbyAndBusy lists them apart
         self.event_line = 0 # How many lines had been spoken when the last event happened
         self.__queue = threading.Lock() # The route runs the queued requests one at a time
         self.__clear()
@@ -253,7 +255,7 @@ class FakeGame:
 
     def shout_nearby(self) -> list[Person]:
         """MantellaShout.FindNearby: who is around and not in the conversation, nearest first"""
-        return sorted((p for p in self.around if p not in self.participants), key=lambda p: p.distance)
+        return sorted((p for p in self.around if p not in self.participants and p.name not in self.busy), key=lambda p: p.distance)
 
     def add_shout_values(self, request: dict[str, Any], waits_for_scan: bool = False):
         """AddShoutValues. Right after Shout was switched on, who is nearby is still being looked for: the request goes without it,
@@ -268,6 +270,9 @@ class FakeGame:
         nearby = self.shout_nearby()
         request[comm_consts.KEY_SHOUT_NEARBY_REFIDS] = [0] + [p.ref_id for p in nearby]
         request[comm_consts.KEY_SHOUT_NEARBY_NAMES] = [""] + [p.name for p in nearby]
+        if self.busy:
+            request[comm_consts.KEY_SHOUT_BUSY_NAMES] = list(self.busy)
+            request[comm_consts.KEY_SHOUT_BUSY_REASONS] = list(self.busy.values())
         new = [p for p in nearby[:self.shout_settings[comm_consts.KEY_SHOUT_MAXDESCRIBED]] if p not in self.shout_sent]
         if new:
             request[comm_consts.KEY_SHOUT_NEARBY_ACTORS] = [p.actor() for p in new]
@@ -331,7 +336,10 @@ class FakeGame:
         nearby = self.shout_nearby()
         for refid in refids:
             person = next((p for p in nearby if p.ref_id == refid), None)
-            if self.is_shouting and person and person.name not in self.cant_join:
+            if person and person.name in self.becomes_busy:
+                self.busy[person.name] = self.becomes_busy.pop(person.name) # AddShoutBusy
+                self.add_failed.append((refid, self.busy[person.name]))
+            elif self.is_shouting and person and person.name not in self.cant_join:
                 self.__add(person)
                 self.shout_joiners.append(person)
                 self.joined.append(person)
@@ -1124,6 +1132,26 @@ def test_someone_who_cant_join_is_skipped_and_the_rest_answer(game: FakeGame, mo
     assert game.shout_joiners == [SAADIA]
     assert speakers(game, since) == [SAADIA.name]
     assert game.is_player_turn and not shout_state(game.manager).still_to_answer
+
+
+def test_someone_busy_is_named_as_busy_to_the_npcs_and_never_offered_to_the_game_master(game: FakeGame, model: FakeModel):
+    """Ysolda is picked, but a scene starts for her as she is asked to join. Hulda answers instead, and her prompt says Ysolda is there
+    but busy, so she doesn't take the line for one spoken to her"""
+    game.start(HULDA, MIKAEL)
+    game.set_shout(True)
+    game.becomes_busy = {YSOLDA.name: "in a scene"}
+    since = len(game.lines)
+    model.picks = [YSOLDA.name, HULDA.name]
+    game.say("Oh hey, Ysolda!")
+
+    assert game.shout_joiners == []
+    assert speakers(game, since) == [HULDA.name]
+    assert "Ysolda (busy right now and can" in model.npc_requests[-1] # The apostrophe that follows is escaped in the request's text
+    choices = len(model.game_master_choices)
+    model.picks = [] # The first choice, or the player once offered
+    game.say("Ysolda is right there.")
+    assert all(YSOLDA.name not in offered for offered in model.game_master_choices[choices:])
+    assert not model.mistakes
 
 
 def test_when_nobody_spoken_to_can_join_someone_in_the_conversation_answers(game: FakeGame, model: FakeModel):

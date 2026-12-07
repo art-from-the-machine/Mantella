@@ -5,7 +5,7 @@ from src.config.definitions.game_definitions import GameEnum
 from src.config.definitions.tts_definitions import TTSEnum
 from src.config.config_loader import ConfigLoader
 from src.http.communication_constants import communication_constants as comm_consts
-from src.conversation import conversation as conv_module
+from dataclasses import replace
 import jsonschema
 from src.http import models
 
@@ -88,6 +88,7 @@ def test_mantella_reload_conversation(
         example_start_conversation_request: models.StartConversationRequest, 
         example_continue_conversation_request: models.ContinueConversationRequest,
         example_player_input_textbox_request: models.PlayerInputRequest,
+        default_config: ConfigLoader,
         monkeypatch,
     ):
     # Set up conversation to get to the player's turn
@@ -98,15 +99,16 @@ def test_mantella_reload_conversation(
     assert response.status_code == 200
     jsonschema.validate(response.json(), models.NpcTalkResponse.model_json_schema())
 
-    # Patch TOKEN_LIMIT_PERCENT to 0
-    monkeypatch.setattr(conv_module.Conversation, "TOKEN_LIMIT_PERCENT", 0)
+    # Set 'Summarize the conversation at' to 0
+    room = default_config.conversation_room
+    monkeypatch.setattr(default_config, "conversation_room", replace(room, summarize_at=0))
 
     # Continue conversation - should trigger reload
     response = production_like_client.post("/mantella", json=example_continue_conversation_request.model_dump(by_alias=True, exclude_none=True))
     assert response.json()[comm_consts.KEY_REPLYTYPE_NPCTALK][comm_consts.KEY_ACTOR_LINETOSPEAK] == "I need to gather my thoughts for a moment"
 
-    # Patch TOKEN_LIMIT_PERCENT back to 0.9
-    monkeypatch.setattr(conv_module.Conversation, "TOKEN_LIMIT_PERCENT", 0.9)
+    # Set 'Summarize the conversation at' back
+    monkeypatch.setattr(default_config, "conversation_room", room)
 
     # Continue again to process the reload (the server first sends a message to let the player know it is reloading, and then actually carries out the reload on the next continue)
     response = production_like_client.post("/mantella", json=example_continue_conversation_request.model_dump(by_alias=True, exclude_none=True))

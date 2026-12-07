@@ -2,12 +2,13 @@
 with its name, address, its own key and their own model names. Saved services show by name in every LLM Service list (LLMServiceLists)"""
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Callable
 
 import gradio as gr
 
 from src.config.types.config_value_selection import ConfigValueSelection
 from src.llm.llm_services import BUILT_IN_SERVICES, SERVICE_SETTINGS, LLMService, llm_services, normalized
+from src.llm import service_users
 from src.logs.log_topic import LogTopic
 from src.logs.topic_logger import get_topic_logger
 
@@ -28,7 +29,8 @@ HOW_IT_WORKS = "\n".join([
     "- **Add service** and **Save** ask the service which models it has. That costs nothing. The answer shows below.",
     "- **Your models:** model names the service doesn't list, or that you want at the top. A model name you type into a **Model** box is added here too.",
     "- **Each LLM Service list remembers your model for every service.** Switch away and back, and the model you had is picked again.",
-    "- A service still picked in an **LLM Service** list can't be removed. Pick another service there first.",
+    "- A service still used can't be removed: in an **LLM Service** list, an **LLM Pool** or a character's file (its `llm_service` column). "
+    "**Remove service** says where. Pick another service there first.",
 ])
 
 
@@ -75,8 +77,10 @@ class LLMServiceLists:
 class LLMServicesUI:
     """The Your LLM services part of the Game page. render() draws it; wire() connects it to every LLM Service list, once they all exist"""
 
-    def __init__(self, config: Any) -> None:
+    def __init__(self, config: Any, character_files: Callable[[], list[str]] | None = None) -> None:
         self.config = config
+        # The files that can give a character an llm_service, read when Remove service is pressed
+        self.__character_files: Callable[[], list[str]] = character_files or (lambda: service_users.character_files(config))
 
     # ---- what the boxes show ----
 
@@ -95,7 +99,8 @@ class LLMServicesUI:
         return list(service.models) if service else []
 
     def in_use(self, service: LLMService) -> list[str]:
-        """The LLM Service lists that have the service picked, by their names"""
+        """Where the service is used: the LLM Service lists that have it picked, the LLM pools with an entry for it, and the characters
+        whose llm_service it is"""
         found = []
         for identifier in SERVICE_SETTINGS:
             try:
@@ -104,7 +109,7 @@ class LLMServicesUI:
                 continue
             if normalized(setting.value) == normalized(service.name):
                 found.append("the Bio Editor" if identifier == "bio_llm_api" else setting.name)
-        return found
+        return found + service_users.where_used(self.config.definitions, service.name, self.__character_files)
 
     def shown(self, selected: str, status: str = "") -> list[Any]:
         """Every box of the form for *selected* (a saved service, or NEW_SERVICE), in the order of outputs()"""

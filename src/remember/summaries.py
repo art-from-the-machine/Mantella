@@ -308,12 +308,11 @@ class Summaries(Remembering):
     """ Stores a conversation as a summary in a text file.
         Loads the latest summary from disk for a prompt text.
     """
-    def __init__(self, game: Gameable, config: ConfigLoader, client: LLMClient, language_name: str, summary_client: ClientBase | None = None, summary_limit_pct: float = 0.3, inner_monologue=None, personal_reflection=None,
+    def __init__(self, game: Gameable, config: ConfigLoader, client: LLMClient, language_name: str, summary_client: ClientBase | None = None, inner_monologue=None, personal_reflection=None,
                  heard_lines_store: HeardLinesStore | None = None, heard_lines_text: HeardLinesText | None = None) -> None:
         super().__init__()
         self.__config = config
         self.__game: Gameable = game
-        self.__summary_limit_pct: float = summary_limit_pct
         self.__client: LLMClient = client
         self.__summary_client: ClientBase = summary_client if summary_client else client  # Use separate client for summaries if provided
         self.__language_name: str = language_name
@@ -995,7 +994,7 @@ class Summaries(Remembering):
             conversation_summaries = previous_conversation_summaries
             
 
-        summary_limit = round(self.__summary_client.token_limit*self.__summary_limit_pct,0)
+        summary_limit = round(self.__summary_client.token_limit * self.__config.conversation_room.shorten_memories, 0) # the player's 'Shorten memories at'
 
         count_tokens_summaries = self.__summary_client.get_count_tokens(conversation_summaries)
         # if summaries token limit is reached, summarize the summaries

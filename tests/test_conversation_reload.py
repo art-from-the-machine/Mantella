@@ -1,6 +1,7 @@
 """When a conversation gets too long it is cut: the cut lines must be kept as memories and in the conversation log"""
 from unittest.mock import MagicMock
 
+from src.config.conversation_room import ConversationRoom
 from src.conversation import conversation as conv_module
 from src.conversation.conversation import Conversation
 from tests.test_shout import HULDA_NPC, PLAYER, config, thread_with_lines
@@ -9,6 +10,7 @@ from tests.test_shout import HULDA_NPC, PLAYER, config, thread_with_lines
 def conversation_with_lines(monkeypatch, *lines: str) -> tuple[Conversation, list, list]:
     cfg = config()
     cfg.conversation_summary_enabled = True
+    cfg.conversation_room = ConversationRoom(0.45, 0.6, 0.05, 0.3)
     context = MagicMock()
     context.config = cfg
     context.world_id = "world"
@@ -44,3 +46,29 @@ def test_nothing_is_saved_when_nothing_is_cut(monkeypatch):
 
     assert [m.text for m in conversation._Conversation__messages.get_talk_only()] == ["Only."]
     assert summarized == [] and logged == []
+
+
+def test_the_lines_kept_are_the_players_lines_kept_after_summarizing(monkeypatch):
+    conversation, _, _ = conversation_with_lines(monkeypatch, "First.", "Second.")
+
+    conversation.reload_conversation()
+
+    shares = {call.args[1] for call in conversation._Conversation__llm_client.is_too_long.call_args_list}
+    assert shares == {0.05}
+
+
+def test_a_conversation_is_summarized_at_the_players_summarize_the_conversation_at(monkeypatch):
+    conversation, _, _ = conversation_with_lines(monkeypatch, "First.")
+    shares: list = []
+    def too_long(messages, share):
+        shares.append(share)
+        raise StopIteration # Stop right after the check, the rest of the reply isn't part of this test
+    conversation._Conversation__llm_client.is_too_long.side_effect = too_long
+    conversation._Conversation__is_stopping = False
+
+    try:
+        conversation.continue_conversation()
+    except StopIteration:
+        pass
+
+    assert shares == [0.6]
