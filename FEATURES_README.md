@@ -3475,6 +3475,8 @@ Mantella has many hotkeys, and more features kept needing more of them. The whee
 
 **Hold** the key to show the wheel, point at an option and **click**. Let go without clicking to close it. Pointing at an option shows a short description below it.
 
+**In VR with the wheel on a controller button**, the wheel stays open after you let go of the button. Pick an option, or press the button again to close it. A keyboard key works as above.
+
 Outside a conversation:
 
 | Option | What it does |
