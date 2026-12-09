@@ -892,6 +892,11 @@ With the black window open, go to <http://localhost:4999/ui> in your browser.
 
 A helper mod is for a different Skyrim version. Check each download against your version number (see [Before you start](#before-you-start)).
 
+If the message says **"Mantella: PapyrusUtil isn't working"**, Mantella can't find the people around you, so Shout, NPC Events, NPC Initiative and the wheel's Companions find nobody. Normal conversations still work. Most often another mod, such as Campfire or Simply Knock, comes with an old copy of PapyrusUtil that replaces the right one. Let PapyrusUtil win:
+
+- **MO2:** drag PapyrusUtil below that mod in the left list. Or double-click that mod → **Filetree**, right-click `SKSE\Plugins\PapyrusUtil.dll` → **Hide**.
+- **Vortex:** in the conflict rules, have PapyrusUtil load after that mod.
+
 </details>
 
 <details>
