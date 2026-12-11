@@ -80,6 +80,12 @@ class communication_constants:
     KEY_SHOUT_ADDACTOR_REFIDS: str = PREFIX + "shout_add_actor_refids" # Everyone the line was aimed at, added in one step. The first speaker first
     KEY_SHOUT_UNAVAILABLE: str = PREFIX + "shout_unavailable" # In the reply: Shout can't be used, as no Game Master model is set up
 
+    # Timings log at Full: how long the game's own steps took, sent with its next request (Shout's searches, preparing people's details, adding people)
+    KEY_GAME_TIMINGS: str = PREFIX + "game_timings" # What each step was, in the order they ended
+    KEY_GAME_TIMINGS_MS: str = PREFIX + "game_timings_ms" # In the same order: how long each took, in milliseconds
+    KEY_TIMINGS_FULL: str = PREFIX + "timings_full" # In the init reply: the Timings log is at Full, so the game measures its steps. Otherwise it measures nothing
+    KEY_GAME_LINE_READY_MS: str = PREFIX + "game_line_ready_ms" # With the player's line, or the start that leads to it: milliseconds from the player finishing it (Enter) to the request being sent
+
     # Quest tags: the game answers the checks of the quest tag conditions
     KEY_REQUESTTYPE_QUESTCHECKLIST: str = PREFIX + "quest_check_list_request" # Sent once when a save loads
     KEY_REPLYTYPE_QUESTCHECKLIST: str = PREFIX + "quest_check_list_result"
@@ -104,6 +110,10 @@ class communication_constants:
 
     KEY_STARTCONVERSATION_WORLDID: str = PREFIX + "worldid"
     KEY_STARTCONVERSATION_USENARRATOR: str = PREFIX + "use_narrator"
+    # In the start of a conversation said to the room: the line the player typed. Taken as their first line right away, so the game doesn't
+    # wait for the player's turn to send it (another request and reply, with the game's details gathered again)
+    KEY_STARTCONVERSATION_PLAYERLINE: str = PREFIX + "start_player_line"
+    KEY_STARTTAKESLINE: str = PREFIX + "start_takes_line" # In the init reply: Mantella takes the line said to the room with the start (KEY_STARTCONVERSATION_PLAYERLINE)
     KEY_CONTINUECONVERSATION_TOPICINFOFILE: str = PREFIX + "topicinfofile"
     KEY_INPUTTYPE: str = PREFIX + "input_type"
     KEY_INPUTTYPE_MIC: str = PREFIX + "mic_input"

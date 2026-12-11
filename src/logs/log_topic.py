@@ -74,7 +74,7 @@ class LogTopic(Enum):
                "All your settings.")
     TIMINGS = ("timings", "Timings", _GREY + _DIM, LogDetail.OFF,
                "How long each reply took: the LLM, the voice, and in total.",
-               "How long every step took.")
+               "How long every step took, the game's own steps too, and when people join by Shout, each part of the wait for their first answer.")
 
     def __init__(self, key: str, label: str, colour: str, default: LogDetail, short_text: str, full_text: str, prompt_text: str = "") -> None:
         self.key = key

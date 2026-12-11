@@ -730,6 +730,9 @@ class Conversation:
                     events_need_updating = True
                     log.debug('Updating game events...')
                     return player_text, events_need_updating, None
+                if isinstance(self.__context.shout, ShoutState) and not self.__context.shout.timer.is_running:
+                    # Timings log at Full: the wait for an answer starts now that the player has stopped speaking, before the Game Master is asked
+                    self.__context.shout.timer.player_line_arrived()
             
             self.__is_interrupt_requested = False # Pressing the interrupt hotkey during the player's turn has nothing to interrupt
             is_director = self.__conversation_type.is_director_mode()

@@ -1494,6 +1494,7 @@ class GameMasterTurns:
             shout_state.answer_again = False
             speaker = game_master.choose_next_speaker(live_messages, history, allow_player=allow_player, allow_nearby=allow_nearby, always_ask=allow_player,
                                                       after_event=after_event)
+            shout_state.timer.game_master_picked()
         else:
             speaker = game_master.choose_next_speaker(live_messages, history, allow_player=allow_player, after_event=after_event)
         with self.__lock:

@@ -3,6 +3,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 from src.config.config_loader import ConfigLoader
 from src.logs.log_topic import LogTopic
 from src.logs.topic_logger import get_topic_logger
+from src.conversation.shout_timer import ShoutTimer
 
 log = get_topic_logger(LogTopic.GAME_MASTER)
 
@@ -234,6 +235,7 @@ class ShoutState(Bystanders, TurnAnswers):
     newcomers_remember: int = NEWCOMERS_REMEMBER_SINCE_SHOUT # What someone who joins by shouting heard before they joined
     logged_described: list[str] | None = field(default=None, repr=False) # Whose bios the Game Master used, as last logged
     event_ignores_max_people: bool = False # The latest event was a Nearby or Random Event: the people nearby who react to it first join even past Most People in Conversation. Set by each event
+    timer: ShoutTimer = field(default_factory=ShoutTimer, repr=False, compare=False) # Timings log at Full: from the player's line to the first answer
 
     def apply_settings(self, settings: dict[str, Any] | None):
         """The Shout settings, applied with each request (Conversation page, Most People Described from the game). Keys: max_people, max_described, newcomers_remember, max_answering"""

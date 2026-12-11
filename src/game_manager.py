@@ -34,6 +34,7 @@ from src.games import new_npc_bios
 from src.llm.sonnet_cache_connector import SonnetCacheConnector
 from src.llm import player2
 from src.quest_tags.tracker import QuestTagTracker
+from src.conversation.shout_timer import ShoutTimer
 from src.heard_lines.heard_lines_receiver import GameHeardLinesReceiver, HeardLinesReceiver
 from src.heard_lines.heard_lines_store import HeardLinesStore, JsonHeardLinesStore
 from src.heard_lines.heard_lines_text import HeardLinesText, PlainHeardLinesText
@@ -195,6 +196,7 @@ class GameStateManager:
         self.__api_file: str = api_file
         self.__stt: Transcriber | None = None
         self.__first_line: bool = True
+        self.__start_line_reply: dict[str, Any] | None = None # The reply to the line that came with the start, for the game's first continue request
         self.__automatic_greeting: bool = config.automatic_greeting
         self.__conv_has_narrator: bool = config.narration_handling == NarrationHandlingEnum.USE_NARRATOR
         self.__should_reload: bool = False
@@ -567,6 +569,7 @@ class GameStateManager:
         if self.__talk:
             self.__talk.end()
             self.__talk = None
+        self.__start_line_reply = None
 
         self.__chat_manager.reset_sequential_llm_selection()
 
@@ -676,12 +679,19 @@ class GameStateManager:
             self.__talk.end()
             self.__talk = None
             return self.error_message("This conversation needs the Game Master model. Set it up in Mantella's settings")
+        timer = self.__shout_timer()
+        start_line = str(input_json.get(comm_consts.KEY_STARTCONVERSATION_PLAYERLINE, "") or "").strip()
+        if timer and (start_line or comm_consts.KEY_GAME_LINE_READY_MS in input_json):
+            # Saying something typed to the room: the wait starts now. The line came with this request, or an older game sends it with a later one
+            timer.start(int(input_json.get(comm_consts.KEY_GAME_LINE_READY_MS, 0)), waits_for_line=not start_line)
         # Quest tag changes are recorded before the NPCs are loaded, so NPCs with the tag know them in this conversation
         start_context: dict[str, Any] = input_json.get(comm_consts.KEY_CONTEXT, {})
         self.__quest_tags.apply_report(self.__game, world_id, start_context, QuestTagTracker.MOMENT_START)
         self.__update_context(input_json)
         self.__try_preload_voice_model()
         self.__talk.start_conversation()
+        if start_line:
+            self.__take_start_line(start_line, input_json)
             
         reply: dict[str, Any] = {
             comm_consts.KEY_REPLYTYPE: comm_consts.KEY_REPLYTTYPE_STARTCONVERSATIONCOMPLETED,
@@ -690,11 +700,48 @@ class GameStateManager:
         if self.__quest_tags.is_game_list_out_of_date(self.__game, start_context):
             # The game hands the list to its check plugin and sends fresh answers with its next continue request (the catch-up)
             reply[comm_consts.KEY_QUESTCHECKS_LIST] = self.__quest_tags.get_check_list_payload(self.__game)
+        self.__note_shout_reply(reply)
         return reply
-        
-    
+
+    def __take_start_line(self, line: str, input_json: dict[str, Any]):
+        """Saying something typed to the room: the line came with the start, so it is taken now, as when the player's turn comes. The game
+        asks to continue next. A reply that has something for the game, such as the player's voiced line, goes back to that request"""
+        line_json = {comm_consts.KEY_REQUESTTYPE_PLAYERINPUT: line,
+                     comm_consts.KEY_CONTINUECONVERSATION_TOPICINFOFILE: input_json.get(comm_consts.KEY_CONTINUECONVERSATION_TOPICINFOFILE, 1)}
+        reply = self.__handle_player_input(line_json, details_applied=True)
+        is_plain = reply.get(comm_consts.KEY_REPLYTYPE) == comm_consts.KEY_REPLYTYPE_NPCTALK and comm_consts.KEY_REPLYTYPE_NPCTALK not in reply
+        if not is_plain:
+            self.__start_line_reply = reply
+
+    def __shout_timer(self) -> ShoutTimer | None:
+        """Timings log at Full: the timer of the wait for the first answer while shouting. None while not shouting"""
+        from src.conversation.bystanders import ShoutState
+        shout_state = self.__talk.context.shout if self.__talk else None
+        return shout_state.timer if isinstance(shout_state, ShoutState) else None
+
+    def __player_name(self) -> str:
+        player = self.__talk.context.npcs_in_conversation.get_player_character() if self.__talk else None
+        return player.name if player else ""
+
+    def __note_shout_reply(self, reply: dict[str, Any]):
+        """The reply is going out: a step of the wait for the first answer while shouting, or its end"""
+        timer = self.__shout_timer()
+        if timer and timer.is_running:
+            timer.reply_sent(reply, self.__player_name())
+
     @utils.time_it
     def continue_conversation(self, input_json: dict[str, Any]) -> dict[str, Any]:
+        # Taken first: when nobody answers a line said to the room, the conversation is gone by the time the reply goes out
+        timer = self.__shout_timer()
+        player_name = self.__player_name()
+        if timer:
+            timer.request_arrived(str(input_json.get(comm_consts.KEY_REQUESTTYPE, "")))
+        reply = self.__continue_conversation(input_json)
+        if timer and timer.is_running:
+            timer.reply_sent(reply, player_name)
+        return reply
+
+    def __continue_conversation(self, input_json: dict[str, Any]) -> dict[str, Any]:
         self.__take_heard_lines(input_json, self.__talk)
         if(not self.__talk ):
             return self.error_message("No running conversation.")
@@ -726,8 +773,15 @@ class GameStateManager:
             self.__update_context(input_json)
         finally:
             self.__reload_present_npcs = False
+        timer = self.__shout_timer()
+        if timer:
+            timer.request_read()
         # The game's answer to an action that answers back came with this request's events: the NPC goes on with it
         self.__talk.resume_after_action()
+        if self.__start_line_reply is not None:
+            # The line said to the room came with the start: the first continue request gets what it brought, as the player's input request did
+            reply, self.__start_line_reply = self.__start_line_reply, None
+            return reply
 
         while True:
             replyType, sentence_to_play = self.__talk.continue_conversation()
@@ -795,9 +849,18 @@ class GameStateManager:
             return {comm_consts.KEY_REPLYTYPE: comm_consts.KEY_REPLYTYPE_ENDCONVERSATION}
         # Shout can't be used without a Game Master: the line is still handled as a private one, and the game switches Shout off again
         is_shout_unavailable = not self.__apply_shout(input_json)
+        timer = self.__shout_timer()
+        has_line = bool(str(input_json.get(comm_consts.KEY_REQUESTTYPE_PLAYERINPUT, "")).strip())
+        line_ready_ms = int(input_json.get(comm_consts.KEY_GAME_LINE_READY_MS, 0))
+        if timer and has_line:
+            timer.player_line_arrived(line_ready_ms)
+        elif timer:
+            # The microphone: the wait starts once the player has stopped speaking (Conversation.process_player_input)
+            timer.stop()
         reply = self.__handle_player_input(input_json)
         if is_shout_unavailable:
             reply[comm_consts.KEY_SHOUT_UNAVAILABLE] = True
+        self.__note_shout_reply(reply)
         return reply
 
     def conversation_event(self, input_json: dict[str, Any]) -> dict[str, Any]:
@@ -887,13 +950,18 @@ class GameStateManager:
             game_master_log.error(f"Event failed: {e}")
             return nothing
 
-    def __handle_player_input(self, input_json: dict[str, Any]) -> dict[str, Any]:
+    def __handle_player_input(self, input_json: dict[str, Any], details_applied: bool = False) -> dict[str, Any]:
+        """
+        Args:
+            details_applied (bool): the game's details for the line (people, context, quest checks) were already taken, as when the line
+                said to the room came with the start
+        """
         
         self.__first_line = True
         
         player_text: str = input_json.get(comm_consts.KEY_REQUESTTYPE_PLAYERINPUT, '')
         details_follow = bool(input_json.get(comm_consts.KEY_PLAYERINPUT_DETAILSFOLLOW, False))
-        if not details_follow:
+        if not details_follow and not details_applied:
             quest_events = self.__get_quest_tag_announcements(input_json)
             self.__update_context(input_json, quest_events)
         updated_player_text, update_events, player_spoken_sentence = self.__talk.process_player_input(player_text, details_follow)
@@ -1683,6 +1751,7 @@ class GameStateManager:
                 ingame_events = list(ingame_events or []) + quest_events
             self.__talk.update_context(location, time, ingame_events, weather, custom_context_values)
     
+    @utils.time_it # Timings log at Full: part of loading who joined, before the reply that lets them speak
     def __get_voices_ready(self, actors: list[Character]) -> None:
         """NPCs who joined the conversation: their clips are asked for now, once per conversation, so their first line can be in their own voice"""
         talk = self.__talk
@@ -1700,6 +1769,7 @@ class GameStateManager:
         except Exception as e: # their first line still gets their voice ready, as before
             log.warning(f"Could not get the voices of {', '.join(a.name for a in joined)} ready: {e}")
 
+    @utils.time_it # Timings log at Full: part of loading who joined, before the reply that lets them speak
     def __save_bios_for_new_npcs(self, loaded_from: list[tuple[dict[str, Any], Character]]):
         """The first time the player talks to a one-of-a-kind NPC with no bio, save the short bio they got to the Bio Editor's file,
         so they show up there. Skyrim only. Also an NPC a mod or quest gave a name of their own ("Njordunn the Fox, Whiterun Guard"), saved

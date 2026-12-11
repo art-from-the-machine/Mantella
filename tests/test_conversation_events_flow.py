@@ -8,6 +8,7 @@ What only the game can show (the wheel, menus, notes on screen, who is really ne
 """
 import json
 import logging
+import sys
 import threading
 import time
 import wave
@@ -42,6 +43,7 @@ class Person:
     distance: float = 0 # Meters from the player. The game lists people nearest first
     gender: int = 0
     is_player: bool = False
+    voices_player_input: bool = False # The player's lines are voiced (the MCM's Voice Player Input)
 
     def actor(self) -> dict[str, Any]:
         """The full actor settings, as buildActorSetting sends them"""
@@ -51,7 +53,7 @@ class Person:
             comm_consts.KEY_ACTOR_VOICETYPE: "[VoiceType <MaleEvenToned (00013AD2)>]", comm_consts.KEY_ACTOR_ISPLAYER: self.is_player,
             comm_consts.KEY_ACTOR_ISENEMY: False, comm_consts.KEY_ACTOR_ISINCOMBAT: False, comm_consts.KEY_ACTOR_RELATIONSHIPRANK: 0}
         if self.is_player:
-            values[comm_consts.KEY_ACTOR_CUSTOMVALUES] = {comm_consts.KEY_ACTOR_PC_DESCRIPTION: "", comm_consts.KEY_ACTOR_PC_VOICEPLAYERINPUT: False}
+            values[comm_consts.KEY_ACTOR_CUSTOMVALUES] = {comm_consts.KEY_ACTOR_PC_DESCRIPTION: "", comm_consts.KEY_ACTOR_PC_VOICEPLAYERINPUT: self.voices_player_input}
         return values
 
 
@@ -186,6 +188,8 @@ class FakeGame:
         self.becomes_busy: dict[str, str] = {} # By name: who turns busy (why) when asked to join, e.g. a scene starts for them
         self.busy: dict[str, str] = {} # By name: who is nearby but busy (why), so FindNearbyAndBusy lists them apart
         self.event_line = 0 # How many lines had been spoken when the last event happened
+        self.start_takes_line = True # The init reply said Mantella takes a typed line said to the room with the start (KEY_STARTTAKESLINE)
+        self.request_types: list[str] = [] # Every request sent, in order
         self.__queue = threading.Lock() # The route runs the queued requests one at a time
         self.__clear()
 
@@ -199,6 +203,7 @@ class FakeGame:
         self.npc_event_id = 0
         self.player_noticeable: bool | None = None
         self.shout_joiners: list[Person] = []
+        self.add_steps: list[list[str]] = [] # Who each request to add people by shouting asked for, by name, in order
         self.is_room_conversation = False
         self.__clear_shout()
         self.__clear_pending_event()
@@ -228,6 +233,7 @@ class FakeGame:
             comm_consts.KEY_REQUESTTYPE_ENDCONVERSATION: self.manager.end_conversation,
         }
         with self.__queue:
+            self.request_types.append(request[comm_consts.KEY_REQUESTTYPE])
             return handlers[request[comm_consts.KEY_REQUESTTYPE]](request)
 
     def interrupt(self, **values: Any):
@@ -334,6 +340,7 @@ class FakeGame:
     def __add_shout_actors(self, refids: list[int]) -> dict[str, Any]:
         """AddShoutActors: everyone who can join is added in one step. The others are reported with the next request"""
         nearby = self.shout_nearby()
+        self.add_steps.append([p.name for p in nearby if p.ref_id in refids])
         for refid in refids:
             person = next((p for p in nearby if p.ref_id == refid), None)
             if person and person.name in self.becomes_busy:
@@ -363,7 +370,8 @@ class FakeGame:
         self.handle(self.send(request))
 
     def say_to_room(self, text: str):
-        """MantellaShout.SayToRoom: a conversation with only the player, already shouting. The line is sent once it is ready"""
+        """MantellaShout.SayToRoom: a conversation with only the player, already shouting. A typed line goes with the start. With the
+        microphone, or a Mantella that doesn't take it with the start, it is sent once the player's turn comes"""
         self.participants = [PLAYER]
         self.is_running = True
         self.is_shouting = True
@@ -372,6 +380,11 @@ class FakeGame:
                                    comm_consts.KEY_STARTCONVERSATION_WORLDID: PLAYER.name + "Test1", comm_consts.KEY_ACTORS: self.actors(),
                                    comm_consts.KEY_CONTEXT: self.context(), comm_consts.KEY_INPUTTYPE: self.input_type}
         self.add_shout_values(request)
+        if text and self.start_takes_line and self.input_type == comm_consts.KEY_INPUTTYPE_TEXT:
+            request[comm_consts.KEY_STARTCONVERSATION_PLAYERLINE] = text
+            request[comm_consts.KEY_CONTINUECONVERSATION_TOPICINFOFILE] = 1
+            self.handle(self.send(request))
+            return
         self.handle(self.send(request))
         self.say(text)
 
@@ -773,6 +786,39 @@ def test_shout_switched_on_while_the_npcs_talk_gives_the_player_the_turn_and_the
     assert game.shout_joiners == [YSOLDA] and YSOLDA.name in in_conversation(game.manager)
 
 
+def test_a_line_typed_to_the_room_goes_with_the_start(game: FakeGame, model: FakeModel):
+    """No player's turn to wait for: the line came with the start, and the game's next request brings in who answers"""
+    model.picks = [YSOLDA.name]
+    game.say_to_room("Anyone know the way to Riverwood?")
+
+    assert comm_consts.KEY_REQUESTTYPE_PLAYERINPUT not in game.request_types
+    assert game.request_types[:2] == [comm_consts.KEY_REQUESTTYPE_STARTCONVERSATION, comm_consts.KEY_REQUESTTYPE_CONTINUECONVERSATION]
+    assert game.speakers() == [YSOLDA.name] and game.is_player_turn
+    assert "Anyone know the way to Riverwood?" in model.npc_requests[0]
+
+
+def test_a_game_that_sends_the_line_said_to_the_room_later_still_gets_an_answer(game: FakeGame, model: FakeModel):
+    """An older game side doesn't send the line with the start: it waits for the player's turn, as before"""
+    game.start_takes_line = False
+    model.picks = [YSOLDA.name]
+    game.say_to_room("Anyone know the way to Riverwood?")
+
+    assert comm_consts.KEY_REQUESTTYPE_PLAYERINPUT in game.request_types
+    assert game.speakers() == [YSOLDA.name] and game.is_player_turn
+    assert "Anyone know the way to Riverwood?" in model.npc_requests[0]
+
+
+def test_the_players_voiced_line_said_to_the_room_plays_before_the_answer(game: FakeGame, model: FakeModel, monkeypatch):
+    """Voice Player Input: the line that came with the start is voiced, and the game's first continue request gets it, as the player's
+    input request did"""
+    monkeypatch.setattr(sys.modules[__name__], "PLAYER", Person(PLAYER.name, PLAYER.base_id, PLAYER.ref_id, is_player=True, voices_player_input=True))
+    model.picks = [YSOLDA.name]
+    game.say_to_room("Anyone know the way to Riverwood?")
+
+    assert game.lines[0] == (PLAYER.name, "Anyone know the way to Riverwood?")
+    assert game.speakers(1) == [YSOLDA.name] and game.is_player_turn
+
+
 def test_private_in_a_room_conversation_keeps_everyone_then_sends_away_who_joins_later(game: FakeGame, model: FakeModel):
     """Saying something to the room: Ysolda answers, and the first Private keeps her. A later Shout brings Saadia, and Private sends Saadia away"""
     model.picks = [YSOLDA.name]
@@ -1097,6 +1143,20 @@ def test_a_line_to_two_people_nearby_adds_both_in_one_step_and_both_answer(game:
     assert not shout_state(game.manager).still_to_answer
 
 
+def test_everyone_the_line_was_aimed_at_is_added_in_one_step_before_anyone_answers(game: FakeGame, model: FakeModel):
+    """Someone joining while an answer is written restarts it, so Ysolda and Saadia are both added before Ysolda's answer is written.
+    Nobody joins between the answers, and Saadia still answers before the player's turn"""
+    game.start(HULDA)
+    game.set_shout(True)
+    since = len(game.lines)
+    model.picks, model.also = [YSOLDA.name, PLAYER.name], [[SAADIA.name]]
+    game.say("Hello Ysolda and Saadia!")
+
+    assert game.add_steps == [[YSOLDA.name, SAADIA.name]]
+    assert speakers(game, since) == [YSOLDA.name, SAADIA.name]
+    assert game.is_player_turn and not shout_state(game.manager).still_to_answer
+
+
 def test_the_order_stays_free_between_the_people_who_answer(game: FakeGame, model: FakeModel):
     """Hulda reacts to Ysolda's answer before Saadia answers the player"""
     game.start(HULDA)
@@ -1117,8 +1177,9 @@ def test_a_line_to_someone_in_the_conversation_and_someone_nearby(game: FakeGame
     model.picks, model.also = [HULDA.name, PLAYER.name], [[YSOLDA.name]]
     game.say("Hulda, Ysolda, gather round.")
 
-    assert game.shout_joiners == [YSOLDA]
+    assert game.shout_joiners == [YSOLDA] and game.add_steps == [[YSOLDA.name]]
     assert speakers(game, since) == [HULDA.name, YSOLDA.name]
+    assert game.is_player_turn
 
 
 def test_someone_who_cant_join_is_skipped_and_the_rest_answer(game: FakeGame, model: FakeModel):

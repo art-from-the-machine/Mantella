@@ -116,6 +116,25 @@ def test_the_pick_who_joins_speaks_next():
     assert state.pending_add is None and not state.answering_pick
 
 
+def test_everyone_the_line_was_aimed_at_is_added_in_one_step_and_the_first_of_them_answers_first():
+    """They join in whatever order the game adds them. The first the Game Master asked for speaks first"""
+    state = shout_state(nearby=[YSOLDA, GUARD])
+    state.request_adds([YSOLDA, GUARD])
+    assert state.pending_adds() == [YSOLDA, GUARD] and not state.forced_speaker_ref_id
+    assert state.on_npc_joined(GUARD.ref_id)
+    assert state.on_npc_joined(YSOLDA.ref_id)
+    assert state.forced_speaker_ref_id == YSOLDA.ref_id and state.pending_add is None
+
+
+def test_when_the_person_who_answers_cant_join_the_next_answers_instead():
+    state = shout_state(nearby=[YSOLDA, GUARD], answering_pick=True)
+    state.request_adds([YSOLDA, GUARD])
+    assert state.apply_add_failed(YSOLDA.refid)
+    assert state.pending_adds() == [GUARD] and not state.answer_again
+    assert state.on_npc_joined(GUARD.ref_id)
+    assert state.forced_speaker_ref_id == GUARD.ref_id and not state.answer_again
+
+
 def test_someone_the_player_adds_is_not_a_shout_join():
     state = shout_state(pending_add=YSOLDA)
     assert not state.on_npc_joined(GUARD.ref_id)

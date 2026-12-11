@@ -44,6 +44,11 @@ def test_mantella_init_says_whether_the_player_speaks_first(production_like_clie
     assert isinstance(response.json()[comm_consts.KEY_PLAYERSPEAKSFIRST], bool)
 
 
+def test_mantella_init_says_it_takes_the_line_said_to_the_room_with_the_start(production_like_client: TestClient):
+    response = production_like_client.post("/mantella", json=models.InitRequest(request_type=comm_consts.KEY_REQUESTTYPE_INIT).model_dump(by_alias=True))
+    assert response.json()[comm_consts.KEY_STARTTAKESLINE] is True
+
+
 def test_mantella_player_talk_endpoint(
         production_like_client: TestClient, 
         example_start_conversation_request: models.StartConversationRequest, 

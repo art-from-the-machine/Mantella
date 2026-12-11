@@ -2437,7 +2437,7 @@ Clicking in the window or selecting text in it doesn't stop Mantella: it keeps a
 | Game connection | A line for each message the game and Mantella send each other | What each message says | Off |
 | Settings page | Settings saved, buttons pressed (like testing a voice) and prompt profiles edited | Every value that changed | Short |
 | Startup | Mantella's version, its folders, the game, and the settings page link | All your settings | Short |
-| Timings | How long each reply took: the LLM, the voice, and in total | How long every step took | Off |
+| Timings | How long each reply took: the LLM, the voice, and in total | How long every step took, the game's own steps too, and when people join by Shout, each part of the wait for their first answer | Off |
 
 Each line in the window starts with its topic, e.g. `[Voices] TTS for Lydia: Pocket TTS speaks with ...`, so you can tell at a glance where it comes from. Spoken lines have no topic and stand out, so the conversation reads like a script.
 
