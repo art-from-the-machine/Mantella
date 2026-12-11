@@ -225,12 +225,8 @@ class HeyGen(OnlineCloneService):
         download(str(url), out_path, wait, NAME)
 
     @classmethod
-    def plan_is_full(cls, api_key: str) -> bool | None:
-        """The voices on the account against the limit HeyGen named when it refused one. None before it named one: HeyGen has no call
-        that says the limit"""
-        limit = cls._voice_limits.get(key_fingerprint(api_key))
-        if limit is None:
-            return None
+    def __account_voices(cls, api_key: str) -> tuple[list, bool] | None:
+        """The first 100 voices on the account, and whether it holds more. None when HeyGen doesn't answer"""
         try:
             answer = requests.get(f"{cls.API_URL}/v3/models/audio/voices", headers=_headers(api_key), params={"type": "private", "limit": 100},
                                   timeout=15)
@@ -242,7 +238,29 @@ class HeyGen(OnlineCloneService):
         voices = found.get("data")
         if not isinstance(voices, list):
             return None
-        return bool(found.get("has_more")) or len(voices) >= limit
+        return voices, bool(found.get("has_more"))
+
+    @classmethod
+    def plan_is_full(cls, api_key: str) -> bool | None:
+        """The voices on the account against the limit HeyGen named when it refused one. None before it named one: HeyGen has no call
+        that says the limit"""
+        limit = cls._voice_limits.get(key_fingerprint(api_key))
+        if limit is None:
+            return None
+        found = cls.__account_voices(api_key)
+        if found is None:
+            return None
+        voices, more = found
+        return more or len(voices) >= limit
+
+    @classmethod
+    def account_voice_ids(cls, api_key: str) -> set[str] | None:
+        """HeyGen answers "ok" when asked to delete a voice it no longer has (checked on 2026-12-10), so only its list tells.
+        None when the account holds more than one page of voices"""
+        found = cls.__account_voices(api_key)
+        if found is None or found[1]:
+            return None
+        return {str(voice.get("voice_id")) for voice in found[0] if isinstance(voice, dict) and voice.get("voice_id")}
 
     @classmethod
     def voice_exists(cls, api_key: str, voice_id: str) -> bool | None:

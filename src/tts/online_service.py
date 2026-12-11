@@ -485,6 +485,12 @@ class OnlineCloneService(OnlineService):
         return None
 
     @classmethod
+    def account_voice_ids(cls, api_key: str) -> set[str] | None:
+        """The IDs of every voice on the account, as the service lists them, for a service that answers "deleted" for a voice it no
+        longer has: a saved voice not on the list makes no room. None when it can't tell"""
+        return None
+
+    @classmethod
     def keeper(cls) -> VoiceKeeper:
         return VoiceKeeper(cls.NAME, cls.KEY_FILE, cls.delete_voice)
 
@@ -506,6 +512,9 @@ class OnlineCloneService(OnlineService):
             if self.__built_in_for_now(pick):
                 return VoicePick(BUILT_IN, self.built_in_voice(gender), None)
         return pick
+
+    def uses_built_in_instead(self, pick: VoicePick, voice: Any) -> bool:
+        return bool(pick.clip_path) and pick.key in self.__genders and voice == self.built_in_voice(self.__genders[pick.key])
 
     def test_refusal(self, speaker: VoiceSpeaker | None, named_voice: str | None = None) -> str:
         """Cloning is refused for now and this voice has no copy yet: a Test button would hear the built-in voice, so it says why instead"""
@@ -541,6 +550,8 @@ class OnlineCloneService(OnlineService):
                 # would fail again, and the voice NPCs use now would be gone for nothing
                 if self.plan_is_full(self._api_key) is not True:
                     raise
+                self.__forget_voices_gone()
+                kept = self._voices.get(pick.key) # None when its old copy is gone from the account too
                 freed = False
                 if kept is not None: # this voice's old copy makes room for the new one
                     log.info(f"{self.NAME}: your plan holds no more voices, so the old voice for {pick.key} is deleted first")
@@ -636,6 +647,20 @@ class OnlineCloneService(OnlineService):
                 return
             self.__in_conversation.add(key)
         self._voices.mark_used(key)
+
+    def __forget_voices_gone(self) -> None:
+        """The plan is full: saved voices the account no longer has (deleted on the service's website) are forgotten, so deleting one
+        isn't taken for room made. Only voices saved before the list was read: one saved meanwhile may not be on it yet"""
+        saved = {key: (self._voices.get(key) or {}).get("voice_id", "") for key in self._voices.keys()}
+        on_account = self.account_voice_ids(self._api_key)
+        if on_account is None:
+            return
+        for key, voice_id in saved.items():
+            if voice_id in on_account or (self._voices.get(key) or {}).get("voice_id", "") != voice_id:
+                continue
+            log.info(f"{self.NAME}: the voice for {key} is no longer on your account (deleted on {self.NAME}'s website?), so Mantella "
+                     "forgets it. It is cloned again the next time one of its NPCs speaks")
+            self._voices.pop(key)
 
     def __make_room(self, pick: VoicePick) -> None:
         """The plan is full and this voice has no copy to swap: the voice NPCs spoke in longest ago is deleted, never one spoken in

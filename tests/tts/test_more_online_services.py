@@ -3,6 +3,7 @@ the website cloned again, a refused clone falling back to built-in voices, Check
 import base64
 import io
 import json
+import logging
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -42,6 +43,8 @@ class FakeServices:
         self.missing_models: set[str] = set() # HeyGen answers 404 "not found" for lines on these models
         self.clone_tries: list[dict] = [] # Iodine: every clone asked for, also refused ones
         self.refuse_transcript = False # Iodine turns down the words sent with the clips
+        self.listed: list[str] | None = None # HeyGen's voices on the workspace, when a test follows them (None: h1 and h2)
+        self.slots: int | None = None # with *listed*: HeyGen refuses a new voice while the workspace holds this many
         server = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -96,7 +99,13 @@ class FakeServices:
                 if self.path == "/v3/models/audio/voices": # HeyGen
                     if server.refuse:
                         return self.send(*server.refuse)
-                    return self.send(202, {"data": {"voice_id": self.new_voice("h", request)}})
+                    if server.slots is not None and len(server.listed) >= server.slots:
+                        return self.send(400, {"error": {"code": "resource_limit_reached", "message": f"You've used {server.slots} of {server.slots} "
+                                                         "voice clones included with a free account. Upgrade to a paid plan to create more"}})
+                    voice_id = self.new_voice("h", request)
+                    if server.listed is not None:
+                        server.listed.append(voice_id)
+                    return self.send(202, {"data": {"voice_id": voice_id}})
                 if self.path == "/v3/models/audio/tts":
                     if server.free_gone and request["model"] == "heygen-voice-1-turbo-free":
                         return self.send(400, {"error": {"code": "invalid_parameter", "message": "Unsupported model", "param": "model"}})
@@ -148,6 +157,12 @@ class FakeServices:
 
             def do_DELETE(self):
                 voice_id = self.path.rsplit("/", 1)[-1]
+                if server.listed is not None and self.path.startswith("/v3/models/audio/voices/"):
+                    # HeyGen answers "ok" even for a voice it no longer has (checked on 2026-12-10)
+                    server.deleted.append(voice_id)
+                    if voice_id in server.listed:
+                        server.listed.remove(voice_id)
+                    return self.send(200, {"data": {"status": "ok"}})
                 if voice_id in server.gone:
                     return self.send(404, {"error": {"code": "voice_not_found", "message": "not found"}})
                 server.deleted.append(voice_id)
@@ -165,7 +180,8 @@ class FakeServices:
                 if self.path.startswith("/v3/models/audio/voices"):
                     if "type=public" in self.path:
                         return self.send(200, {"data": [{"voice_id": "public_male"}], "has_more": True})
-                    return self.send(200, {"data": [{"voice_id": "h1"}, {"voice_id": "h2"}], "has_more": False})
+                    listed = ["h1", "h2"] if server.listed is None else server.listed
+                    return self.send(200, {"data": [{"voice_id": voice_id} for voice_id in listed], "has_more": False})
                 if self.path.startswith("/audio/voices/"):
                     voice_id = self.path.rsplit("/", 1)[-1]
                     return self.send(404, {}) if voice_id in server.gone else self.send(200, {"voice_id": voice_id})
@@ -393,6 +409,52 @@ def test_heygen_daily_limit_after_a_full_workspace_deletes_nothing(monkeypatch, 
         service.voice_into("Hello.", voices["maleorc"], str(tmp_path / "four.wav"))
     assert fake.deleted == [] and HeyGen._voice_limits[key_fingerprint("secret")] == 2
     assert "20 voices a day" in service.why_not
+
+
+def heygen_with_slots(monkeypatch, voice_config, tmp_path, fake, slots: int):
+    """HeyGen on a workspace that holds *slots* voices, as the real one does: deleting a voice makes room for the next straight away"""
+    monkeypatch.setattr(HeyGen, "_voice_limits", {})
+    fake.listed, fake.slots = [], slots
+    service = make(monkeypatch, voice_config, HeyGen)
+    voices = {key: VoicePick(VOICE_TYPE_CLIP, key, clip(tmp_path, f"{key}.wav"))
+              for key in ("femalenord", "malenord", "femaleelf", "maleorc")}
+    return service, voices
+
+
+def test_a_full_heygen_workspace_makes_room_with_a_voice_it_still_has(monkeypatch, voice_config, tmp_path, fake):
+    """femalenord, spoken in longest ago, was deleted on HeyGen's website, and HeyGen answers "ok" to deleting it again: Mantella forgets
+    it and deletes malenord, the oldest voice HeyGen still has, so maleorc is cloned"""
+    service, voices = heygen_with_slots(monkeypatch, voice_config, tmp_path, fake, slots=2)
+    service.voice_into("Hello.", voices["femalenord"], str(tmp_path / "one.wav")) # h1
+    service.voice_into("Hello.", voices["malenord"], str(tmp_path / "two.wav")) # h2
+    fake.listed.remove("h1") # deleted on the website
+    service.voice_into("Hello.", voices["femaleelf"], str(tmp_path / "three.wav")) # h3: the workspace is full again
+    service.conversation_ended()
+    service.voice_into("Hello.", voices["maleorc"], str(tmp_path / "four.wav"))
+    assert fake.deleted == ["h2"] and fake.spoken[-1][0] == "h4" and service.can_copy_voices
+    assert service._voices.get("femalenord") is None and service._voices.get("malenord") is None # both cloned again when they speak
+    assert service._voices.get("femaleelf")["voice_id"] == "h3"
+
+
+def test_a_voice_whose_old_copy_is_gone_makes_room_with_another(monkeypatch, voice_config, tmp_path, fake):
+    """malenord's clip changed, but its old copy was deleted on HeyGen's website and a voice of the player's own took the slot: deleting
+    the old copy makes no room, so the oldest voice HeyGen still has (femalenord) makes it, and the player's own voice stays"""
+    service, voices = heygen_with_slots(monkeypatch, voice_config, tmp_path, fake, slots=2)
+    service.voice_into("Hello.", voices["malenord"], str(tmp_path / "one.wav")) # h1
+    service.voice_into("Hello.", voices["femalenord"], str(tmp_path / "two.wav")) # h2
+    fake.listed.remove("h1") # deleted on the website
+    fake.listed.append("players_own")
+    clip(tmp_path, "malenord.wav", seconds=0.7) # another clip under the same name
+    service.conversation_ended()
+    service.voice_into("Hello.", voices["malenord"], str(tmp_path / "three.wav"))
+    assert fake.deleted == ["h2"] and fake.spoken[-1][0] == "h3" and fake.listed == ["players_own", "h3"]
+
+
+def test_the_log_says_when_a_voice_uses_the_built_in_voice_instead(monkeypatch, voice_config, tmp_path, fake, caplog):
+    """Cloning refused and the voice not on the workspace yet: the log doesn't call the voice ready, made from its clips"""
+    caplog.set_level(logging.DEBUG)
+    heygen_refusing_with_a_clip(monkeypatch, voice_config, tmp_path, fake)
+    assert "its NPCs use HeyGen's built-in voice for now" in caplog.text and "is ready" not in caplog.text
 
 
 def test_check_my_key(monkeypatch, voice_config, fake):

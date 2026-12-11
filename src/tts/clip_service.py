@@ -142,6 +142,10 @@ class ClipVoiceService(TTSable):
         """Whether the service itself has a voice of this name (for a voice named in the character file)"""
         return False
 
+    def uses_built_in_instead(self, pick: VoicePick, voice: Any) -> bool:
+        """Whether *voice*, made for a pick with clips, is the service's built-in voice instead (an online service refusing to clone)"""
+        return False
+
     def named_voice(self, character) -> str:
         """The custom_voice column, not advanced_voice_model: that one names XTTS's own voices (NordFemaleCommoner), which no clip or
         voice of these services is called, so the game was asked for clips of voices that don't exist"""
@@ -273,7 +277,10 @@ class ClipVoiceService(TTSable):
                 return voice
             voice_clips_log.info(f"{self._info.name}: preparing the clips for '{pick.label}'")
             voice = self.prepare_voice(pick)
-            if voice_clips_log.isEnabledFor(logging.INFO):
+            if self.uses_built_in_instead(pick, voice):
+                voice_clips_log.info(f"{self._info.name}: the voice '{pick.label}' isn't cloned, so its NPCs use {self._info.name}'s "
+                                     "built-in voice for now")
+            elif voice_clips_log.isEnabledFor(logging.INFO):
                 voice_clips_log.info(f"{self._info.name}: the voice '{pick.label}' is ready{self.__clips_used_text(pick)}")
             with self._prepare_lock:
                 self._prepared[pick] = (version, voice)
