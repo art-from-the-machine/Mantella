@@ -106,7 +106,7 @@ class communication_constants:
     KEY_REPLYTYPE_VOICECLIP_DELIVERED: str = PREFIX + "voice_clip_delivered_result"
     KEY_VOICECLIP_REQUESTID: str = PREFIX + "voice_clip_request_id"
     KEY_VOICE_NOTICES: str = PREFIX + "voice_notices" # On any reply: short notices about the voice service, each shown once in game
-    KEY_REQUESTTYPE_VOICECLIP_SAVELOADED: str = PREFIX + "voice_clip_save_loaded" # Sent once when a save loads: its reply carries voice clip work waiting (Prepare all voices)
+    KEY_REQUESTTYPE_VOICECLIP_SAVELOADED: str = PREFIX + "voice_clip_save_loaded" # Sent once when a save loads: its reply carries voice clip work waiting
     KEY_REPLYTYPE_VOICECLIP_SAVELOADED: str = PREFIX + "voice_clip_save_loaded_result"
     KEY_QUESTCHECKS_RESULTS: str = PREFIX + "quest_check_results" # In the context (start, player input), or top-level on the catch-up continue request
     KEY_NPCEVENT_PLAYERNOTICEABLE: str = PREFIX + "npc_event_player_noticeable"
@@ -171,6 +171,7 @@ class communication_constants:
     KEY_CONTEXT_LOCATION: str = PREFIX + "location"
     KEY_CONTEXT_WEATHER = PREFIX + "weather"
     KEY_CONTEXT_TIME: str = PREFIX + "time"
+    KEY_CONTEXT_DAY: str = PREFIX + "day" # Whole days passed in the game (Skyrim only), sent with the hour. Also in the end request
     KEY_CONTEXT_INGAMEEVENTS: str = PREFIX + "ingame_events"
     KEY_CONTEXT_NPCS_NEARBY: str = PREFIX + "nearby_actors" # Who is near the player and not in the conversation: [{"name", "distance"}]
     KEY_CONTEXT_CUSTOMVALUES: str = PREFIX + "custom_context_values"

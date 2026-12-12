@@ -9,7 +9,7 @@ from src.characters_manager import Characters
 from src.remember.remembering import Remembering
 from src.heard_lines.heard_line import HeardLine
 from src import utils
-from src.utils import get_time_group
+from src.utils import day_suffix, format_day_stamp, get_time_group
 from src.character_manager import Character
 from src.config.config_loader import ConfigLoader
 from src.config.definitions.prompt_definitions import PromptDefinitions
@@ -127,6 +127,7 @@ class context:
         self.__weather: str = ""
         self.__custom_context_values: dict[str, Any] = {}
         self.__ingame_time: int = 12
+        self.__ingame_day: int | None = None # Whole days passed in the game, sent with the hour
         self.__ingame_events: list[str] = []
         self.__heard_dialogue: list[HeardLine] = [] # Vanilla Dialogues: lines heard nearby, waiting for the next message. Apart from the in-game events
         self.__vision_hints: str = ''
@@ -229,7 +230,25 @@ class context:
     
     @ingame_time.setter
     def ingame_time(self, value: int):
-        self.__ingame_time = value       
+        self.__ingame_time = value
+
+    @property
+    def ingame_day(self) -> int | None:
+        """Whole days passed in the game, as last sent with the hour. None until the game sends it (Fallout 4 never does)"""
+        return self.__ingame_day
+
+    def set_end_time(self, hour: int | None, day: int | None):
+        """The hour and the day the conversation ended, for the memories saved now. Adds no event"""
+        if hour is not None:
+            self.__ingame_time = hour
+        if day is not None:
+            self.__ingame_day = day
+
+    def get_day_stamp(self) -> str | None:
+        """When the memories saved now happened, like '[Day 256, 10 at night]'. None when the game sent no day"""
+        if self.__ingame_day is None:
+            return None
+        return format_day_stamp(self.__ingame_day, self.__ingame_time)
 
     def __get_nearby_text(self) -> str:
         """The {nearby} prompt variable: the people near the conversation the Game Master may draw in, Shout's (NPC Events run in Shout too).
@@ -352,7 +371,11 @@ class context:
         return get_time_group(self.__ingame_time)
     
     @utils.time_it
-    def update_context(self, location: str | None, in_game_time: int | None, custom_ingame_events: list[str] | None, weather: str, custom_context_values: dict[str, Any]):
+    def update_context(self, location: str | None, in_game_time: int | None, custom_ingame_events: list[str] | None, weather: str, custom_context_values: dict[str, Any],
+                       in_game_day: int | None = None):
+        if in_game_day is not None:
+            self.__ingame_day = in_game_day
+
         def _apply_structured_context_events(events: list[str]):
             """Best-effort parsing of structured context events to keep system prompt variables fresh.
 
@@ -843,6 +866,7 @@ class context:
             self.__prev_game_time = str(time), time_group
         else:
             self.__prev_game_time = None, time_group
+        time_group += day_suffix(self.__config, self.__ingame_day) # ' on Day 260' with In-Game Date in Memory and Include Day Count on
         conversation_summaries = ""
         private_thoughts = ""
         is_single_npc = len(prompt_characters) == 1
@@ -936,8 +960,8 @@ class context:
                 equipment = equipment,
                 location=location,
                 weather = weather,
-                time=time, 
-                time_group=time_group, 
+                time=time,
+                time_group=time_group,
                 language=self.__language['language'], 
                 conversation_summary=content[1],
                 conversation_summaries=content[1],

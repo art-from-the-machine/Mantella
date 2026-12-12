@@ -537,6 +537,18 @@ def test_a_short_voice_is_topped_up_once_with_chosen_lines(requests, store, tmp_
     assert chosen(store) == ["skyrim.esm|000dd60f", "skyrim.esm|000dd601", "skyrim.esm|000dd602", "skyrim.esm|000dd603", "skyrim.esm|000dd609"]
 
 
+def test_a_longer_voice_wanted_later_is_topped_up_again(requests, store, tmp_path):
+    a_voice_with_lines(store, tmp_path, chosen_count=1)
+    assert requests.ask_to_top_up(VOICE_TYPES, "femaleeventoned", 3, 15.0)
+    assert not requests.ask_to_top_up(VOICE_TYPES, "femaleeventoned", 3, 15.0) # once per run for the same length
+    [sent] = requests.requests_for_reply()
+    deliver(requests, sent, [{"for": "voice_type", "path": other_path(9)}])
+    requests.collect()
+    # Pocket TTS's Seconds of speech to clone raised on the page: the voice wants more again
+    assert requests.ask_to_top_up(VOICE_TYPES, "femaleeventoned", 2, 25.0)
+    assert not requests.ask_to_top_up(VOICE_TYPES, "femaleeventoned", 2, 20.0)
+
+
 def test_every_chosen_line_is_copied_again_after_a_voice_mod_and_a_gone_one_goes(requests, store, tmp_path):
     a_voice_with_lines(store, tmp_path, chosen_count=2)
     requests.ask_for("FemaleEvenToned")

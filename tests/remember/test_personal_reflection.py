@@ -859,6 +859,78 @@ class TestSaveGates:
         assert "ts=" not in prompt
 
 
+class TestReflectionInThoughtPrompt:
+    """{personal_reflection} in the Inner Monologue Prompt: the latest reflection from before the conversation"""
+
+    def _save(self, skyrim, default_config, llm_client, english_language_info, npc, monkeypatch, world_id, conversation_start_ts=None):
+        monkeypatch.setattr("src.remember.summaries.time.sleep", lambda *_args, **_kwargs: None)
+        monkeypatch.setattr("src.remember.inner_monologue.time.sleep", lambda *_args, **_kwargs: None)
+        monkeypatch.setattr("src.remember.personal_reflection.time.sleep", lambda *_args, **_kwargs: None)
+        default_config.inner_monologue_enabled = True
+        default_config.personal_reflection_enabled = True
+        default_config.inner_monologue_prompt = "Reflection: {personal_reflection} END"
+        default_config.personal_reflection_prompt = "Write a reflection. {previous_reflection}"
+        mock_client = _mock_llm()
+        mock_client.request_call.side_effect = [
+            "They spoke at the gate.",
+            "I just realized I was wrong.",
+            "The reflection written in this save.",
+        ]
+        inner = InnerMonologue(skyrim, default_config, llm_client, english_language_info["language"], mock_client)
+        manager = PersonalReflection(skyrim, default_config, llm_client, english_language_info["language"], mock_client)
+        rememberer = Summaries(
+            skyrim,
+            default_config,
+            llm_client,
+            english_language_info["language"],
+            summary_client=mock_client,
+            inner_monologue=inner,
+            personal_reflection=manager,
+        )
+        characters = Characters()
+        characters.add_or_update_character(npc)
+        rememberer.save_conversation_state(
+            _long_enough_thread(default_config, npc),
+            characters,
+            world_id,
+            save_timestamp=200,
+            conversation_start_ts=conversation_start_ts,
+        )
+        prompts = [call[0][0].get_openai_messages()[0]["content"] for call in mock_client.request_call.call_args_list]
+        thought_prompts = [prompt for prompt in prompts if prompt.startswith("Reflection:")]
+        assert len(thought_prompts) == 1
+        return thought_prompts[0]
+
+    def test_thought_prompt_gets_latest_reflection_from_before_the_conversation(
+        self, skyrim, default_config, llm_client, english_language_info, example_skyrim_npc_character, monkeypatch,
+    ):
+        _write_reflection_file(
+            skyrim,
+            example_skyrim_npc_character,
+            "thought-reflection",
+            "ts=50\nI did not trust them.\n\nts=90\nI trust {player_name} now.\n\nts=150\nWritten after the conversation began.\n\n",
+        )
+        prompt = self._save(skyrim, default_config, llm_client, english_language_info, example_skyrim_npc_character, monkeypatch,
+                            "thought-reflection", conversation_start_ts=100)
+        assert "I trust " in prompt
+        assert "{player_name}" not in prompt
+        assert "I did not trust them." not in prompt
+        assert "Written after the conversation began." not in prompt
+        assert "The reflection written in this save." not in prompt
+        assert "ts=" not in prompt
+
+    def test_thought_prompt_without_a_reflection_says_none(
+        self, skyrim, default_config, llm_client, english_language_info, example_skyrim_npc_character, monkeypatch,
+    ):
+        prompt = self._save(skyrim, default_config, llm_client, english_language_info, example_skyrim_npc_character, monkeypatch,
+                            "thought-no-reflection")
+        assert "Reflection: (none) END" in prompt
+
+    def test_default_thought_prompt_has_the_reflection(self):
+        from src.config.definitions.prompt_definitions import PromptDefinitions
+        assert "{personal_reflection}" in PromptDefinitions.get_inner_monologue_prompt_config_value().default_value
+
+
 class TestBioInjection:
     def test_single_npc_bio_appends_heading_after_filter(
         self,

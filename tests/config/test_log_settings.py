@@ -15,7 +15,8 @@ def test_one_setting_per_topic_in_the_other_tabs_log_part(tmp_path):
     assert len(log_settings) == 18
     for value in log_settings:
         assert isinstance(value, ConfigValueSelection)
-        expected = ["Off", "Short", "Prompt and replies", "Full"] if value.identifier == LogTopic.AI_REPLIES.setting_id else ["Off", "Short", "Full"]
+        with_prompt = value.identifier in (LogTopic.AI_REPLIES.setting_id, LogTopic.MEMORIES.setting_id)
+        expected = ["Off", "Short", "Prompt and replies", "Full"] if with_prompt else ["Off", "Short", "Full"]
         assert value.options == expected
         assert ConfigValueTag.radio_buttons in value.tags
 
@@ -27,11 +28,11 @@ def test_defaults_are_quiet(tmp_path):
     assert LogDetail.FULL not in config.log_choices.values()
 
 
-def test_ai_replies_show_the_prompt_by_default(tmp_path):
-    '''The NPCs' prompt shows once per conversation, as it did before the Log part, without every whole request'''
+def test_ai_replies_and_memories_show_the_prompt_by_default(tmp_path):
+    '''The NPCs' prompt shows once per conversation, and each memory's prompt and text, as they did before the Log part, without every whole request'''
     config = ConfigLoader(tmp_path)
     assert config.log_choices[LogTopic.AI_REPLIES] == LogDetail.WITH_PROMPT
-    assert [topic for topic, detail in config.log_choices.items() if detail == LogDetail.WITH_PROMPT] == [LogTopic.AI_REPLIES]
+    assert [topic for topic, detail in config.log_choices.items() if detail == LogDetail.WITH_PROMPT] == [LogTopic.AI_REPLIES, LogTopic.MEMORIES]
 
 
 def test_with_prompt_is_only_read_for_topics_that_offer_it():

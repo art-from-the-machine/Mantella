@@ -49,6 +49,11 @@ ONLINE_SERVICE_GROUPS = (ELEVENLABS_GROUP, INWORLD_GROUP, HEYGEN_GROUP, QWEN_GRO
 # The choices under Settings for, in their order: one part of the page each, shown one at a time
 SERVICE_PARTS = (POCKET_TTS_GROUP, *ONLINE_SERVICE_GROUPS, PIPER_PART, XTTS_PART, XVASYNTH_PART, VOICE_SETUPS_PART)
 # Each newer service's Volume (config.ini keeps it under [TTS]); it shows in that service's part of the page
+POCKET_TTS_CLIP_SECONDS = "pocket_tts_clip_seconds" # how many seconds of a voice's clips Pocket TTS clones it from
+POCKET_TTS_TEMPERATURE = "pocket_tts_temperature" # how much Pocket TTS varies the way a line is said
+POCKET_TTS_DEFAULT_CLIP_SECONDS = 25
+POCKET_TTS_DEFAULT_TEMPERATURE = 0.6
+KYUTAI_TEMPERATURE = 0.3 # Kyutai's own, in the model config of every language: the program is started with its language at this one
 SERVICE_VOLUMES = {POCKET_TTS_GROUP: "pocket_tts_volume", ELEVENLABS_GROUP: "elevenlabs_volume", INWORLD_GROUP: "inworld_volume",
                    HEYGEN_GROUP: "heygen_volume", QWEN_GROUP: "qwen_volume", BOSON_GROUP: "boson_volume", IODINE_GROUP: "iodine_volume",
                    OPENROUTER_GROUP: "openrouter_volume"}
@@ -138,6 +143,23 @@ Every line is first made as loud as the game's own lines, then this is applied. 
         from src.tts.voice_style import SPEEDS
         return TTSDefinitions.get_style_config_value(SPEEDS[group], group,
             "How fast NPCs talk. 1 is the voice's own speed, 1.2 is a little faster, 0.8 a little slower. Their pitch stays the same.")
+
+    @staticmethod
+    def get_pocket_tts_clip_seconds_config_value() -> ConfigValue:
+        """How much of a voice's clips Pocket TTS clones it from (VoiceServiceInfo.with_clip_seconds). Kyutai's program uses 30 seconds at most"""
+        description = """How many seconds of an NPC's real voice Pocket TTS clones their voice from, 10 to 30, 25 by default.
+At 10, each voice is cloned from one line. Higher joins several of their lines, which can sound closer to the NPC.
+After a change, each voice is cloned again the next time it speaks, which takes a few seconds. A voice with too few lines gets more from your game, and is cloned again once they arrive."""
+        return ConfigValueInt(POCKET_TTS_CLIP_SECONDS, "Seconds of speech to clone", description, POCKET_TTS_DEFAULT_CLIP_SECONDS, 10, 30).in_folded_part(POCKET_TTS_GROUP)
+
+    @staticmethod
+    def get_pocket_tts_temperature_config_value() -> ConfigValue:
+        """Kyutai's program takes it only at its start, from the model config (pocket_tts.temperature_config)"""
+        description = """How much NPCs' delivery varies, 0.1 to 1, 0.6 by default. Kyutai's own is 0.3.
+Lower sounds steadier and more alike each time. Higher sounds livelier and more varied, but may slur or stumble on words.
+After a change, Pocket TTS starts again before the next line, which takes a few seconds."""
+        return ConfigValueFloat(POCKET_TTS_TEMPERATURE, "Temperature", description, POCKET_TTS_DEFAULT_TEMPERATURE, 0.1, 1.0,
+                                tags=[ConfigValueTag.slider]).in_folded_part(POCKET_TTS_GROUP)
 
     @staticmethod
     def get_service_model_config_value(group: str, description: str) -> ConfigValue:

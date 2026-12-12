@@ -130,12 +130,6 @@ def view_for(config: ConfigLoader, service_value: str | None) -> tuple[VoiceServ
                   "or one of your voice setups as the TTS Service.")
 
 
-def prepares(service_value: str | None) -> bool:
-    """Whether Prepare all voices is shown with this service: Pocket TTS and voice setups on this PC. Shown when no service is known"""
-    info = voice_services.find(service_value)
-    return info is None or (info.uses_clips and not info.runs_online)
-
-
 def other_services(config: ConfigLoader, view: VoiceServiceInfo, in_game: list[VoiceServiceInfo]) -> list[tuple[VoiceServiceInfo, str]]:
     """The other services that clone from the same clips: the backup, and any other that spoke a line in game this run (set for
     single NPCs, or the TTS Service still running while another is picked on the page). (service, how it is used)"""
@@ -189,7 +183,7 @@ def render_voice_clips_editor(config: ConfigLoader, chat_manager_getter: Callabl
         gr.Markdown("- **NPCs of the same voice type share one voice**, so they sound alike. You can give anyone their own voice below.\n"
                     "- **Voice mods carry over.** Clips are taken from what your game plays, so mod voices and voice replacers are cloned too.\n"
                     "- **Some changes wait for the game.** They happen the next time you talk to someone in game or load a save.\n"
-                    "- **A new voice type** uses a stand-in voice for about its first line. **Prepare all voices**, at the bottom, avoids that.\n"
+                    "- **A new voice type** may use a stand-in voice for its first line, while its clips are on their way.\n"
                     "- **NPCs with no voice lines**, such as an unvoiced follower, use the voice type in their character file "
                     "(the skyrim_voice_folder column), or else one that fits their race and gender.\n"
                     "- **Works with** Pocket TTS, ElevenLabs, Inworld, HeyGen, Qwen, Boson AI, Iodine and your voice setups. Piper, XTTS and xVASynth "
@@ -200,10 +194,11 @@ def render_voice_clips_editor(config: ConfigLoader, chat_manager_getter: Callabl
                     f"- **Clips are saved in** `{store.folder}`.")
 
     with gr.Accordion("How to change a voice", open=False, elem_classes="help-fold"):
-        gr.Markdown("Every voice is cloned from clips: a few seconds of speech each, from your game. Pocket TTS and voice setups use one clip; "
-                    "Inworld up to 30 seconds of clips; ElevenLabs up to 2 minutes. The list shows the clips your TTS Service uses.\n\n"
+        gr.Markdown("Every voice is cloned from clips: a few seconds of speech each, from your game. Voice setups use one clip; "
+                    "Pocket TTS up to 25 seconds of clips (its Seconds of speech to clone sets how much); Inworld up to 30 seconds of clips; ElevenLabs up to 2 minutes. "
+                    "The list shows the clips your TTS Service uses.\n\n"
                     "1. Pick the voice you want to change. Press **▶** to hear a clip.\n"
-                    "2. Pocket TTS and setups: press **Use this one** on another clip. Inworld and ElevenLabs: **Add** a clip, or **Take out** "
+                    "2. Cloned from one clip: press **Use this one** on another clip. From several: **Add** a clip, or **Take out** "
                     "one that sounds wrong (a shout, a whisper).\n"
                     "3. Press **Hear the voice** to hear how NPCs sound now. They sound like that from their next line.\n\n"
                     "Changed your mind? A clip you took out or swapped is under **Other clips**. Add it again.\n\n"
@@ -289,18 +284,6 @@ def render_voice_clips_editor(config: ConfigLoader, chat_manager_getter: Callabl
                                label="For voices you both have")
         import_btn = gr.Button("Load their voices", size="sm")
         share_msg = gr.Markdown("")
-
-    # Only for a service on this PC: online services clone each voice the first time an NPC speaks
-    with gr.Column(visible=prepares(service_ui.value if service_ui is not None else None)) as prepare_part:
-        gr.Markdown("### Prepare all voices\n"
-                    "Clone every voice ahead of time, so nobody starts with a stand-in.")
-        with gr.Accordion("How it works", open=False, elem_classes="help-fold"):
-            gr.Markdown(f"- **Starts** {LATER} or load a save, then works in the background while you play.\n"
-                        "- **Takes** about 10 minutes for 100 voice types with Pocket TTS.\n"
-                        "- **For** Pocket TTS and voice setups on your PC. Online services (ElevenLabs, Inworld, HeyGen, Qwen, Boson AI, Iodine) clone "
-                        "each voice the first time an NPC speaks, so they don't need it.")
-        prepare_btn = gr.Button("Prepare all voices", size="sm")
-        prepare_msg = gr.Markdown(preparation.progress(), elem_classes="voice-clips-progress")
 
     def split(choice: str | None) -> tuple[str, str]:
         kind, _, key = (choice or "").partition("/")
@@ -432,16 +415,19 @@ def render_voice_clips_editor(config: ConfigLoader, chat_manager_getter: Callabl
                 gr.update(interactive=True), gr.update(value=None, visible=False), kept, cloned_paths, other_paths)
 
     def seen(choice: str | None, service_value: str | None = None) -> str:
-        """When the lists last changed, in short: when it changes (the game sent clips), the lists redraw. Only the times the clip
-        folders and files last changed are read, every 3 seconds; every change to a clip or its notes replaces a file in them"""
+        """When the lists last changed, in short: when it changes (the game sent clips, or how much speech the service clones from
+        was set above, such as Pocket TTS's Seconds of speech to clone), the lists redraw. Only the times the clip folders and files
+        last changed are read, every 3 seconds; every change to a clip or its notes replaces a file in them"""
         kind, key = split(choice)
+        view, _ = view_for(config, service_value)
         def changed(*parts: str) -> int:
             try:
                 return os.stat(os.path.join(store.folder, *parts)).st_mtime_ns
             except OSError:
                 return 0
         state = (changed(VOICE_TYPES), changed(NPCS), changed(NPCS_SEEN_FILE), changed(CANDIDATES, kind, key) if key else 0,
-                 requests.waiting_for_more(kind, key), requests.no_more_lines(kind, key), service_value)
+                 requests.waiting_for_more(kind, key), requests.no_more_lines(kind, key), service_value,
+                 (view.clip_seconds, view.fill_seconds) if view is not None else None)
         return repr(state)
 
     def on_seen(choice: str | None, service_value: str | None = None):
@@ -603,11 +589,6 @@ def render_voice_clips_editor(config: ConfigLoader, chat_manager_getter: Callabl
         kept_note = f" You kept {kept} of your own." if kept else ""
         return f"{asked} voice(s) arrive {LATER}.{kept_note}"
 
-    def on_prepare():
-        if not preparation.in_use:
-            return "Pick a voice service that clones voices, such as Pocket TTS, as the TTS Service first, then load a save in game."
-        return preparation.prepare_all()
-
     shown = [view_note_ui, lists_ui, cloned_head_ui]
     for row, line, button in cloned_rows:
         shown += [row, line, button]
@@ -625,7 +606,6 @@ def render_voice_clips_editor(config: ConfigLoader, chat_manager_getter: Callabl
     # The voice list uses input, not change: change also fires when a button sets the list, and would wipe that button's message
     clip_ui.input(show, inputs=picked, outputs=shown, show_api=False)
     service_ui.change(lambda choice, service: show(choice, service, message=None), inputs=picked, outputs=shown, show_api=False)
-    service_ui.change(lambda service: gr.update(visible=prepares(service)), inputs=[service_ui], outputs=[prepare_part], show_progress="hidden", show_api=False)
     if model_ui is not None: # another Model picked above: the voice's settings for that model
         model_ui.change(lambda choice, service: show(choice, service, message=None), inputs=picked, outputs=shown, show_api=False)
     for index, (_, _, button) in enumerate(cloned_rows):
@@ -654,12 +634,9 @@ def render_voice_clips_editor(config: ConfigLoader, chat_manager_getter: Callabl
     give_btn.click(on_give, inputs=[npc_ui, service_ui], outputs=[give_msg], show_api=False)
     export_btn.click(on_export, outputs=[export_file_ui, share_msg], show_api=False)
     import_btn.click(on_import, inputs=[import_file_ui, when_ui], outputs=[share_msg], show_api=False)
-    prepare_btn.click(on_prepare, outputs=[prepare_msg], show_api=False)
     page = gr.context.Context.root_block
     if page is not None:
-        # Every 3 seconds while the page is open: Prepare all voices' count, and whether the game sent clips. Gradio marks a refreshing
-        # part with a green border, which an empty count squashes into a green line; style.css hides it (voice-clips-progress)
-        page.load(preparation.progress, outputs=[prepare_msg], every=3, show_progress="hidden", show_api=False)
+        # Every 3 seconds while the page is open: whether the game sent clips
         page.load(seen, inputs=picked, outputs=[seen_ui], every=3, show_progress="hidden", show_api=False)
 
 

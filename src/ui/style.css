@@ -654,13 +654,6 @@
     display: none !important;
 }
 
-/* Voice Clips: the Prepare all voices count refreshes every 3 seconds. Gradio gives a refreshing part a pulsing green border,
-   which shows as a green line while the count is empty */
-.voice-clips-progress .generating {
-    border: none !important;
-    animation: none !important;
-}
-
 /* Voice Clips, Change a voice: one slim line per clip (play button, what the line says, its length) with its button on the right */
 .vc-lists {
     padding: var(--size-2) var(--size-3) !important;

@@ -499,6 +499,23 @@ class LLMDefinitions:
         return ConfigValueBool("multi_npc_bios_only", "Send Only Bios (Single + Multi)", description, False, tags=[ConfigValueTag.share_row, ConfigValueTag.advanced])
 
     @staticmethod
+    def get_memory_times_config_value() -> ConfigValue:
+        description = """Each memory NPCs read starts with when it happened, like [Day 256, 10 at night].
+                        It's always saved with the memory, so this works for memories saved before you turn it on."""
+        return ConfigValueBool("memory_times", "Enable In-Game Date in Memory", description, True)
+
+    @staticmethod
+    def get_memory_times_count_days_config_value() -> ConfigValue:
+        description = """NPCs see the day of each memory and today's day, so they know how many days ago it was.
+                        Off: only the time of day, like [10 at night]."""
+        return ConfigValueBool("memory_times_count_days", "Include Day Count", description, True)
+
+    @staticmethod
+    def get_memory_times_latest_only_config_value() -> ConfigValue:
+        description = """Only the NPC's latest memory says when it happened."""
+        return ConfigValueBool("memory_times_latest_only", "Latest Memory Only", description, True)
+
+    @staticmethod
     def get_save_bios_for_new_npcs_config_value() -> ConfigValue:
         description = """The first time you talk to an NPC with no bio, their one-line bio is added to the Bio Editor so you can edit it.
                         Crowds that share a name, like Bandit or Whiterun Guard, are left out."""

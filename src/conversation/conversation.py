@@ -853,7 +853,8 @@ class Conversation:
         return player_character_voiced_sentence
 
     @utils.time_it
-    def update_context(self, location: str | None, time: int, custom_ingame_events: list[str], weather: str, custom_context_values: dict[str, Any]):
+    def update_context(self, location: str | None, time: int, custom_ingame_events: list[str], weather: str, custom_context_values: dict[str, Any],
+                       day: int | None = None):
         """Updates the context with a new set of values
 
         Args:
@@ -861,15 +862,17 @@ class Conversation:
             time (int): the current ingame time
             custom_ingame_events (list[str]): a list of events that happend since the last update
             custom_context_values (dict[str, Any]): the current set of context values
+            day (int | None): the whole days passed in the game, sent with the hour. None when not sent
         """
         # Snapshot prompt-relevant values so we can refresh the system prompt if they change.
         old_location = self.__context.location
         old_time = self.__context.ingame_time
+        old_day = self.__context.ingame_day
         old_weather = self.__context.weather
         old_equipment = self.__context.get_npc_equipment_snapshot()
         old_player_equipment = self.__context.get_player_equipment_snapshot()
 
-        self.__context.update_context(location, time, custom_ingame_events, weather, custom_context_values)
+        self.__context.update_context(location, time, custom_ingame_events, weather, custom_context_values, day)
         self.__build_mic_names() # the game sends who is nearby and the location just before this
         if self.__announce_private:
             self.__announce_private = False
@@ -883,6 +886,7 @@ class Conversation:
             prompt_context_changed = (
                 old_location != self.__context.location or
                 old_time != self.__context.ingame_time or
+                old_day != self.__context.ingame_day or # '{time_group}' says the day with In-Game Date in Memory
                 old_weather != self.__context.weather or
                 old_equipment != new_equipment or
                 old_player_equipment != new_player_equipment
@@ -1308,7 +1312,7 @@ class Conversation:
             # ShareConversation: also with summaries off
             try:
                 self.__rememberer.share_conversation(self.__messages, npcs, self.__context.world_id, pending_shares, saved_summaries or {},
-                                                     self.__conversation_start_ts, self.__was_directed)
+                                                     self.__conversation_start_ts, self.__was_directed, day_stamp=self.__context.get_day_stamp())
             except Exception as e:
                 log.error(f"Could not share the conversation: {e}")
 
@@ -1540,6 +1544,7 @@ class Conversation:
                 save_reflections=save_reflections,
                 conversation_start_ts=self.__conversation_start_ts,
                 was_directed=self.__was_directed,
+                day_stamp=self.__context.get_day_stamp(), # Always saved; the In-Game Date in Memory switches only decide what is sent
             )
             # Save the log
             if save_log:

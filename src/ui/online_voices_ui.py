@@ -58,7 +58,7 @@ SERVICES = {elevenlabs.NAME: (elevenlabs, elevenlabs.ElevenLabs), inworld.NAME: 
             openrouter.NAME: (openrouter, openrouter.OpenRouter)}
 # What the key panel says about voices on the account: OpenRouter saves none
 VOICES_ON_ACCOUNT = ("**Voices on your account.** Each voice type, and each NPC with a voice of their own, is cloned once on your {name} account "
-                     "when they first speak. Prepare all voices skips online services. Hearing a clip under **Customization per voice type and per NPC** clones it for a moment: "
+                     "when they first speak. Hearing a clip under **Customization per voice type and per NPC** clones it for a moment: "
                      "Mantella deletes it again unless you clone from it.")
 NO_VOICES_SAVED = ("**No voices saved anywhere.** A model that copies voices gets each voice's clips with every line, so nothing is kept on "
                    "your account and there are no voice slots to fill.")

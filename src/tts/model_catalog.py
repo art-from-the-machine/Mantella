@@ -400,8 +400,11 @@ OPENROUTER_MODELS = OpenRouterModels("OpenRouter", "openrouter", "heygen/heygen-
 
 
 def with_model_limits(config: Any, info):
-    """A service's info with the picked model's clip lengths. Services without a Model setting are as they are"""
+    """A service's info with how much speech it clones from now: as the player set it (Pocket TTS), or the picked model's clip
+    lengths. Other services are as they are"""
     if info is None:
         return None
+    if getattr(info, "clip_seconds_setting", ""):
+        info = info.with_clip_seconds(_number(live_value(config, info.clip_seconds_setting)))
     models = ServiceModels.of(info.name)
     return models.with_limits(config, info) if models is not None else info

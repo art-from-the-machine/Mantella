@@ -31,6 +31,7 @@ class Actor(BaseModel):
 class Context(BaseModel):
     location: str = Field(..., alias=comm_consts.KEY_CONTEXT_LOCATION)
     time: int = Field(..., alias=comm_consts.KEY_CONTEXT_TIME)
+    day: Optional[int] = Field(None, alias=comm_consts.KEY_CONTEXT_DAY)
     ingame_events: List[str] = Field([], alias=comm_consts.KEY_CONTEXT_INGAMEEVENTS)
     weather: Optional[str] = Field(None, alias=comm_consts.KEY_CONTEXT_WEATHER)
     custom_values: Optional[Dict[str, Any]] = Field(None, alias=comm_consts.KEY_CONTEXT_CUSTOMVALUES)
@@ -81,6 +82,7 @@ class EndConversationRequest(BaseRequest):
     request_type: Literal[comm_consts.KEY_REQUESTTYPE_ENDCONVERSATION] = Field(
         comm_consts.KEY_REQUESTTYPE_ENDCONVERSATION, alias=comm_consts.KEY_REQUESTTYPE
     )
+    context: Optional[Dict[str, int]] = Field(None, alias=comm_consts.KEY_CONTEXT) # The hour and the day the conversation ended
 
 
 class BaseResponse(BaseModel):

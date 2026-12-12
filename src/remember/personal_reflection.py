@@ -1,6 +1,6 @@
 import csv
 from src.logs.log_topic import LogTopic
-from src.logs.topic_logger import get_topic_logger
+from src.logs.topic_logger import get_prompt_logger, get_topic_logger
 import os
 import re
 import time
@@ -23,14 +23,17 @@ from src.remember.inner_monologue import format_thought_history_text
 from src.remember.summaries import (
     CharacterSummaryParameters,
     build_memory_text,
+    day_stamp_switches,
     drop_blocks_since,
     format_character_bios_for_memory,
     parse_summary_blocks,
     player_name_from_thread,
+    shape_day_stamps,
     thread_contains_player,
 )
 
 log = get_topic_logger(LogTopic.MEMORIES)
+prompt_log = get_prompt_logger(LogTopic.MEMORIES) # Each prompt and the text that came back, shown at Prompt and replies (the default) and Full
 
 PERSONAL_REFLECTION_HEADER = "## Personal Reflection (Don't speak out loud, these are private thoughts)"
 PERSONAL_REFLECTION_LOAD_NONE = "none"
@@ -265,7 +268,8 @@ class PersonalReflection:
             return ""
         # Bio Editor shows the raw summary file; merge in dynamic tag events like in-game memory does.
         summary_text = build_memory_text(
-            *parse_summary_blocks(summary_text), self.__tag_dynamic_events(tags, world_id), dedupe_legacy=True
+            *shape_day_stamps(*parse_summary_blocks(summary_text), **day_stamp_switches(self.__config)), # As in-game memory sends them
+            self.__tag_dynamic_events(tags, world_id), dedupe_legacy=True
         )
         ts = save_timestamp if save_timestamp is not None else int(time.time())
         dummy = _NameOnlyCharacter(npc_name)
@@ -504,6 +508,7 @@ class PersonalReflection:
 
     def __request_reflection(self, prompt: str) -> str:
         reflection = ""
+        prompt_log.info(f"Personal reflection prompt sent to LLM: {prompt.strip()}")
         messages = message_thread(self.__config, prompt)
         messages.add_message(UserMessage(self.__config, _USER_INSTRUCTION))
 
@@ -525,7 +530,7 @@ class PersonalReflection:
             return ""
 
         reflection = strip_reflection_heading(reflection)
-        log.debug(f"Personal reflection: {reflection}")
+        prompt_log.info(f"Personal reflection: {reflection}")
         return reflection
 
 

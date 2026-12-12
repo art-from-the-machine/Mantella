@@ -838,6 +838,10 @@ Game Master LLM parameter list must follow the Python dictionary format: https:/
 
             # Multi-NPC prompt content toggles
             self.multi_npc_bios_only = self.__definitions.get_bool_value("multi_npc_bios_only")
+            # When memories happened: always saved, these only decide what is sent
+            self.memory_times = self.__definitions.get_bool_value("memory_times")
+            self.memory_times_count_days = self.__definitions.get_bool_value("memory_times_count_days")
+            self.memory_times_latest_only = self.__definitions.get_bool_value("memory_times_latest_only")
             self.enable_decensor_bypass = self.__definitions.get_bool_value("enable_decensor_bypass")
             self.decensor_assistant_placement: DecensorPlacementEnum = self.__definitions.get_enum_value("decensor_assistant_placement", DecensorPlacementEnum)
             self.__apply_bio_section_filter_settings_from_definitions()

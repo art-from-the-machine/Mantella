@@ -20,7 +20,7 @@ def get_topic_logger(topic: LogTopic) -> logging.Logger:
 
 
 def get_prompt_logger(topic: LogTopic) -> logging.Logger:
-    """The logger for a topic's prompt (logged once when it is made) and, for LLM requests and replies, each raw reply. log.info is shown at Prompt and replies and Full"""
+    """The logger for a topic's prompt and replies: for LLM requests and replies, the NPCs' prompt once when it is made and each raw reply; for Memories, each prompt and the text that came back. log.info is shown at Prompt and replies and Full"""
     return logging.getLogger(f"{LOGGER_PREFIX}.{topic.key}.{PROMPT_SUFFIX}")
 
 

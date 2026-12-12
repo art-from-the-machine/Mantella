@@ -11,6 +11,7 @@ import winsound
 import platform
 import winreg
 from pathlib import Path
+from typing import Any
 from src.logs.log_topic import LogTopic
 from src.logs.topic_logger import get_topic_logger
 
@@ -223,6 +224,26 @@ def get_time_group(in_game_time):
         time_group = 'at night'
     
     return time_group
+
+
+def game_day(days_passed: int | float) -> int:
+    """The day number the game's days passed stand for, as in Mantella v0.14: whole days passed, Day 1 at the least"""
+    return max(1, int(days_passed))
+
+
+def format_day_stamp(day: int, hour: int) -> str:
+    """When a memory happened, as saved in the summary file: '[Day 256, 10 at night]'"""
+    hour = int(hour)
+    twelve_hour = hour - 12 if hour > 12 else hour
+    return f"[Day {game_day(day)}, {twelve_hour} {get_time_group(hour)}]"
+
+
+def day_suffix(config: Any, day: int | None) -> str:
+    """' on Day 260' for {time_group}, so NPCs can tell how many days ago their memories happened. Empty unless Enable In-Game Date in
+    Memory and Include Day Count are on and the game sent the day"""
+    if day is None or getattr(config, "memory_times", False) is not True or getattr(config, "memory_times_count_days", True) is False:
+        return ""
+    return f" on Day {game_day(day)}"
 
 
 def parse_keywords(keyword_string: str) -> list[str]:

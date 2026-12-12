@@ -16,6 +16,7 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 import threading
 import time
 import zipfile
@@ -25,7 +26,10 @@ import requests
 
 from src import utils
 from src.config.config_loader import ConfigLoader
-from src.tts.clip_service import ClipVoiceService, clip_hash
+from src.config.definitions.tts_definitions import KYUTAI_TEMPERATURE, POCKET_TTS_TEMPERATURE
+from src.tts.clip_service import ClipVoiceService, clip_hash, clips_hash
+from src.tts.model_catalog import live_value, with_model_limits
+from src.tts.online_service import joined_clips
 from src.tts.registry import VoiceServiceInfo
 from src.tts.voice_notices import add_notice
 from src.tts.voice_picker import BUILT_IN, VoicePick, VoiceSpeaker
@@ -56,6 +60,10 @@ BUILT_IN_VOICES = {"alba", "marius", "javert", "jean", "fantine", "cosette", "ep
                    "anna", "eve", "jane", "mary", "paul", "vera"}
 MALE_VOICE = {"italian": "giovanni", "german": "juergen", "portuguese": "rafael", "dutch": "daan"}
 FEMALE_VOICE = {"spanish": "lola", "french": "estelle"}
+# A built-in voice, as the program finds it itself when started with its language (defaults.rs, get_predefined_voice). Started with a
+# model config instead (another Temperature), the program only takes it by this address
+BUILT_IN_ADDRESS = ("hf://kyutai/pocket-tts-without-voice-cloning/languages/{language}/embeddings/{name}.safetensors"
+                    "@a3055dcb533cf2ec90458008a01e7cef550bae2a")
 
 # Whether the player's sign-in reaches the model that copies voices
 ACCESS_OK = "ok"
@@ -83,6 +91,37 @@ def program_folder(save_folder: str) -> str:
 def voices_folder(save_folder: str, language: str) -> str:
     """Saved voices only work with the model they were made from, so they are kept per program version and language"""
     return os.path.join(program_folder(save_folder), "voices", PROGRAM_VERSION, language)
+
+
+def temperature_config(save_folder: str, language: str, temperature: Any) -> str | None:
+    """The model config the program is started with for another Temperature than Kyutai's: Kyutai's own config of the language
+    (data/pocket_tts, the same as in the program) with that temperature. None for Kyutai's own temperature, or when there is no
+    config: the program is then started with its language, as before"""
+    try:
+        temperature = round(float(temperature), 2)
+    except (TypeError, ValueError):
+        return None
+    if abs(temperature - KYUTAI_TEMPERATURE) < 0.005:
+        return None
+    path = os.path.join(program_folder(save_folder), PROGRAM_VERSION, "configs", f"{language}-temperature-{temperature:g}.yaml")
+    if os.path.exists(path):
+        return path
+    try:
+        with open(os.path.join(utils.resolve_path(), "data", "pocket_tts", f"{language}.yaml"), encoding="utf-8") as file:
+            kyutai = file.read()
+    except OSError as e:
+        voices_log.warning(f"Pocket TTS: can't use Temperature {temperature:g}, so it speaks with Kyutai's own: {e}")
+        return None
+    line = f"default_temperature: {temperature:g}"
+    config, found = re.subn(r"(?m)^default_temperature:.*$", line, kyutai)
+    if not found:
+        config = f"{line}\n{kyutai}"
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    part = f"{path}.{os.getpid()}-{threading.get_ident()}.part" # two lines at once each write their own, then the same file
+    with open(part, "w", encoding="utf-8") as file:
+        file.write(config)
+    os.replace(part, path)
+    return path
 
 
 def has_avx2() -> bool:
@@ -286,7 +325,7 @@ class _Program:
         self.lock = threading.RLock()
         self.process: subprocess.Popen | None = None
         self.external = False # another copy of the program already answered on the port: it is used as it is
-        self.settings: tuple[str, str, str] | None = None # (program, language, token) it was started with
+        self.settings: tuple[str, str, str, str] | None = None # (program, language, token, model config) it was started with
         self.users = 0
         self.job = None
 
@@ -313,21 +352,27 @@ class _Program:
             except subprocess.TimeoutExpired:
                 process.kill()
 
-    def launch(self, exe: str, language: str, token: str, log_path: str, environment: dict[str, str]) -> None:
-        """Starts the program, unless it already runs with the same language and sign-in"""
+    def launch(self, exe: str, language: str, token: str, log_path: str, environment: dict[str, str], config: str = "") -> None:
+        """Starts the program, unless it already runs with the same language, sign-in and Temperature. *config*: the model config
+        for another Temperature (temperature_config), empty for Kyutai's own"""
         with self.lock:
-            settings = (exe, language, token)
+            settings = (exe, language, token, config)
             if self.is_running():
                 if self.settings == settings:
                     return
-                voices_log.info("Pocket TTS: the language or the sign-in changed, so the program starts again")
+                voices_log.info("Pocket TTS: the language, the sign-in or the Temperature changed, so the program starts again")
                 self.stop()
             elif _answers():
                 voices_log.info(f"Pocket TTS: a program already answers on port {PORT}, using it")
                 self.external, self.settings = True, settings
                 return
-            command = [exe, "serve", "--host", "127.0.0.1", "--port", str(PORT), "--language", language]
-            voices_log.info( f"Pocket TTS: starting ({language})")
+            command = [exe, "serve", "--host", "127.0.0.1", "--port", str(PORT)]
+            if config: # the language's model with another temperature: its built-in voice by its address, as it has no language then
+                default_voice = MALE_VOICE.get(language) or FEMALE_VOICE.get(language, "alba")
+                command += ["--config", config, "--default-voice", BUILT_IN_ADDRESS.format(language=language, name=default_voice)]
+            else:
+                command += ["--language", language]
+            voices_log.info( f"Pocket TTS: starting ({language}" + (f", Temperature {_temperature_of(config)})" if config else ")"))
             downloading = not _model_on_pc(language, with_cloning=bool(token))
             if downloading:
                 voices_log.warning(f"Pocket TTS: downloading Kyutai's voice model for {language} (about 220 MB). This happens once. "
@@ -358,6 +403,11 @@ class _Program:
 
 
 _program = _Program()
+
+
+def _temperature_of(config: str) -> str:
+    found = re.search(r"-temperature-([\d.]+)\.yaml$", config)
+    return found.group(1) if found else "?"
 
 
 class PocketTTS(ClipVoiceService):
@@ -413,6 +463,10 @@ class PocketTTS(ClipVoiceService):
     def is_ready(self) -> bool:
         return (_program.external or _program.is_running()) and self.__answers()
 
+    def __started_as_set(self) -> bool:
+        """The program runs with the Temperature set on the page now (one already running on the port is used as it is)"""
+        return _program.external or _program.settings == self.__settings()
+
     def start(self) -> None:
         """With a Backup Voice Service, a line that comes while Pocket TTS gets ready (the first start downloads Kyutai's model) goes to
         the backup at once. With none, the line waits for it instead, up to DOWNLOAD_WAIT_SECONDS: failing would end the conversation"""
@@ -423,8 +477,9 @@ class PocketTTS(ClipVoiceService):
                 raise RuntimeError("Pocket TTS is still being set up")
         if self.__setup_error:
             raise RuntimeError(self.__setup_error)
+        restarting = False # running with another Temperature or sign-in: its model is on the PC already, nothing downloads
         with _program.lock:
-            if self.is_ready():
+            if self.is_ready() and self.__started_as_set():
                 return
             if _program.is_running() and _program.settings == self.__settings():
                 # Started and not answering yet: the first start downloads Kyutai's model
@@ -434,15 +489,19 @@ class PocketTTS(ClipVoiceService):
                 if _program.process is not None and not _program.is_running():
                     voices_log.warning(f"Pocket TTS stopped (exit code {_program.process.returncode}), starting it again. See {self.__log_path()}")
                 _program.external = False
+                restarting = _program.is_running()
                 self.__launch()
                 if _program.external or _program.process is None:
                     return
             process = _program.process
-        self.__say_line_waits(waits)
+        if not restarting:
+            self.__say_line_waits(waits)
         if self.__wait_until(lambda: process.poll() is not None or self.__answers(), self.DOWNLOAD_WAIT_SECONDS if waits else self.START_WAIT_SECONDS):
             if process.poll() is not None:
                 raise RuntimeError(f"Pocket TTS stopped while starting. See {self.__log_path()}")
             return
+        if restarting:
+            raise RuntimeError("Pocket TTS is still starting again with the new settings")
         raise RuntimeError("Pocket TTS is still starting (the first start downloads Kyutai's model, about 220 MB)")
 
     def __waits_for_download(self) -> bool:
@@ -476,8 +535,13 @@ class PocketTTS(ClipVoiceService):
             self.__stopped = True
             _program.remove_user()
 
+    def _limits(self):
+        """As much of a voice's clips as Seconds of speech to clone says, as set on the page now"""
+        return with_model_limits(self._config, self._info)
+
     def prepare_voice(self, pick: VoicePick) -> Any:
-        """A clip becomes a saved voice once, handed to the program through Mantella's own web address"""
+        """A voice's clips become a saved voice once, handed to the program through Mantella's own web address. Several clips are
+        joined into one sound first: Kyutai's program clones from one file"""
         if not pick.clip_path:
             return pick.key
         if not self.is_ready():
@@ -492,7 +556,22 @@ class PocketTTS(ClipVoiceService):
             for old in os.listdir(folder): # the voice from a clip that was swapped
                 if old.startswith(pick.key + "-"):
                     os.remove(os.path.join(folder, old))
-            self.__export_voice(pick.clip_path, saved)
+            clips = self.clips_for(pick)
+            if len(clips) <= 1:
+                self.__export_voice(pick.clip_path, saved)
+            else:
+                # A file of its own, outside the voices folder: a voice made for a line and the same one made ahead at once never
+                # share it, and the clean-up of a voice's old saved voices above can't remove it while it is read
+                handle, joined = tempfile.mkstemp(prefix=f"mantella-{pick.key}-", suffix=".joined.wav")
+                try:
+                    with os.fdopen(handle, "wb") as file:
+                        file.write(joined_clips(clips))
+                    self.__export_voice(joined, saved)
+                finally:
+                    try:
+                        os.remove(joined)
+                    except OSError:
+                        pass
         return f"http://127.0.0.1:{self.__mantella_port}/voices/{self.__kyutai_language}/{file_name}?v={clip_hash}"
 
     def voice_ready(self, pick: VoicePick) -> bool:
@@ -506,15 +585,20 @@ class PocketTTS(ClipVoiceService):
         return os.path.exists(os.path.join(voices_folder(self.__save_folder, self.__kyutai_language), f"{pick.key}-{clip_hash}.safetensors"))
 
     def __clip_hash(self, pick: VoicePick) -> str:
-        """The clip's hash names its saved voice. Kept while the clip file is unchanged, so checking a voice doesn't read the clip each time"""
+        """The clips' hash names its saved voice: one clip's is its own, so a voice made from the top clip only keeps its name. Kept
+        while the clip files are unchanged, so checking a voice doesn't read the clips each time"""
         version = (pick.clip_path, self._clip_version(pick))
         found = self.__hashes.get(version)
         if found is None:
-            found = clip_hash(str(pick.clip_path))
+            found = clips_hash(self.clips_for(pick))
             self.__hashes[version] = found
         return found
 
     def speak(self, text: str, voice: Any, out_path: str) -> None:
+        if not self.__started_as_set():
+            self.start() # another Temperature was set on the page: the program starts again with it
+        if isinstance(voice, str) and self.has_voice(voice) and not _program.external and _program.settings and _program.settings[3]:
+            voice = BUILT_IN_ADDRESS.format(language=self.__kyutai_language, name=voice.lower()) # started with a model config: no names
         answer = requests.post(f"http://127.0.0.1:{PORT}/tts", data={"text": text, "voice_url": voice}, timeout=self.request_timeout)
         if answer.status_code != 200:
             raise RuntimeError(f"Pocket TTS answered {answer.status_code}: {answer.text[:300]}")
@@ -578,11 +662,20 @@ class PocketTTS(ClipVoiceService):
     def __log_path(self) -> str:
         return os.path.join(program_folder(self.__save_folder), "pocket-tts.log")
 
-    def __settings(self) -> tuple[str, str, str]:
-        return (self.__exe or "", self.__kyutai_language, self.__token)
+    def __settings(self) -> tuple[str, str, str, str]:
+        return (self.__exe or "", self.__kyutai_language, self.__token, self.__config())
+
+    def __config(self) -> str:
+        """The model config for the Temperature set on the page now, empty for Kyutai's own"""
+        try:
+            return temperature_config(self.__save_folder, self.__kyutai_language,
+                                      live_value(self._config, POCKET_TTS_TEMPERATURE, KYUTAI_TEMPERATURE)) or ""
+        except OSError as e:
+            voices_log.warning(f"Pocket TTS: can't use the Temperature setting, so it speaks with Kyutai's own: {e}")
+            return ""
 
     def __launch(self) -> None:
-        _program.launch(self.__exe, self.__kyutai_language, self.__token, self.__log_path(), self.__environment())
+        _program.launch(self.__exe, self.__kyutai_language, self.__token, self.__log_path(), self.__environment(), self.__config())
 
     def __answers(self) -> bool:
         return _answers()

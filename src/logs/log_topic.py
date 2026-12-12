@@ -45,9 +45,10 @@ class LogTopic(Enum):
     ACTIONS = ("actions", "Actions", _MAGENTA, LogDetail.SHORT,
                "Each action an NPC takes, and actions that were refused.",
                "Why an action was refused, and its full details.")
-    MEMORIES = ("memories", "Memories", _MAGENTA + _DIM, LogDetail.SHORT,
+    MEMORIES = ("memories", "Memories", _MAGENTA + _DIM, LogDetail.WITH_PROMPT,
                 "Summaries, private thoughts and personal reflections being saved.",
-                "Their whole text, and the prompt that wrote them.")
+                "The whole request, with the conversation they were written from, and the LLM's reply as it came back.",
+                "The prompt sent to the LLM for each one, and the text that came back.")
     QUEST_TAGS = ("quest_tags", "Quest tags", _YELLOW + _DIM, LogDetail.SHORT,
                   "A quest outcome changing (like who holds Whiterun), and whether NPCs were told.",
                   "Quest conditions the game couldn't check, and other details.")

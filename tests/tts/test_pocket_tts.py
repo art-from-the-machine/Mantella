@@ -1,6 +1,7 @@
 """Pocket TTS: the sign-in check, the program download, falling back to built-in voices, saved voices handed over through Mantella's web address"""
 import hashlib
 import io
+import re
 import logging
 import os
 import zipfile
@@ -180,6 +181,82 @@ def test_a_line_is_sent_as_a_form(monkeypatch, voice_config, tmp_path):
     service.speak("Hello there.", "alba", out)
     assert sent == {"url": f"http://127.0.0.1:{pocket_tts.PORT}/tts", "data": {"text": "Hello there.", "voice_url": "alba"}}
     assert open(out, "rb").read() == b"RIFF...."
+
+
+@pytest.mark.parametrize("seconds,clip_seconds,fill_seconds,clip_lines", [(None, 0.0, 0.0, 4), (10, 0.0, 0.0, 4), (20, 20.0, 15.0, 4),
+                                                                          (30, 30.0, 25.0, 5)])
+def test_seconds_of_speech_to_clone_sets_how_much_pocket_tts_clones_from(voice_config, seconds, clip_seconds, fill_seconds, clip_lines):
+    from src.tts.model_catalog import with_model_limits
+    voice_config.pocket_tts_clip_seconds = seconds
+    limits = with_model_limits(voice_config, voice_services.find("Pocket TTS"))
+    # Up to 10 seconds (the longest game line Mantella takes) is the top clip only, with no more lines asked for
+    assert (limits.clip_seconds, limits.fill_seconds, limits.clip_lines) == (clip_seconds, fill_seconds, clip_lines)
+
+
+def add_lines(voice_config, tmp_path, count: int) -> list[str]:
+    """A voice type with *count* chosen clips, the top one first"""
+    from src.voice_clips import fuz
+    store = shared_clip_store(voice_clips_folder(voice_config.save_folder))
+    for n in range(count):
+        wav = str(tmp_path / f"line{n}.wav")
+        fuz.to_wav(GAME_LINE, wav)
+        with open(wav, "ab") as file:
+            file.write(bytes([n])) # each clip its own sound, so each has its own hash
+        path = f"sound\\voice\\skyrim.esm\\femaleeventoned\\dialoguesolitude__000dd6{n:02x}_1.fuz"
+        if n == 0:
+            store.set_clip(VOICE_TYPES, "femaleeventoned", wav, ClipInfo(name="FemaleEvenToned", path=path))
+        else:
+            store.add_candidate(VOICE_TYPES, "femaleeventoned", wav, ClipInfo(path=path, order=n))
+    return [p for p, _ in store.voice_lines(VOICE_TYPES, "femaleeventoned")]
+
+
+@pytest.mark.parametrize("seconds", [10, 30])
+def test_a_voice_is_cloned_from_as_much_speech_as_set(monkeypatch, voice_config, tmp_path, seconds):
+    lines = add_lines(voice_config, tmp_path, 3) # about 4.6 s each
+    voice_config.pocket_tts_clip_seconds = seconds
+    service = make_service(monkeypatch, voice_config, pocket_tts.ACCESS_OK)
+    monkeypatch.setattr(pocket_tts.PocketTTS, "is_ready", lambda self: True)
+    import soundfile
+    exported = []
+    def run(command, **kwargs):
+        exported.append((command[2], soundfile.info(command[2]).duration))
+        with open(command[3], "wb") as file:
+            file.write(b"voice")
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+    monkeypatch.setattr(pocket_tts.subprocess, "run", run)
+    pick = service.pick_voice(VoiceSpeaker(gender=1, voice_type="FemaleEvenToned"))
+    url = service.prepared_voice(pick)
+    [(sound, length)] = exported
+    if seconds == 10:
+        # The top clip as it is, and its saved voice keeps the name it had before the setting existed
+        assert sound == lines[0] and f"femaleeventoned-{pocket_tts.clip_hash(lines[0])}.safetensors" in url
+    else:
+        # All three joined into one sound, with a short pause between two, which is then removed
+        assert sound.endswith(".joined.wav") and not os.path.exists(sound)
+        # in a file of its own, out of the voices folder, where cleaning up a voice's old saved voices could remove it while it is read
+        assert os.path.dirname(sound) != pocket_tts.voices_folder(voice_config.save_folder, "english")
+        assert length == pytest.approx(sum(soundfile.info(p).duration for p in lines) + 1.0, abs=0.05)
+        assert f"femaleeventoned-{pocket_tts.clips_hash(lines)}.safetensors" in url
+    assert service.voice_ready(pick)
+
+
+def test_raising_seconds_of_speech_to_clone_clones_the_voice_again(monkeypatch, voice_config, tmp_path):
+    add_lines(voice_config, tmp_path, 3)
+    voice_config.pocket_tts_clip_seconds = 10
+    service = make_service(monkeypatch, voice_config, pocket_tts.ACCESS_OK)
+    monkeypatch.setattr(pocket_tts.PocketTTS, "is_ready", lambda self: True)
+    def run(command, **kwargs):
+        with open(command[3], "wb") as file:
+            file.write(b"voice")
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+    monkeypatch.setattr(pocket_tts.subprocess, "run", run)
+    pick = service.pick_voice(VoiceSpeaker(gender=1, voice_type="FemaleEvenToned"))
+    first = service.prepared_voice(pick)
+    voice_config.pocket_tts_clip_seconds = 30 # changed on the page: the next line uses the longer voice
+    assert not service.voice_ready(pick)
+    assert service.prepared_voice(pick) != first
+    folder = pocket_tts.voices_folder(voice_config.save_folder, "english")
+    assert len(os.listdir(folder)) == 1 # the voice from the top clip only is gone
 
 
 def a_voice_file(folder: str, name: str) -> str:
@@ -416,6 +493,78 @@ def test_a_new_language_starts_the_program_again(monkeypatch, voice_config):
     assert started[1].command[-2:] == ["--language", "german"]
 
 
+def test_by_default_pocket_tts_clones_from_25_seconds_at_temperature_0_6(tmp_path):
+    from src.config.definitions.tts_definitions import TTSDefinitions
+    from src.tts.model_catalog import with_model_limits
+    clip_seconds = TTSDefinitions.get_pocket_tts_clip_seconds_config_value()
+    temperature = TTSDefinitions.get_pocket_tts_temperature_config_value()
+    assert (clip_seconds.value, temperature.value) == (25, 0.6)
+    limits = with_model_limits(SimpleNamespace(pocket_tts_clip_seconds=clip_seconds.value), voice_services.find("Pocket TTS"))
+    assert (limits.clip_seconds, limits.fill_seconds, limits.clip_lines) == (25.0, 20.0, 4)
+    # 0.6 isn't Kyutai's own, so the program starts from the language's config with it
+    assert "default_temperature: 0.6" in open(pocket_tts.temperature_config(str(tmp_path), "english", temperature.value), encoding="utf-8").read()
+
+
+def test_kyutais_own_temperature_starts_the_program_with_its_language(tmp_path):
+    assert pocket_tts.temperature_config(str(tmp_path), "english", 0.3) is None
+    assert pocket_tts.temperature_config(str(tmp_path), "english", None) is None # not set yet
+
+
+@pytest.mark.parametrize("language", sorted(pocket_tts.LANGUAGES.values()))
+def test_another_temperature_is_kyutais_config_of_the_language_with_it(tmp_path, language):
+    from src import utils
+    path = pocket_tts.temperature_config(str(tmp_path), language, 0.6)
+    config = open(path, encoding="utf-8").read()
+    kyutai = open(os.path.join(utils.resolve_path(), "data", "pocket_tts", f"{language}.yaml"), encoding="utf-8").read()
+    # English's config has the line, the others take the program's own 0.3: either way it is there once, with the new value
+    assert config.count("default_temperature:") == 1 and "default_temperature: 0.6\n" in config
+    assert [l for l in config.splitlines() if not l.startswith("default_temperature")] == \
+           [l for l in kyutai.splitlines() if not l.startswith("default_temperature")]
+    assert os.listdir(os.path.dirname(path)) == [os.path.basename(path)] # nothing half-written left behind
+
+
+@pytest.mark.parametrize("language", sorted(pocket_tts.LANGUAGES.values()))
+def test_kyutais_configs_are_for_the_program_mantella_downloads(language):
+    """data/pocket_tts comes from the same Kyutai release as PROGRAM_VERSION. A newer program with the old configs would speak with the
+    old model while voices are cloned with the new one: update them together, with MODEL_REVISIONS"""
+    from src import utils
+    kyutai = open(os.path.join(utils.resolve_path(), "data", "pocket_tts", f"{language}.yaml"), encoding="utf-8").read()
+    revision = re.search(r"(?m)^weights_path: hf://kyutai/pocket-tts/languages/(\w+)/model\.safetensors@(\w+)$", kyutai)
+    assert revision is not None and revision.groups() == (language, pocket_tts.MODEL_REVISIONS[language])
+
+
+def test_a_new_temperature_starts_the_program_again_before_the_next_line(monkeypatch, voice_config, tmp_path, caplog):
+    started = real_launches(monkeypatch, voice_config)
+    voice_config.tts_backup_service_name = "" # no backup: a line waits for the program, and says why only when something downloads
+    service = new_service(voice_config)
+    assert started[0].command[-2:] == ["--language", "english"]
+    monkeypatch.setattr(pocket_tts.PocketTTS, "_PocketTTS__answers", lambda self: True)
+    sent = []
+    monkeypatch.setattr(pocket_tts.requests, "post", lambda url, data, timeout: sent.append(data["voice_url"]) or
+                        SimpleNamespace(status_code=200, content=b"RIFF....", text=""))
+    out = str(tmp_path / "out.wav")
+    service.speak("Hello there.", "alba", out)
+    assert len(started) == 1 and sent[-1] == "alba" # Kyutai's own: nothing changes
+
+    voice_config.pocket_tts_temperature = 0.6 # set on the page
+    with caplog.at_level(logging.DEBUG):
+        service.speak("Hello there.", "alba", out)
+    assert "downloads Kyutai's voice model" not in caplog.text # its model is on the PC already
+    assert len(started) == 2 and started[0].stopped
+    command = started[1].command
+    assert "--language" not in command and command[command.index("--config") + 1].endswith("english-temperature-0.6.yaml")
+    assert command[command.index("--default-voice") + 1] == pocket_tts.BUILT_IN_ADDRESS.format(language="english", name="alba")
+    # Started from a config, the program knows no voice names: a built-in voice goes by its address, a cloned one as it is
+    assert sent[-1] == pocket_tts.BUILT_IN_ADDRESS.format(language="english", name="alba")
+    service.speak("Hello there.", "http://127.0.0.1:4999/voices/english/femaleeventoned-1.safetensors", out)
+    assert len(started) == 2 and sent[-1].startswith("http://127.0.0.1:4999/voices/")
+
+    voice_config.pocket_tts_temperature = 0.3 # back to Kyutai's own
+    service.speak("Hello there.", "alba", out)
+    assert len(started) == 3 and started[2].command[-2:] == ["--language", "english"] and sent[-1] == "alba"
+    service.stop()
+
+
 def test_a_service_stopped_before_its_setup_is_done_starts_nothing(monkeypatch, voice_config):
     started = real_launches(monkeypatch, voice_config)
     gate = __import__("threading").Event()
@@ -511,7 +660,7 @@ def test_making_one_voice_never_holds_up_a_line_in_another(monkeypatch, voice_co
         return f"voice:{pick.key}"
     monkeypatch.setattr(pocket_tts.PocketTTS, "prepare_voice", prepare)
     slow, other = VoicePick(VOICE_TYPE_CLIP, "slow"), VoicePick(VOICE_TYPE_CLIP, "other")
-    making = threading.Thread(target=service.prepared_voice, args=(slow,)) # Prepare all voices, making a voice
+    making = threading.Thread(target=service.prepared_voice, args=(slow,)) # made ahead for an NPC who joined
     making.start()
     assert started.wait(5)
     assert service.prepared_voice(other) == "voice:other" # a line in another voice goes ahead

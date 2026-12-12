@@ -16,7 +16,7 @@ from src.llm.message_thread import message_thread
 from src.llm.messages import UserMessage
 from src.prompt_conditions import apply_model_conditions_to_request
 from src.prompt_label import describe_prompt, label_prompt
-from src.utils import get_time_group
+from src.utils import day_suffix, get_time_group
 
 log = get_topic_logger(LogTopic.GAME_MASTER)
 timings_log = get_topic_logger(LogTopic.TIMINGS)
@@ -48,7 +48,8 @@ def label_candidates(candidates: list[InitiativeCandidate]) -> dict[str, Initiat
     return labelled
 
 
-def build_question(config: ConfigLoader, labels: list[str], player_name: str, location: str, hour: int, bios_and_summaries: str) -> dict[str, Any]:
+def build_question(config: ConfigLoader, labels: list[str], player_name: str, location: str, hour: int, bios_and_summaries: str,
+                   day: int | None = None) -> dict[str, Any]:
     """The choice question with one option per candidate plus Nobody. Its instructions also carry the scene
 
     Args:
@@ -71,7 +72,7 @@ def build_question(config: ConfigLoader, labels: list[str], player_name: str, lo
             "names": ", ".join(labels),
             "location": location,
             "time": str(hour - 12 if hour > 12 else hour),
-            "time_group": get_time_group(hour),
+            "time_group": get_time_group(hour) + day_suffix(config, day),
             "bios_and_summaries": bios_and_summaries,
         }).strip(),
         "criteria": criteria,
@@ -80,7 +81,7 @@ def build_question(config: ConfigLoader, labels: list[str], player_name: str, lo
 
 def choose_initiator(config: ConfigLoader, client: AIClient | None, candidates: list[InitiativeCandidate], player_name: str,
                      location: str, hour: int, bios_and_summaries: str, is_cancelled: Callable[[], bool] = lambda: False,
-                     skip_threshold: bool = False) -> InitiativeCandidate | None:
+                     skip_threshold: bool = False, day: int | None = None) -> InitiativeCandidate | None:
     """Asks the Game Master's decision model (or LLM) whether one of the candidates has to walk up to the player
 
     Args:
@@ -97,7 +98,7 @@ def choose_initiator(config: ConfigLoader, client: AIClient | None, candidates: 
     player_name = player_name or "the player"
     try:
         labelled = label_candidates(candidates)
-        question = build_question(config, list(labelled), player_name, location or "Skyrim", hour, bios_and_summaries)
+        question = build_question(config, list(labelled), player_name, location or "Skyrim", hour, bios_and_summaries, day)
         if is_cancelled():
             return None
         if config.game_master_use_decision_model:

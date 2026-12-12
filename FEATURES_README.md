@@ -33,6 +33,7 @@ My question:
 - [Private Thoughts](#private-thoughts)
 - [Personal Reflection](#personal-reflection)
 - [Turn Thoughts](#turn-thoughts)
+- [In-Game Date in Memory](#in-game-date-in-memory)
 
 **New Group conversations**
 
@@ -1775,7 +1776,7 @@ They work on different time scales:
 
 A private thought is not invented from nothing. It is the NPC processing *this* conversation on top of how they already see you. Two inputs matter most:
 
-1. Their **conversation summaries** — the history with you so far. (Their [personal reflection](#personal-reflection) is not sent along when the thought is written, but it is part of their prompt while you talk, so it already shaped how they talked and acted.)
+1. Their **conversation summaries** — the history with you so far — and their latest [personal reflection](#personal-reflection): how they saw you and their life before this conversation began. The thought is their reaction to this conversation on top of that.
 2. The small things in the latest talk — wording, tone, expressions, and what they *did* instead of what they admitted out loud. Those unspoken tells become the thought after you part.
 
 ### Example
@@ -1794,7 +1795,7 @@ Say you have been traveling with **Serana after you saved her from her past**. Y
 
 That paragraph did not come out of nowhere. Two things produced it.
 
-**1. What she already carried into tonight.** Her summaries hold everything you have been through since Dimhollow, and they go into the thought's prompt. By this camp she also has a longer unspoken write-up of how she sees you — the full example is in [Personal Reflection](#personal-reflection). It says she stopped waiting for you to turn on her, wants you to stay, does not want you to notice that she wants that, and keeps catching herself picturing you in a future that is not her father's. The reflection is not sent when the thought is written, but it was in her prompt the whole evening, so it is why she deflected, joked and took first watch the way she did. Tonight's thought is that same relationship, zoomed in on *this* night.
+**1. What she already carried into tonight.** Her summaries hold everything you have been through since Dimhollow, and they go into the thought's prompt. By this camp she also has a longer unspoken write-up of how she sees you — the full example is in [Personal Reflection](#personal-reflection). It says she stopped waiting for you to turn on her, wants you to stay, does not want you to notice that she wants that, and keeps catching herself picturing you in a future that is not her father's. That reflection was in her prompt the whole evening, so it is why she deflected, joked and took first watch the way she did, and it is sent again when the thought is written, so the thought starts from where she already stood. Tonight's thought is that same relationship, zoomed in on *this* night.
 
 **2. What she did in the conversation, not only what she said.** Nothing romantic is spoken. The summary only records teasing, "I'm fine," first watch. But in the actual conversation, her subtle wordings, her expressions, her tones and actions would indicate how she truly feels. These will be hidden by the summary totally, but will be caught by the private thoughts. After you part, those actions, expressions, and word choices are what the thought is allowed to interpret. 
 
@@ -1822,7 +1823,7 @@ I played it like it was nothing... But I will figure it out.
 
 Here we want to talk more about "Private thoughts".
 
-Private thoughts are a short first-person inner monologue written after a summary is saved, based on the conversation (including wording, tone, and unspoken actions), the bio, and past events (the conversation summaries). The thoughts are stored in a separate folder from memories:
+Private thoughts are a short first-person inner monologue written after a summary is saved, based on the conversation (including wording, tone, and unspoken actions), the bio, past events (the conversation summaries), and the NPC's latest [personal reflection](#personal-reflection) from before the conversation. The thoughts are stored in a separate folder from memories:
 
 `data/<game>/thoughts/<world_id>/<NPC name>/..._thoughts_X.txt`
 
@@ -1972,6 +1973,8 @@ An NPC **must already have summaries** before a reflection is written. No summar
 
 **Private thoughts in the reflection prompt.** The **Personal Reflection Prompt** accepts `{private_thoughts}`: the NPC's **full** [private thought](#private-thoughts) history, oldest first, without timestamps, including thoughts written during the current conversation. Add it if you want the long-term reflection to build on how the NPC felt after each meeting, not only on the factual summaries. The default prompt does not include it.
 
+**The reflection in the thought prompt.** The **Inner Monologue Prompt** accepts `{personal_reflection}`: the NPC's latest reflection from before the conversation, or `(none)` if they have none yet. A reflection written when the same conversation ends comes after the thought, so the thought never sees it. The default prompt includes it, so private thoughts react to the conversation on top of how the NPC already sees you. This works even when **Send Personal Reflection to LLM** is **None**; remove `{personal_reflection}` from the Inner Monologue Prompt if you don't want it.
+
 **Only the latest reflection is sent to the conversation LLM.** Older reflections stay on disk and are **not** dumped into the chat prompt.
 
 **Saving vs showing** are two different switches:
@@ -1983,7 +1986,7 @@ An NPC **must already have summaries** before a reflection is written. No summar
 | **Send Personal Reflection to LLM** | Whether the **latest** reflection is sent into the next chat. **Latest** (default) sends **only that one reflection**, not the full history; **None** keeps files but sends nothing.              |
 
 
-There is **no** `{personal_reflection}` prompt variable. When load mode is **Latest**, Mantella appends it after the (filtered) bio as:
+Conversation prompts have **no** `{personal_reflection}` variable. When load mode is **Latest**, Mantella appends it after the (filtered) bio as:
 
 ```
 ## Personal Reflection (Don't speak out loud, these are private thoughts)
@@ -2184,6 +2187,30 @@ Thoughts come **after** the spoken lines, so **Max Sentences per Response** can 
 - With **Turn Thoughts** off, the AI isn't asked for thoughts. Thoughts already in the conversation stay in it.
 - **Turn Thoughts to Keep** only changes live chat requests. Summaries, private thoughts, and personal reflections are not affected.
 - With [Hot Swap](#hot-swap) on, a new **Turn Thoughts to Keep** value applies on the next request.
+
+## In-Game Date in Memory
+
+### What it does
+
+Every memory NPCs keep of a conversation is saved with when it happened in the game, like `[Day 256, 10 at night]`. The time is when the conversation ended. This is always saved, even with the setting off, so turning it back on later brings the dates back (not for memories saved before this feature existed).
+
+With **Enable In-Game Date in Memory** on (the default), NPCs read when their memories happened, and their prompt says today's day too: "The time is 2 in the afternoon on Day 260." So an NPC can tell that you last talked four days ago.
+
+- **Include Day Count** (on by default): the memory shows the day and the prompt says today's day. Off, only the time of day is shown, like `[10 at night]`, and the prompt doesn't say the day.
+- **Latest Memory Only** (on by default): only the NPC's most recent memory shows when it happened, which is enough to know how long ago you last talked. Turn it off to date every memory.
+
+The day is the game's own count of days passed in your playthrough, not a date on Skyrim's calendar.
+
+### Where to find it
+
+**Large Language Model** tab → **Quality of Life** → **Enable In-Game Date in Memory**. **Include Day Count** and **Latest Memory Only** show once it is on.
+
+**Notes**
+
+- Skyrim only.
+- The date is also kept when an NPC tells another NPC about a conversation.
+- When an NPC's memories get too long and are shortened, the AI that shortens them always sees the dates, even with the setting off, so it can keep them in the shorter version.
+- To see what was saved, open the NPC's memory in the Bio Editor: each memory starts with its date.
 
 ## Drop Last Sentences
 
@@ -2417,6 +2444,8 @@ Every request to an LLM shows one line at Short: the model, its address and the 
 
 **LLM requests and replies** has one more option, **Prompt and replies** (its default): everything Short shows, plus the NPCs' prompt, once when a conversation starts and again when someone joins, and each reply exactly as the LLM wrote it, with its token count. In Mantella's window the prompt and the raw reply show in deep grey, so they stay out of the way, and the raw reply comes after the NPC's last line of that reply. Full shows the whole request with every reply instead.
 
+**Memories** has **Prompt and replies** too, and it is its default: everything Short shows, plus the prompt sent to the LLM for each summary, private thought and personal reflection, and the text that came back. When long memories are shortened, that prompt and the shorter text show the same way. Both show in deep grey. Full adds the whole request, with the conversation they were written from, and the LLM's reply as it came back.
+
 Warnings and errors always show, whatever you pick, except Quest tags' warnings at Off. Changes apply right away, with no restart. The window and the file always show the same lines.
 
 Clicking in the window or selecting text in it doesn't stop Mantella: it keeps answering the game. In the older Windows console, the window's text stays frozen until you press Esc, then catches up. Windows Terminal doesn't freeze at all: Mantella's start-up log says how to have Windows use it.
@@ -2431,7 +2460,7 @@ Clicking in the window or selecting text in it doesn't stop Mantella: it keeps a
 | LLM models and profiles | Which LLM was picked from your model list, which model profile was used, and profiles you add, change or delete | Every setting in each profile | Short |
 | Game Master | What the Game Master decided (who speaks next, who walks up to you, who joins, which event starts) and how it went | The whole question asked to the Game Master and its whole answer | Short |
 | Actions | Each action an NPC takes, and actions that were refused | Why an action was refused, and its full details | Short |
-| Memories | Summaries, private thoughts and personal reflections being saved | Their whole text, and the prompt that wrote them | Short |
+| Memories | Summaries, private thoughts and personal reflections being saved | The whole request, with the conversation they were written from, and the LLM's reply as it came back | Prompt and replies |
 | Quest tags | A quest outcome changing (like who holds Whiterun), and whether NPCs were told | Quest conditions the game couldn't check, and other details | Short |
 | In-game events | What NPCs are told happened each turn, like combat starting, an item picked up or a new location | Repeated events that were merged or left out | Short |
 | Vanilla Dialogues | How many of Skyrim's own lines NPCs heard, how many reached the conversation, and lines forgotten after loading an older save | Each line heard, which setting left a line out, and lines that couldn't be read | Short |
@@ -2450,7 +2479,7 @@ The LLM and web libraries Mantella uses only show their warnings and errors.
 
 ### Where to find it
 
-**Other** tab → **Log**. There is one row for each topic, with Off, Short and Full (and Prompt and replies for LLM requests and replies). This replaces the old **Debug Mode** and **Show HTTP Debug Messages** switches.
+**Other** tab → **Log**. There is one row for each topic, with Off, Short and Full (and Prompt and replies for LLM requests and replies, and for Memories). This replaces the old **Debug Mode** and **Show HTTP Debug Messages** switches.
 
 ## Hot Swap
 
@@ -3885,6 +3914,8 @@ Not sure which service to use? See [Which Voice and Speech Service to Pick](#whi
 
 The first time, Mantella downloads Pocket TTS (about 8 MB, plus about 220 MB per language); until then the Backup Voice Service speaks. With no backup, NPCs wait silently until it's done. Mantella's window says when the download starts and shows **Pocket TTS: ready** when it's done. It speaks English, French, German, Portuguese, Italian, Spanish and Dutch (your **Language** setting), and needs a processor with AVX2 (most from 2013 on). Without the sign-in it still speaks, but every NPC gets one of its built-in voices.
 
+**Temperature** (**Global settings for Pocket TTS**, 0.1 to 1, 0.6 by default) sets how much NPCs' delivery varies. Kyutai's own is 0.3. Lower sounds steadier and more alike each time; higher sounds livelier and more varied, but may slur or stumble on words. After a change, Pocket TTS starts again before the next line, which takes a few seconds.
+
 **An online service (ElevenLabs, Inworld, HeyGen, Qwen, Boson AI or Iodine):**
 
 1. **Text-to-Speech** tab → **Settings for** → the service → **Global settings for** it → **Your key**: paste your key, press **Save key**, then **Check my key**. Qwen also needs your **Workspace ID** (Alibaba Cloud Model Studio, Singapore region, same workspace as the key).
@@ -3907,12 +3938,14 @@ Their first line waits up to 10 seconds for those lines, so it's in their own vo
 
 | Service | Lines a new voice gets | Cloned from |
 |---|---|---|
-| Pocket TTS and voice setups | 4 | the top line |
+| Pocket TTS | 4 (5 above 25 seconds) | as many as fit in its **Seconds of speech to clone** (25 seconds by default), or the top line at 10 |
+| Voice setups | 4 | the top line |
 | Inworld, Qwen, Boson AI, Iodine | 4 | as many as fit in 30 seconds |
 | HeyGen | 10 | as many as fit in a minute |
 | ElevenLabs | 10 | all of them, up to 2 minutes |
 
 - **Switching services:** if the new one wants more lines than a voice has, Mantella asks the game for more the next time that voice speaks. Your own changes stay; the new lines go after them.
+- **How much speech Pocket TTS clones from:** **Global settings for Pocket TTS** → **Seconds of speech to clone**, 10 to 30, 25 by default (Pocket TTS uses 30 seconds at most). At 10, each voice is cloned from its top line. Higher joins several lines, which can sound closer to the NPC. After a change, each voice is cloned again the next time it speaks, and the clip lists under **Voice to change** show the new length within a few seconds. A voice with too few lines gets more from the game and is cloned once more when they arrive.
 - **Voice mods work.** The clip is the line you hear in game. Install a voice replacer later and Mantella takes the same line again in the new voice. An NPC with a voice mod just for them (a new voice for Lydia) gets a voice of their own.
 - **NPCs with no voice lines** (such as an unvoiced follower) use the voice type in their `skyrim_voice_folder` column, or else the one for their race and gender (an Imperial man gets Male Even Toned).
 - **The narrator** uses the voice type in **Narrator voice** (**Large Language Model** tab → **Narrations**).
@@ -3936,13 +3969,12 @@ Clips come from the game's own recordings first; lines that mods add are used on
 
 **Customization per voice type and per NPC** → **Voice to change**: pick a voice type, or an NPC with a voice of their own. It lists the clips the voice is **Cloned from** and **Other clips** you could use, each with **▶** to hear it. The list follows the service picked under **Settings for**.
 
-- **Swap clips.** Pocket TTS and voice setups clone from one clip: press **Use this one**. The online services clone from several: **Add** a clip, or **Take out** one that sounds wrong (a shout, a whisper). The heading shows how much speech the service takes ("22 s of speech (Inworld takes up to 30 s)").
+- **Swap clips.** Voice setups, and Pocket TTS at 10 **Seconds of speech to clone**, clone from one clip: press **Use this one**. The online services, and Pocket TTS set higher, clone from several: **Add** a clip, or **Take out** one that sounds wrong (a shout, a whisper). The heading shows how much speech the service takes ("22 s of speech (Inworld takes up to 30 s)").
 - **Find more clips** brings new other clips the next time you talk to someone in game (4, or up to 16 with **How many**).
 - **Hear the voice** says a test sentence in the voice NPCs get now.
 - **Pitch** makes a voice a little deeper or higher (up to 4 steps either way). Under it, the service's own settings for this voice, such as HeyGen's **Expressiveness** (see [Online services](#online-services)).
 - **Give this NPC their own voice** to change one NPC without changing everyone of their voice type. **Give …'s voice to every … NPC** does the opposite.
 - **Share voices with a friend:** **Save my voices to a file** saves which lines each voice is cloned from and its settings, with no sound in it. A friend who loads it with **Load their voices** gets the same lines, in their own voice mods.
-- **Prepare all voices** (Pocket TTS and voice setups): makes the voice of every voice type now, one at a time while you play (about 5 seconds each), so nobody starts with a stand-in. Online services clone each voice the first time it speaks instead.
 
 Changes apply from the NPC's next line. A clip you take out or swap stays under **Other clips**, so you can add it back. Changing a voice type changes every NPC who shares it.
 

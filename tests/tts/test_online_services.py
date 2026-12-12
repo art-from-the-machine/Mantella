@@ -139,7 +139,7 @@ def clip(tmp_path, name: str = "clip.wav", seconds: float = 0.5) -> str:
 def test_both_are_listed_as_online_services():
     for name, alias in (("ElevenLabs", "11labs"), ("Inworld", "inworld")):
         info = voice_services.find(alias)
-        assert info.name == name and info.runs_online # Prepare all voices skips them
+        assert info.name == name and info.runs_online # in a group, their voices are cloned only when an NPC first speaks
     assert voice_services.find("Inworld").accepts_ipa and not voice_services.find("ElevenLabs").accepts_ipa
 
 

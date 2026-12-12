@@ -463,6 +463,7 @@ def test_supported_variables_markdown_for_inner_monologue_prompt():
     assert "`{conversation_summary}`" in text
     assert "`{conversation_summaries}`" not in text
     assert "`{name}`" in text
+    assert "`{personal_reflection}`" in text
     assert "`{private_thoughts}`" not in text
 
 

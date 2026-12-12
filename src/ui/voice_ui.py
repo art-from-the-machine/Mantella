@@ -172,7 +172,7 @@ def render_voice_setups_editor(config: ConfigLoader, service_dropdowns: list[tup
         languages_ui = gr.Text(value=", ".join(initial["languages"]), label="Languages", placeholder="en, de", max_lines=1,
                                info="The languages it speaks, as short codes. Empty if it speaks any, or you're not sure.")
         online_ui = gr.Checkbox(value=initial["runs_online"], label="Runs online",
-                                info="Tick for a website. Prepare all voices skips it, so it doesn't run up a bill.")
+                                info="Tick for a website. In a group, voices are then cloned only when an NPC first speaks, so it doesn't run up a bill.")
         volume_ui = gr.Number(value=initial["volume"], label="Volume (%)", precision=0, minimum=10, maximum=300,
                               info="How loud NPCs speak with it. 100 is as loud as Skyrim's own lines.")
         speed_ui = gr.Slider(value=initial["speed"], label=SPEED_LABEL, minimum=SPEED_LOW, maximum=SPEED_HIGH, step=0.1,

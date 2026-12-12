@@ -224,9 +224,17 @@ class MantellaConfigValueDefinitionsNew:
             LLMDefinitions.get_turn_thoughts_config_value(),
             *turn_thought_settings,
         ]
+        memory_time_settings = [ # Only shown while Enable In-Game Date in Memory is on
+            LLMDefinitions.get_memory_times_count_days_config_value().in_row("memory_times_row"),
+            LLMDefinitions.get_memory_times_latest_only_config_value().in_row("memory_times_row"),
+        ]
+        for setting in memory_time_settings:
+            setting.shown_when = "memory_times"
         quality_of_life = [
             LLMDefinitions.get_multi_npc_bios_only_config_value(),
             LLMDefinitions.get_save_bios_for_new_npcs_config_value(),
+            LLMDefinitions.get_memory_times_config_value(),
+            *memory_time_settings,
             LLMDefinitions.get_sonnet_prompt_caching_config_value(),
             LLMDefinitions.get_drop_last_sentences_single_config_value(),
             LLMDefinitions.get_replace_braille_blank_config_value(),
@@ -306,6 +314,8 @@ class MantellaConfigValueDefinitionsNew:
         for service in SERVICE_VOLUMES: # shown in the service's own part of the page
             tts_category.add_config_value(TTSDefinitions.get_service_volume_config_value(service))
         tts_category.add_config_value(TTSDefinitions.get_speed_config_value(POCKET_TTS_GROUP)) # next to its Volume: Pocket TTS has no models
+        tts_category.add_config_value(TTSDefinitions.get_pocket_tts_clip_seconds_config_value())
+        tts_category.add_config_value(TTSDefinitions.get_pocket_tts_temperature_config_value())
         tts_category.add_config_value(TTSDefinitions.get_xvasynth_folder_config_value().in_folded_part(XVASYNTH_PART))
         tts_category.add_config_value(TTSDefinitions.get_xtts_folder_config_value().in_folded_part(XTTS_PART))
         tts_category.add_config_value(TTSDefinitions.get_piper_folder_config_value(is_integrated).in_folded_part(PIPER_PART))

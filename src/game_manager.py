@@ -968,7 +968,7 @@ class GameStateManager:
                             + (f" Hint: {hint}" if hint else ""))
             text = generate_conversation_event(self.__config, self.__get_npc_event_client(), kind, names, player_name, player_description,
                                                context.location, context.ingame_time, context.weather, bios_and_summaries, hint, history_lines, is_cancelled,
-                                               hides_player=hides_player)
+                                               hides_player=hides_player, day=context.ingame_day)
             if is_cancelled():
                 game_master_log.info("Event cancelled: the conversation ended")
                 return nothing
@@ -1115,11 +1115,12 @@ class GameStateManager:
         if talk:
             talk.stop_now()
 
-    def end_requested_conversation(self):
+    def end_requested_conversation(self, input_json: dict[str, Any] | None = None):
         """Ends the conversation the game ended (see stop_conversation_now) once the requests before have been handled, and saves
-        what the NPCs remember of it. Nothing if a conversation the player started meanwhile has already ended it"""
+        what the NPCs remember of it. Nothing if a conversation the player started meanwhile has already ended it.
+        input_json: the game's end request, with the hour and the day the conversation ended"""
         if self.__ends_handled < self.__ends_requested:
-            self.end_conversation({})
+            self.end_conversation(input_json or {})
 
     def show_picture(self) -> dict[str, Any]:
         """Show hotkey or wheel option. Called while another request may still be running: takes a picture of the game right now,
@@ -1136,6 +1137,11 @@ class GameStateManager:
         self.__first_line_timer().stop()
         self.__ends_handled = self.__ends_requested
         if(self.__talk):
+            # The hour and the day the conversation ended, for when its memories happened
+            end_context = input_json.get(comm_consts.KEY_CONTEXT)
+            if isinstance(end_context, dict):
+                hour = end_context.get(comm_consts.KEY_CONTEXT_TIME)
+                self.__talk.context.set_end_time(int(hour) if isinstance(hour, (int, float)) else None, self.__read_day(end_context))
             self.__talk.end()
             self.__talk = None
         elif self.__stt:
@@ -1187,11 +1193,12 @@ class GameStateManager:
             context_json: dict[str, Any] = input_json.get(comm_consts.KEY_CONTEXT, {})
             location = str(context_json.get(comm_consts.KEY_CONTEXT_LOCATION, "Skyrim"))
             hour = int(context_json.get(comm_consts.KEY_CONTEXT_TIME, 12))
+            day = self.__read_day(context_json)
             game_master_log.info(f"NPC Initiative check in {location}: {', '.join(c.name for c in candidates) or 'no candidates'}")
             if not is_cancelled():
                 chosen = choose_initiator(self.__config, self.__get_npc_initiative_client(), candidates, player_name, location, hour,
                                           bios_and_summaries, is_cancelled,
-                                          bool(input_json.get(comm_consts.KEY_NPCINITIATIVE_SKIPTHRESHOLD, False)))
+                                          bool(input_json.get(comm_consts.KEY_NPCINITIATIVE_SKIPTHRESHOLD, False)), day=day)
                 if chosen:
                     chosen_refid = chosen.refid
             if is_cancelled():
@@ -1351,7 +1358,7 @@ class GameStateManager:
                 game_master_log.info(f"NPC Event hint: {hint}")
             if not is_cancelled():
                 result = generate_event(self.__config, self.__get_npc_event_client(), people, player.name if player else "", location, hour,
-                                        weather, bios_and_summaries, is_cancelled, hint)
+                                        weather, bios_and_summaries, is_cancelled, hint, day=self.__read_day(context_json))
             if is_cancelled():
                 game_master_log.info("NPC Event check cancelled: a conversation was started")
                 return no_event
@@ -1777,6 +1784,7 @@ class GameStateManager:
             ingame_events = None
             weather = ""
             custom_context_values: dict[str, Any] = {}
+            day: int | None = None
             if json.__contains__(comm_consts.KEY_CONTEXT):
                 if comm_consts.KEY_CONTEXT_NPCS_NEARBY in json[comm_consts.KEY_CONTEXT]:
                     # Who Advanced Actions can name besides the people in the conversation (AddToConversation, Attack...)
@@ -1786,6 +1794,7 @@ class GameStateManager:
                 
                 if json[comm_consts.KEY_CONTEXT].__contains__(comm_consts.KEY_CONTEXT_TIME):
                     time: int = json[comm_consts.KEY_CONTEXT][comm_consts.KEY_CONTEXT_TIME]
+                day = self.__read_day(json[comm_consts.KEY_CONTEXT])
 
                 if json[comm_consts.KEY_CONTEXT].__contains__(comm_consts.KEY_CONTEXT_INGAMEEVENTS):
                     ingame_events: list[str] = json[comm_consts.KEY_CONTEXT][comm_consts.KEY_CONTEXT_INGAMEEVENTS]
@@ -1799,8 +1808,14 @@ class GameStateManager:
                 ingame_events = self.__without_player_events(ingame_events)
             if quest_events:
                 ingame_events = list(ingame_events or []) + quest_events
-            self.__talk.update_context(location, time, ingame_events, weather, custom_context_values)
-    
+            self.__talk.update_context(location, time, ingame_events, weather, custom_context_values, day)
+
+    @staticmethod
+    def __read_day(context_json: dict[str, Any]) -> int | None:
+        """The whole days passed in the game, as the game sends them with the hour. None when it sends none (Fallout 4, older game scripts)"""
+        day = context_json.get(comm_consts.KEY_CONTEXT_DAY)
+        return int(day) if isinstance(day, (int, float)) and not isinstance(day, bool) else None
+
     @utils.time_it # Timings log at Full: part of loading who joined, before the reply that lets them speak
     def __get_voices_ready(self, actors: list[Character]) -> None:
         """NPCs who joined the conversation: their clips are asked for now, once per conversation, so their first line can be in their own voice"""

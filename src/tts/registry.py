@@ -5,11 +5,12 @@ Piper, XTTS and xVASynth are listed with their own classes, unchanged. New servi
 """
 from __future__ import annotations
 
+import math
 import threading
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Callable
 
-from src.config.definitions.tts_definitions import POCKET_TTS_GROUP, TTSEnum
+from src.config.definitions.tts_definitions import POCKET_TTS_CLIP_SECONDS, POCKET_TTS_GROUP, TTSEnum
 from src.logs.log_topic import LogTopic
 from src.logs.topic_logger import get_topic_logger
 
@@ -56,6 +57,7 @@ class VoiceServiceInfo:
     clip_seconds: float = 0.0 # how much of a voice's chosen clips the service clones from, from the top. 0: the top clip only
     fill_seconds: float = 0.0 # a voice shorter than this gets more lines from the game, even one whose clips the player chose
     clip_lines: int = 4 # the lines a new voice gets from the game when this service speaks first
+    clip_seconds_setting: str = "" # the config.ini setting where the player sets how much speech it clones from (Pocket TTS). Empty: fixed
     # The sounds and directions it takes in square brackets with the current settings (src/tts/voice_tags.py). None: it takes none
     voice_tags: Callable[["ConfigLoader"], "VoiceTags"] | None = None
     # The model it speaks with now (Inworld's TTS-2 or TTS-2 Flash). None: it has no choice of model
@@ -76,6 +78,15 @@ class VoiceServiceInfo:
         if tags is not None and tags.directions:
             parts.append("directions")
         return ", ".join(part for part in parts if part)
+
+    def with_clip_seconds(self, seconds: float | None) -> VoiceServiceInfo:
+        """As cloned from up to *seconds* of a voice's chosen clips, as the player set it. Up to the longest game line Mantella takes:
+        the top clip only. Longer: a new voice gets enough lines at once, and a voice with less gets more lines from the game"""
+        from src.voice_clips.requests import MAX_SECONDS, MIN_SECONDS
+        if seconds is None or seconds <= MAX_SECONDS:
+            return replace(self, clip_seconds=0.0, fill_seconds=0.0)
+        fill = seconds - MIN_SECONDS # game lines are 5-10 seconds: one more of the shortest wouldn't fit
+        return replace(self, clip_seconds=seconds, fill_seconds=fill, clip_lines=max(self.clip_lines, math.ceil(fill / MIN_SECONDS)))
 
     @property
     def uses_clips(self) -> bool:
@@ -215,7 +226,7 @@ def _legacy_services() -> list[VoiceServiceInfo]:
 def _new_services() -> list[VoiceServiceInfo]:
     return [
         VoiceServiceInfo(POCKET_TTS_GROUP, _pocket_tts, CLIP, aliases=["pockettts", "pocket"], languages=["en", "fr", "de", "it", "pt", "es", "nl"],
-                         volume_setting="pocket_tts_volume"),
+                         volume_setting="pocket_tts_volume", clip_seconds_setting=POCKET_TTS_CLIP_SECONDS),
         # The online services' models and prices are on Mantella's list of models (model_catalog.py).
         # ElevenLabs works best with 1-2 minutes of speech; Inworld with 10-30 seconds, and cuts the rest
         VoiceServiceInfo("ElevenLabs", _elevenlabs, CLIP, runs_online=True, aliases=["elevenlabs", "11labs", "eleven"],
@@ -297,7 +308,7 @@ def create_voice_service(name: str, config: "ConfigLoader", game: "Gameable | No
 
 
 def serving_in_game(service: "TTSable") -> "TTSable":
-    """A service that will speak in game. Prepare all voices makes the voices of one that copies voices"""
+    """A service that will speak in game. One that copies voices makes the voices of NPCs who join ahead"""
     serve = getattr(service, "serve_in_game", None)
     if serve is not None:
         serve()

@@ -42,10 +42,8 @@ TOP_UP = "top up" # the voice is too short for the service speaking: the new lin
 REFRESH = "refresh" # the same lines again, to notice a voice replacer
 IMPORT = "import" # lines from someone's voices file, in their order
 REPLACE = "replace" # a clip's game line is gone: the first new line becomes the clip
-LIST = "list" # no lines: the voice types the game's NPCs use, for Prepare all voices
+LIST = "list" # no lines: the voice types the game's NPCs use, asked for by an older Mantella (Prepare all voices): ignored when it comes back
 STALE_SECONDS = 3600 # a request folder with no result after this long is given up (the add-on or its DLL is missing)
-IN_TURN_AT_ONCE = 8 # voice types from Prepare all voices handed to the game at a time: each delivery brings the next ones
-IN_TURN_LOST_SECONDS = 120 # one of those with no answer after this long no longer holds up the next
 
 
 @dataclass
@@ -66,8 +64,6 @@ class ClipRequest:
     again: bool = False # Find more clips asked a second time, with the lines it skipped before
 
     def to_game(self, dest: str) -> dict[str, Any]:
-        if self.why == LIST:
-            return {"id": self.id, "dest": dest, "list_voice_types": True}
         request: dict[str, Any] = {"id": self.id, "dest": dest, "voice_type": self.voice_type, "voice_type_lines": self.voice_type_lines,
                                    "npc_lines": self.npc_lines, "count": self.count, "min_seconds": MIN_SECONDS, "max_seconds": MAX_SECONDS,
                                    "skip_words": SKIP_WORDS, "exclude": self.exclude, "lines": self.lines}
@@ -87,11 +83,8 @@ class ClipRequests:
         self.__nothing_found: set[str] = set() # voice types the game has no lines for (an unvoiced follower's): not asked again this run
         self.__more_asked: set[str] = set() # clips the player asked more lines for, until the game answers
         self.__no_more: set[str] = set() # clips the game had no more lines for, the last time the player asked
-        self.__topped_up: set[str] = set() # voices topped up this run: at most once each
+        self.__topped_up: dict[str, float] = {} # voices topped up this run -> to how many seconds: once each, unless more is wanted later
         self.__counter = itertools.count(1)
-        self.__in_turn: list[str] = [] # voice types waiting their turn (Prepare all voices)
-        self.__in_turn_sent: dict[str, float] = {} # request id -> when it was handed to the game
-        self.on_voice_types: Any = None # called with the voice types the game listed
         self.on_arrival: Any = None # called when delivered clips were taken in
         self.__on_the_way: dict[str, str] = {} # a new voice's clips handed to the game and not delivered yet: what for -> request id
         self.__waited: set[str] = set() # requests a line waited for already: no other line waits for them
@@ -175,14 +168,14 @@ class ClipRequests:
             self.__no_more.discard(f"{kind}/{key}")
         self.__queue(request)
 
-    def ask_to_top_up(self, kind: str, key: str, count: int) -> bool:
-        """The voice is shorter than the service speaking wants: *count* more lines, added to its chosen clips. At most once per
-        voice per run. True when asked"""
+    def ask_to_top_up(self, kind: str, key: str, count: int, seconds: float = 0.0) -> bool:
+        """The voice is shorter than the service speaking wants (*seconds*): *count* more lines, added to its chosen clips. At most
+        once per voice per run, unless a longer voice is wanted later (Pocket TTS's Seconds of speech to clone raised). True when asked"""
         name = f"{kind}/{key}"
         with self.__lock:
-            if name in self.__topped_up or count <= 0:
+            if count <= 0 or (name in self.__topped_up and self.__topped_up[name] >= seconds):
                 return False
-            self.__topped_up.add(name)
+            self.__topped_up[name] = seconds
         self.__queue(self.__lines_request(kind, key, TOP_UP, count))
         log.info(f"Voice clips: asking the game for {count} more lines for {self.__store.info(kind, key).name or key}, so the voice is long enough")
         return True
@@ -211,39 +204,13 @@ class ClipRequests:
         """Copies exact game lines: to notice a voice replacer (refresh), or someone's exported picks (import, with their turned-down lines)"""
         self.__queue(ClipRequest(self.__new_id(), why, voice_type, npc_plugin, npc_local_id, npc_name, exclude=list(turned_down or []), lines=lines))
 
-    def ask_for_voice_type_list(self) -> None:
-        """Prepare all voices: asks the game which voice types its NPCs use. The answer goes to on_voice_types"""
-        self.__queue(ClipRequest(self.__new_id(), LIST))
-
-    def ask_for_voice_types_in_turn(self, voice_types: list[str]) -> None:
-        """Clips for many voice types, a few at a time, so the game isn't asked for hundreds at once"""
-        with self.__lock:
-            known = set(self.__in_turn)
-            self.__in_turn += [v for v in voice_types if v not in known]
-
     def voice_type_settled(self, voice_type: str | None) -> bool:
         """The voice type has a clip, or the game has no lines for it"""
         return bool(self.__store.voice_type_clip(voice_type)) or f"{VOICE_TYPES}/{voice_key(voice_type)}" in self.__nothing_found
 
-    def __take_turns(self) -> None:
-        now = time.time()
-        for request_id, sent in list(self.__in_turn_sent.items()):
-            if now - sent > IN_TURN_LOST_SECONDS:
-                del self.__in_turn_sent[request_id]
-        while self.__in_turn and len(self.__in_turn_sent) < IN_TURN_AT_ONCE:
-            voice_type = self.__in_turn.pop(0)
-            key = f"{VOICE_TYPES}/{voice_key(voice_type)}"
-            if self.voice_type_settled(voice_type) or not self.__can_ask(key):
-                continue
-            # One line each: lines to hear are asked for when a player wants another, so the game reads and copies a quarter as much
-            request = ClipRequest(self.__new_id(), FIRST, voice_type, voice_type_lines=True, npc_lines="none", keys=[key], count=1)
-            self.__waiting.append(request)
-            self.__in_turn_sent[request.id] = now
-
     def requests_for_reply(self) -> list[str]:
         """The requests to put on Mantella's next reply to the game, one JSON text each, for the add-on to hand to the DLL"""
         with self.__lock:
-            self.__take_turns()
             waiting, self.__waiting = self.__waiting, []
         sent: list[str] = []
         for request in waiting:
@@ -286,7 +253,6 @@ class ClipRequests:
                 except Exception as e:
                     log.warning(f"Voice clips: could not take in {request_id}: {e}")
                 shutil.rmtree(request_folder, ignore_errors=True)
-                self.__in_turn_sent.pop(request_id, None)
                 for key in [k for k, v in self.__on_the_way.items() if v == request_id]:
                     del self.__on_the_way[key]
                 taken = True
@@ -315,11 +281,7 @@ class ClipRequests:
             log.warning(f"Voice clips: {os.path.basename(request_folder)} came back, but Mantella has no record of asking for it")
             return 0
         if request.why == LIST:
-            voice_types = [str(v.get("name", "")) for v in result.get("voice_types", []) if v.get("name")]
-            log.info(f"Voice clips: the game's NPCs use {len(voice_types)} voice types with lines")
-            if self.on_voice_types is not None:
-                self.on_voice_types(voice_types)
-            return 0
+            return 0 # the voice types an older Mantella asked for (Prepare all voices), answered after the update
         delivered = result.get("clips", [])
         for key in request.keys:
             kind = key.split("/", 1)[0]
@@ -423,7 +385,7 @@ class ClipRequests:
         elif self.__store.candidates(kind, key):
             return 0 # a check for another NPC of this voice type: the voice already has its lines
         else:
-            rest = converted # a voice made with one line (Prepare all voices): the others join it
+            rest = converted # a voice made with one line (Prepare all voices, in an older Mantella): the others join it
             chosen = not current.hand_picked
             changed = 1 if chosen and rest else 0
         self.__add_lines(kind, key, rest, lambda clip: info_for(clip, AUTOMATIC), chosen=chosen)

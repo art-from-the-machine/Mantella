@@ -57,7 +57,8 @@ class Remembering(ABC):
         pass
 
     @abstractmethod
-    def save_conversation_state(self, messages: message_thread, npcs_in_conversation: Characters, world_id: str, is_reload=False, save_timestamp: int | None = None, save_thoughts: bool | None = None, save_reflections: bool | None = None, conversation_start_ts: int | None = None, was_directed: bool = False):
+    def save_conversation_state(self, messages: message_thread, npcs_in_conversation: Characters, world_id: str, is_reload=False, save_timestamp: int | None = None, save_thoughts: bool | None = None, save_reflections: bool | None = None, conversation_start_ts: int | None = None, was_directed: bool = False,
+                                day_stamp: str | None = None):
         """Saves the current state of the conversation.
 
         Args:
@@ -67,16 +68,19 @@ class Remembering(ABC):
             save_reflections: If set, overrides Save Personal Reflection for this save.
             conversation_start_ts: When set, requests ignore summaries/thoughts/reflections written since this time.
             was_directed: The player directed the conversation (Director Mode), so the memory says they were not part of it.
+            day_stamp: When it happened in the game, like '[Day 256, 10 at night]'. Always saved with the summary; None when the game sent no day.
         """
         pass
 
     def share_conversation(self, messages: message_thread, npcs_in_conversation: Characters, world_id: str, pending_shares: list[tuple[str, str, str]],
-                           saved_summaries: dict[str, str], conversation_start_ts: int | None = None, was_directed: bool = False):
+                           saved_summaries: dict[str, str], conversation_start_ts: int | None = None, was_directed: bool = False,
+                           day_stamp: str | None = None):
         """ShareConversation (Advanced Actions): when the conversation ends, each NPC it was shared with remembers it, told by the NPC who shared it
 
         Args:
             pending_shares (list[tuple[str, str, str]]): (who shares it, with whom, their ref id)
             saved_summaries (dict[str, str]): the summaries just saved, by NPC name. Empty with summaries off: the sharer's is written for the share only
+            day_stamp: When it happened in the game, saved with the shared memory as with a summary
         """
         pass
 

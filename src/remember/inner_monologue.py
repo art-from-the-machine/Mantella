@@ -1,5 +1,5 @@
 from src.logs.log_topic import LogTopic
-from src.logs.topic_logger import get_topic_logger
+from src.logs.topic_logger import get_prompt_logger, get_topic_logger
 import os
 import time
 from typing import Dict, List, Tuple
@@ -25,6 +25,7 @@ from src.remember.summaries import (
 )
 
 log = get_topic_logger(LogTopic.MEMORIES)
+prompt_log = get_prompt_logger(LogTopic.MEMORIES) # Each prompt and the text that came back, shown at Prompt and replies (the default) and Full
 
 PRIVATE_THOUGHT_HEADER = "--- PRIVATE THOUGHT (unspoken; other people must not know this) ---"
 PRIVATE_THOUGHT_FOOTER = "--- END PRIVATE THOUGHT ---"
@@ -99,6 +100,11 @@ class InnerMonologue:
         self.__client: LLMClient = client
         self.__summary_client: ClientBase = summary_client if summary_client else client
         self.__language_name = language_name
+        self.__personal_reflection = None
+
+    def attach_personal_reflection(self, personal_reflection) -> None:
+        """Use this reflection store when filling {personal_reflection} in the thought prompt."""
+        self.__personal_reflection = personal_reflection
 
     def update_summary_client(self, summary_client: ClientBase | None, fallback_client: LLMClient) -> None:
         self.__client = fallback_client
@@ -240,6 +246,7 @@ class InnerMonologue:
             player_name=player_name,
             previous_thoughts=previous_thoughts,
             conversation_summary=conversation_summary.strip(),
+            personal_reflection=self.__reflection_for_prompt(npc, world_id, player_name, conversation_start_ts),
             lorebook="",
         )
         prompt = label_prompt(prompt, self.__config.prompt_profile_manager, "inner_monologue_prompt", speaker=npc.name)
@@ -250,6 +257,19 @@ class InnerMonologue:
                 message.thoughts_only_of_ref_id = npc.ref_id
         talk_text = npc_info.messages.transform_to_text(talk_messages)
         return self.__request_thought(talk_text, prompt)
+
+    def __reflection_for_prompt(self, npc: Character, world_id: str, player_name: str, conversation_start_ts: int | None) -> str:
+        """The NPC's latest personal reflection for {personal_reflection}, or (none). Thoughts are written before the reflection
+        of the same save, and reflections written since *conversation_start_ts* are left out, so this is where the NPC stood
+        when the conversation began"""
+        reflection = ""
+        if self.__personal_reflection is not None:
+            try:
+                reflection = self.__personal_reflection.get_latest_reflection_text(npc, world_id, conversation_start_ts) or ""
+            except Exception as e:
+                log.error(f"Failed to read the personal reflection for {npc.name}: {e}")
+        reflection = utils.resolve_player_name_placeholder(reflection.strip(), player_name)
+        return reflection or "(none)"
 
     def __append_thought(self, new_thought: str, npc: Character, world_id: str, save_timestamp: int) -> None:
         thought_file = self.__get_latest_thought_file_path(npc, world_id)
@@ -285,6 +305,7 @@ class InnerMonologue:
             log.info("Private thought not saved. Not enough dialogue spoken.")
             return ""
 
+        prompt_log.info(f"Private thought prompt sent to LLM: {prompt.strip()}")
         messages = message_thread(self.__config, prompt)
         messages.add_message(UserMessage(self.__config, text_to_reflect_on))
 
@@ -306,5 +327,5 @@ class InnerMonologue:
             return ""
 
         thought = thought.strip()
-        log.debug(f"Private thought: {thought}")
+        prompt_log.info(f"Private thought: {thought}")
         return thought

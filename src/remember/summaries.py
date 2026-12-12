@@ -1,6 +1,6 @@
 from collections import defaultdict
 from src.logs.log_topic import LogTopic
-from src.logs.topic_logger import get_topic_logger
+from src.logs.topic_logger import get_prompt_logger, get_topic_logger
 import os
 import re
 import time
@@ -28,6 +28,7 @@ from src.bio_section_filter import apply_bio_section_filter, should_filter_memor
 from src import utils
 
 log = get_topic_logger(LogTopic.MEMORIES)
+prompt_log = get_prompt_logger(LogTopic.MEMORIES) # Each prompt and the text that came back, shown at Prompt and replies (the default) and Full
 
 # The memory folders already logged as not existing yet: logged once each while Mantella runs, not at every prompt built for the NPC
 _folders_logged_missing: set[str] = set()
@@ -50,6 +51,53 @@ def _strip_timestamp_markers(text: str) -> str:
         line for line in text.split('\n')
         if not _TS_MARKER_RE.match(line.strip())
     )
+
+
+# When a memory happened in the game, the line after the ``ts=`` marker: '[Day 256, 10 at night]'
+_DAY_STAMP_RE = re.compile(r'^\[Day (\d+), ([^\]]+)\]$')
+
+
+def _shape_day_stamp_lines(text: str, keep: bool, count_days: bool) -> str:
+    """The text with its day stamp lines kept as they are, turned into the time of day only ('[10 at night]'), or removed"""
+    lines: List[str] = []
+    for line in text.split('\n'):
+        match = _DAY_STAMP_RE.match(line.strip())
+        if not match:
+            lines.append(line)
+        elif keep:
+            lines.append(line.strip() if count_days else f"[{match.group(2)}]")
+    return '\n'.join(lines).strip()
+
+
+def shape_day_stamps(
+    legacy_blocks: List[str],
+    timestamped_blocks: List[Tuple[int, str]],
+    show: bool,
+    count_days: bool = True,
+    latest_only: bool = False,
+) -> Tuple[List[str], List[Tuple[int, str]]]:
+    """What the day stamps saved with the memories look like when sent to an AI (Enable In-Game Date in Memory and the switches with it).
+
+    The memory file always keeps them as saved. *show* off removes them all. *count_days* off sends only the time of day.
+    *latest_only* keeps only the stamp of the newest dated block (by ``ts``).
+    """
+    latest_ts: int | None = None
+    if show and latest_only:
+        latest_ts = max((ts for ts, text in timestamped_blocks
+                         if any(_DAY_STAMP_RE.match(line.strip()) for line in text.split('\n'))), default=None)
+    shaped_legacy = [_shape_day_stamp_lines(block, show and not latest_only, count_days) for block in legacy_blocks]
+    shaped_timestamped = [(ts, _shape_day_stamp_lines(text, show and (not latest_only or ts == latest_ts), count_days))
+                          for ts, text in timestamped_blocks]
+    return [block for block in shaped_legacy if block], [(ts, text) for ts, text in shaped_timestamped if text]
+
+
+def day_stamp_switches(config) -> Dict[str, bool]:
+    """Enable In-Game Date in Memory, Include Day Count and Latest Memory Only, as the arguments of shape_day_stamps"""
+    return {
+        "show": getattr(config, "memory_times", False) is True,
+        "count_days": getattr(config, "memory_times_count_days", True) is not False,
+        "latest_only": getattr(config, "memory_times_latest_only", False) is True,
+    }
 
 
 def parse_summary_blocks(raw_text: str) -> Tuple[List[str], List[Tuple[int, str]]]:
@@ -327,6 +375,7 @@ class Summaries(Remembering):
         self.__heard_lines_text: HeardLinesText | None = heard_lines_text
         if self.__personal_reflection is not None and self.__inner_monologue is not None:
             self.__personal_reflection.attach_inner_monologue(self.__inner_monologue)
+            self.__inner_monologue.attach_personal_reflection(self.__personal_reflection)
         game_folder_name = "Fallout4" if game.game_name_in_filepath.lower() == "fallout4" else "Skyrim"
         lorebook_base_path = os.path.join(utils.resolve_path(), "data", game_folder_name, "lorebook")
         self.__lorebook_manager = LorebookManager(lorebook_base_path, config, game_folder_name)
@@ -374,6 +423,11 @@ class Summaries(Remembering):
             return events
         return []
 
+    def __shape_day_stamps(self, legacy_blocks: List[str], timestamped_blocks: List[Tuple[int, str]]) -> Tuple[List[str], List[Tuple[int, str]]]:
+        """The day stamps saved with the memories, as the switches say to send them"""
+        return shape_day_stamps(legacy_blocks, timestamped_blocks, **day_stamp_switches(self.__config))
+
+
     def __build_character_memory(
         self,
         character: Character,
@@ -409,6 +463,7 @@ class Summaries(Remembering):
             timestamped_summary_blocks = drop_blocks_since(
                 timestamped_summary_blocks, conversation_start_ts, keep_latest_since
             )
+            legacy_blocks, timestamped_summary_blocks = self.__shape_day_stamps(legacy_blocks, timestamped_summary_blocks)
 
         dynamic_events = self.__get_character_dynamic_events(character)
         heard_entries = self.__get_heard_entries(character, world_id, hide_player) if include_heard_lines else []
@@ -588,7 +643,8 @@ class Summaries(Remembering):
         return hadMissingMessages
 
     @utils.time_it
-    def save_conversation_state(self, messages: message_thread, npcs_in_conversation: Characters, world_id: str, is_reload=False, save_timestamp: int | None = None, save_thoughts: bool | None = None, save_reflections: bool | None = None, conversation_start_ts: int | None = None, was_directed: bool = False):
+    def save_conversation_state(self, messages: message_thread, npcs_in_conversation: Characters, world_id: str, is_reload=False, save_timestamp: int | None = None, save_thoughts: bool | None = None, save_reflections: bool | None = None, conversation_start_ts: int | None = None, was_directed: bool = False,
+                                day_stamp: str | None = None):
         self.may_add_missing_join_leave_messages(messages, npcs_in_conversation)
 
         characters = self.get_character_lookup_dict(messages, npcs_in_conversation)
@@ -600,7 +656,7 @@ class Summaries(Remembering):
         for npc_names in npcs_with_shared_threads:
            summary = self.__create_new_conversation_summary(npc_message_threads[npc_names[0]], world_id, conversation_start_ts, was_directed)
            for npc_name in npc_names:
-               self.__append_new_conversation_summary(summary, characters[npc_name], world_id, ts)
+               self.__append_new_conversation_summary(summary, characters[npc_name], world_id, ts, day_stamp)
                saved_summaries[npc_name] = summary
 
         should_save_thoughts = self.__config.inner_monologue_enabled if save_thoughts is None else save_thoughts
@@ -666,7 +722,8 @@ class Summaries(Remembering):
 
     @utils.time_it
     def share_conversation(self, messages: message_thread, npcs_in_conversation: Characters, world_id: str, pending_shares: list[tuple[str, str, str]],
-                           saved_summaries: dict[str, str], conversation_start_ts: int | None = None, was_directed: bool = False):
+                           saved_summaries: dict[str, str], conversation_start_ts: int | None = None, was_directed: bool = False,
+                           day_stamp: str | None = None):
         """ShareConversation: see Remembering.share_conversation. As for summaries, a conversation under 5 lines shares nothing"""
         if not pending_shares:
             return
@@ -688,7 +745,7 @@ class Summaries(Remembering):
                 continue
             others = [name for name in characters if name != sharer_name] + ([f"{player_name} (the player)"] if player_name else [])
             shared = f"{sharer_name} told {recipient_name} about a conversation with {', '.join(others) or 'others'}: {summary.strip().lstrip('-').strip()}"
-            self.__append_new_conversation_summary(shared, SimpleNamespace(name=recipient_name, ref_id=recipient_ref_id), world_id)
+            self.__append_new_conversation_summary(shared, SimpleNamespace(name=recipient_name, ref_id=recipient_ref_id), world_id, day_stamp=day_stamp)
             log.info(f"{sharer_name} shared the conversation with {recipient_name}")
 
     @utils.time_it
@@ -957,7 +1014,8 @@ class Summaries(Remembering):
         return ""
 
     @utils.time_it
-    def __append_new_conversation_summary(self, new_summary: str, npc: Character, world_id: str, save_timestamp: int | None = None):
+    def __append_new_conversation_summary(self, new_summary: str, npc: Character, world_id: str, save_timestamp: int | None = None,
+                                          day_stamp: str | None = None):
         # if this is not the first conversation
         conversation_summary_file = self.__get_latest_conversation_summary_file_path(npc, world_id,False)
         if os.path.exists(conversation_summary_file):
@@ -979,7 +1037,9 @@ class Summaries(Remembering):
             # Prepend a real-world timestamp marker so this block can be
             # chronologically ordered with dynamic tag events later.
             ts_marker = f'ts={int(save_timestamp if save_timestamp is not None else time.time())}'
-            new_summary = ts_marker + '\n' + new_summary + '\n\n'
+            # When it happened in the game, always saved: the In-Game Date in Memory switches only decide what is sent
+            day_line = day_stamp + '\n' if day_stamp else ''
+            new_summary = ts_marker + '\n' + day_line + new_summary + '\n\n'
 
             # Ensure block-level separation even if legacy files do not end
             # with a blank line.
@@ -1017,6 +1077,8 @@ class Summaries(Remembering):
                         pass
 
                     # Strip timestamp markers before sending to the LLM
+                    # The day stamps are always sent here, whatever the In-Game Date in Memory switches: shortening is saving, and
+                    # the shortened memories can only keep their dates if the AI sees them
                     sanitized_summaries = _strip_timestamp_markers(conversation_summaries)
                     resummarize_values: Dict[str, str] = {
                         "name": npc.name,
@@ -1047,7 +1109,7 @@ class Summaries(Remembering):
                         lorebook=lorebook_text,
                     )
                     prompt = label_prompt(prompt, self.__config.prompt_profile_manager, "resummarize_prompt", speaker=npc.name)
-                    long_conversation_summary = self.summarize_conversation(sanitized_summaries, prompt)
+                    long_conversation_summary = self.summarize_conversation(sanitized_summaries, prompt, "Shortening memories", "Shortened memories")
                     break
                 except:
                     log.error('Failed to summarize conversation. Retrying...')
@@ -1066,9 +1128,11 @@ class Summaries(Remembering):
 
 
     @utils.time_it
-    def summarize_conversation(self, text_to_summarize: str, prompt: str) -> str:
+    def summarize_conversation(self, text_to_summarize: str, prompt: str, what: str = "Summary", result_name: str = "Conversation summary") -> str:
+        """what and result_name name the prompt and the text that came back in the log"""
         summary = ''
         if len(text_to_summarize) > 5:
+            prompt_log.info(f"{what} prompt sent to LLM: {prompt.strip()}")
             messages = message_thread(self.__config, prompt)
             messages.add_message(UserMessage(self.__config, text_to_summarize))
 
@@ -1098,7 +1162,7 @@ class Summaries(Remembering):
             summary = summary.replace('the user', 'the player')
             summary += '\n\n'
 
-            log.debug(f'Conversation summary: {summary.strip()}')
+            prompt_log.info(f'{result_name}: {summary.strip()}')
             log.info(f"Conversation summary saved")
         else:
             log.info(f"Conversation summary not saved. Not enough dialogue spoken.")

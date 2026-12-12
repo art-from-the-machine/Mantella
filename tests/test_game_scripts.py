@@ -618,11 +618,17 @@ def test_the_games_details_for_each_line_are_a_few_plugin_calls_with_a_new_skse_
     weather = _function("MantellaConversation", "AddWeatherAndHour")
     assert ["keys[0] = mConsts.KEY_CONTEXT_WEATHER", "keys[1] = mConsts.KEY_CONTEXT_WEATHER_ID",
             "keys[2] = mConsts.KEY_CONTEXT_WEATHER_CLASSIFICATION"] == weather[weather.index("if addWeather") + 1:weather.index("if addWeather") + 4]
-    assert weather[weather.index("if readHour") + 1] == "keys[3] = mConsts.KEY_CONTEXT_TIME"
+    assert weather[weather.index("if readHour") + 1:weather.index("if readHour") + 3] == [
+        "keys[3] = mConsts.KEY_CONTEXT_TIME", "keys[4] = mConsts.KEY_CONTEXT_DAY"]
     call = weather.index("if SKSE_HTTP.FillWeatherAndHour(context, keys, PlayerRef) == 1")
-    assert weather[call + 2] == "_initialTime = SKSE_HTTP.getInt(context, mConsts.KEY_CONTEXT_TIME, _initialTime)"
-    assert "AddCurrentWeather(context)" in weather and "_initialTime = GetCurrentHourOfDay()" in weather # An older SKSE_HTTP's way
-    assert weather[-1] == "SKSE_HTTP.setInt(context, mConsts.KEY_CONTEXT_TIME, _initialTime)" # The hour read last when it isn't read again
+    assert weather[call + 2:call + 4] == ["_initialTime = SKSE_HTTP.getInt(context, mConsts.KEY_CONTEXT_TIME, _initialTime)",
+                                          "_initialDay = SKSE_HTTP.getInt(context, mConsts.KEY_CONTEXT_DAY, _initialDay)"]
+    # An older SKSE_HTTP's way: the hour and the day from one read of the game time
+    assert "AddCurrentWeather(context)" in weather and "float gameTime = Utility.GetCurrentGameTime()" in weather
+    assert "_initialDay = Math.Floor(gameTime)" in weather and "_initialTime = Math.Floor((gameTime - _initialDay) * 24)" in weather
+    # The hour and the day read last when they aren't read again
+    assert weather[-2:] == ["SKSE_HTTP.setInt(context, mConsts.KEY_CONTEXT_TIME, _initialTime)",
+                            "SKSE_HTTP.setInt(context, mConsts.KEY_CONTEXT_DAY, _initialDay)"]
     details = _function("MantellaConversation", "BuildContextDetails")
     assert ("AddWeatherAndHour(context, isConversationStart || repository.playerTrackingOnWeatherChange, "
             "isConversationStart || repository.playerTrackingOnTimeChange)") in details
@@ -829,4 +835,21 @@ def test_people_joining_while_an_events_box_is_open_dont_wait_for_it_to_close():
     assert len(callers) == 2
     for name in ["AddActors", "RemoveActors"]:
         assert any("CauseReassignmentOfParticipantAlias()" in line for line in _function("MantellaConversation", name))
+
+
+def test_the_day_is_sent_with_the_hour_and_with_the_end():
+    """In-Game Date in Memory: the whole days passed go with every hour sent, also for NPC Initiative and NPC Events, and the end request
+    carries the hour and the day the conversation ended, so its memories say when they happened. Not after a save load, whose time isn't it"""
+    _scripts_or_skip()
+    check = _function("MantellaListenerScript", "AddCheckWeatherAndHour")
+    assert "string[] keys = new string[5]" in check
+    assert ["keys[3] = consts.KEY_CONTEXT_TIME", "keys[4] = consts.KEY_CONTEXT_DAY"] == check[check.index("keys[3] = consts.KEY_CONTEXT_TIME"):
+                                                                                              check.index("keys[3] = consts.KEY_CONTEXT_TIME") + 2]
+    assert "SKSE_HTTP.setInt(context, consts.KEY_CONTEXT_DAY, day)" in check # An older SKSE_HTTP's way
+    ended = _function("MantellaConversation", "EndConversation")
+    sent = ended.index("if sendEndTime")
+    assert ended[sent + 1:sent + 4] == ["int context = SKSE_HTTP.createDictionary()", "AddWeatherAndHour(context, false, true)",
+                                        "SKSE_HTTP.setNestedDictionary(handle, mConsts.KEY_CONTEXT, context)"]
+    assert ended.index("SKSE_HTTP.sendLocalhostHttpRequest(handle, repository.HttpPort, mConsts.HTTP_ROUTE_MAIN)") > sent
+    assert _function("MantellaConversation", "EndAfterSaveLoad")[0] == "EndConversation(false)"
 

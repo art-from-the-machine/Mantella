@@ -176,7 +176,8 @@ class ClipVoiceService(TTSable):
         """The conversation ended. Nothing for a service that keeps no track of it"""
 
     def serve_in_game(self) -> None:
-        """This service speaks in game (not only for a Test button): Prepare all voices makes its voices"""
+        """This service speaks in game (not only for a Test button): the voices of NPCs who join are made ahead, and the Voice Clips
+        page lists it among the services in use"""
         self._preparation.add_service(self)
 
     def stop(self) -> None:
@@ -254,8 +255,8 @@ class ClipVoiceService(TTSable):
             return
         average = seconds / len(lines) if seconds > 0 else 7.0 # game lines are 5-10 seconds
         missing = math.ceil((limits.fill_seconds - seconds) / max(average, 1.0))
-        count = max(missing, self._info.clip_lines - len(lines))
-        self._clip_requests.ask_to_top_up(kind, key, max(1, min(count, MOST_CHOSEN - len(lines))))
+        count = max(missing, limits.clip_lines - len(lines))
+        self._clip_requests.ask_to_top_up(kind, key, max(1, min(count, MOST_CHOSEN - len(lines))), limits.fill_seconds)
 
     def __kept_voice(self, pick: VoicePick, version: tuple) -> tuple[bool, Any]:
         with self._prepare_lock:
@@ -264,7 +265,7 @@ class ClipVoiceService(TTSable):
 
     def prepared_voice(self, pick: VoicePick) -> Any:
         """The voice, made the first time. Making one voice (seconds, for Pocket TTS) holds up only lines in that same voice:
-        a voice made by Prepare all voices never makes the lines of a conversation wait"""
+        a voice made ahead for an NPC who joined never makes the lines of other voices wait"""
         version = self._clip_version(pick)
         found, voice = self.__kept_voice(pick, version)
         if found and self.voice_ready(pick): # a service that keeps its voices on disk: the file may have been removed since
@@ -272,7 +273,7 @@ class ClipVoiceService(TTSable):
         with self._prepare_lock:
             making = self._making.setdefault(pick.key, threading.Lock())
         with making:
-            found, voice = self.__kept_voice(pick, version) # made meanwhile, by the line or Prepare all voices
+            found, voice = self.__kept_voice(pick, version) # made meanwhile, by the line or ahead for an NPC who joined
             if found and self.voice_ready(pick):
                 return voice
             voice_clips_log.info(f"{self._info.name}: preparing the clips for '{pick.label}'")
@@ -321,7 +322,7 @@ class ClipVoiceService(TTSable):
                       in_background: bool = False) -> None:
         """An NPC joined the conversation: clips they have none of yet are asked for now, so the request goes with this reply to the game
         and the clips arrive while the AI writes. *make_ahead*: their voice is made as soon as the clips arrive, so their first line
-        needn't wait for it. *in_background*: made at the lower priority of Prepare all voices, for an NPC who may not speak soon"""
+        needn't wait for it. *in_background*: made at a lower priority, for an NPC who may not speak soon"""
         if not self.clones_voices:
             return
         self._clip_requests.collect()
@@ -334,7 +335,7 @@ class ClipVoiceService(TTSable):
         more lines for a voice shorter than this service wants"""
         if pick.kind != NAMED and self.clones_voices:
             named = file_value(named_voice)
-            count = self._info.clip_lines
+            count = self._limits().clip_lines
             if named and not self.has_voice(named):
                 self._clip_requests.ask_for(named, count=count) # a voice type named for them in the character file, with no clip yet
             self._clip_requests.ask_for(speaker.voice_type, speaker.plugin, speaker.local_id, speaker.name, stand_ins=speaker.stand_ins(), count=count)

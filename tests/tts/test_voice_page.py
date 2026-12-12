@@ -89,7 +89,8 @@ def test_change_a_voice_shows_the_clips_the_tts_service_uses(tmp_path, monkeypat
         other = out[4 + 3 * CLONED_ROWS:4 + 3 * CLONED_ROWS + 3 * OTHER_ROWS]
         return out[0], cloned_head, cloned, other_head, other, out[-2], out[-1]
 
-    # Pocket TTS: one clip, the others to swap in
+    # Pocket TTS at 10 Seconds of speech to clone (25 by default): one clip, the others to swap in
+    config.definitions.get_config_value_definition("pocket_tts_clip_seconds").value = 10
     note, head, cloned, other_head, other, cloned_paths, other_paths = parts(show(voice, "Pocket TTS"))
     assert head == "**Cloned from**" and len(cloned_paths) == 1 and len(other_paths) == 4
     assert "a__000dd60f_1.fuz" in cloned[1] and 'src="/voice_clips/voice_types/femaleeventoned?v=' in cloned[1] and not cloned[2]["visible"]
@@ -130,6 +131,35 @@ def test_change_a_voice_shows_the_clips_the_tts_service_uses(tmp_path, monkeypat
     assert len(clips.voice_lines(VOICE_TYPES, "femaleeventoned")) == 1
     assert "16 new clips" in handlers["on_more"](voice, "Pocket TTS", 50) # How many: 16 at most
     assert "1 new clip takes" in handlers["on_more"](voice, "Pocket TTS", 1)
+
+
+def test_the_clip_lists_follow_seconds_of_speech_to_clone(tmp_path):
+    """Set above on the page, it changes what the lists show within the next check, with no button to press"""
+    import os
+    from src.ui.voice_clips_ui import CLONED_ROWS
+    from src.voice_clips import fuz
+    from src.voice_clips.clip_store import VOICE_TYPES, ClipInfo, shared_clip_store
+    sound = str(tmp_path / "line.wav")
+    fuz.to_wav(os.path.join(os.path.dirname(__file__), "..", "voice_clips", "data", "dialoguesolitude__000dd60f_1.fuz"), sound) # about 4.6 s
+    clips = shared_clip_store(str(tmp_path / "voice_clips"))
+    clips.set_clip(VOICE_TYPES, "femaleeventoned", sound, ClipInfo(name="FemaleEvenToned", path=r"sound\voice\skyrim.esm\femaleeventoned\a__000dd60f_1.fuz"))
+    for n in range(1, 4):
+        clips.add_candidate(VOICE_TYPES, "femaleeventoned", sound, ClipInfo(path=rf"sound\voice\skyrim.esm\femaleeventoned\a__000dd60{n}_1.fuz", order=n))
+    config = ConfigLoader(mygame_folder_path=str(tmp_path), game_override=GameEnum.SKYRIM, prompt_profiles_path=str(tmp_path / "prompt_profiles.json"))
+    config.auto_launch_ui = False
+    blocks = StartUI(config).create_main_block()
+    handlers = {f.fn.__name__: f.fn for f in blocks.fns if "render_voice_clips_editor" in getattr(f.fn, "__qualname__", "")}
+    seen = next(cell.cell_contents for f in blocks.fns if getattr(f.fn, "__name__", "") == "continuous_coro" # the check every 3 seconds
+                for cell in (f.fn.__closure__ or ()) if getattr(cell.cell_contents, "__name__", "") == "seen")
+    voice = f"{VOICE_TYPES}/femaleeventoned"
+    setting = config.definitions.get_config_value_definition("pocket_tts_clip_seconds")
+    setting.value = 10
+    before = seen(voice, "Pocket TTS")
+    assert handlers["show"](voice, "Pocket TTS")[2] == "**Cloned from**" # the top clip only
+    setting.value = 30
+    assert seen(voice, "Pocket TTS") != before # so the lists redraw
+    drawn = handlers["on_seen"](voice, "Pocket TTS")[2:]
+    assert "Pocket TTS takes up to 30 s" in drawn[2] and len(drawn[-2]) == 4 and drawn[3 + 3 * CLONED_ROWS].startswith("**Other clips**")
 
 
 def test_add_is_offered_only_for_a_clip_the_service_really_takes(tmp_path, monkeypatch):
@@ -574,7 +604,6 @@ def test_npc_voices_follow_the_picked_model(tmp_path, monkeypatch):
 def test_settings_for_shows_one_service_and_follows_the_tts_service(tmp_path):
     from src.config.definitions.tts_definitions import SERVICE_PARTS, service_part_id
     from src.ui.settings_ui_constructor import part_of_service
-    from src.ui.voice_clips_ui import prepares
     config = ConfigLoader(mygame_folder_path=str(tmp_path), game_override=GameEnum.SKYRIM, prompt_profiles_path=str(tmp_path / "prompt_profiles.json"))
     config.auto_launch_ui = False
     config.definitions.get_config_value_definition("tts_service").value = "Inworld"
@@ -604,7 +633,6 @@ def test_settings_for_shows_one_service_and_follows_the_tts_service(tmp_path):
     assert note["visible"] and "Piper doesn't clone" in note["value"] and not clips_part["visible"]
     note, clips_part = shown.fn("Inworld")
     assert not note["visible"] and clips_part["visible"]
-    assert not prepares("Inworld") and prepares("Pocket TTS") # Prepare all voices: only for a service on this PC
 
     follow = next(f for f in blocks.fns if f.fn is part_of_service)
     assert follow.outputs == [picker] # picking another TTS Service shows its settings

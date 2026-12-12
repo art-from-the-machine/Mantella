@@ -107,13 +107,18 @@ def test_the_prompt_shows_at_with_prompt_and_full(log_setup, detail, shows_promp
     setup, path = log_setup
     choices = default_log_choices()
     choices[LogTopic.AI_REPLIES] = detail
+    choices[LogTopic.MEMORIES] = detail
     setup.apply(choices)
     get_prompt_logger(LogTopic.AI_REPLIES).info("Prompt sent to LLM: You are Lydia")
     get_topic_logger(LogTopic.AI_REPLIES).debug("Request to the model")
+    get_prompt_logger(LogTopic.MEMORIES).info("Summary prompt sent to LLM: Summarize this")
+    get_topic_logger(LogTopic.MEMORIES).debug("Request to the summary model")
 
     text = file_text(path)
     assert ("[LLM requests and replies] Prompt sent to LLM: You are Lydia" in text) == shows_prompt
     assert ("Request to the model" in text) == (detail == LogDetail.FULL)
+    assert ("[Memories] Summary prompt sent to LLM: Summarize this" in text) == shows_prompt
+    assert ("Request to the summary model" in text) == (detail == LogDetail.FULL)
 
 
 def test_other_programs_only_show_warnings_and_errors(log_setup):

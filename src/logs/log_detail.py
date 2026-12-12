@@ -6,7 +6,7 @@ class LogDetail(Enum):
     """How much of a topic the log shows. The value is what the settings page and config.ini show"""
     OFF = "Off"
     SHORT = "Short"
-    WITH_PROMPT = "Prompt and replies" # Short, plus the prompt once when it is made (and for LLM requests and replies, each raw reply). Only for topics with a prompt text, see LogTopic.details
+    WITH_PROMPT = "Prompt and replies" # Short, plus the topic's prompt logger (see get_prompt_logger). Only for topics with a prompt text, see LogTopic.details
     FULL = "Full"
 
     @property

@@ -195,7 +195,8 @@ class StuckManager:
     def stop_conversation_now(self):
         self.ends += 1
 
-    def end_requested_conversation(self):
+    def end_requested_conversation(self, input_json: dict[str, Any] | None = None):
+        self.end_request = input_json
         self.ended.set()
 
 
@@ -247,6 +248,26 @@ def test_the_end_is_answered_with_the_end_when_the_game_waits_for_nothing(client
 
     assert end_reply[comm_consts.KEY_REPLYTYPE] == comm_consts.KEY_REPLYTYPE_ENDCONVERSATION
     assert stuck.ended.wait(5)
+
+
+END_TIME = {comm_consts.KEY_CONTEXT_TIME: 22, comm_consts.KEY_CONTEXT_DAY: 256}
+
+
+def test_the_end_request_reaches_the_conversation_with_when_it_ended(client: TestClient, stuck: StuckManager):
+    """In-Game Date in Memory: the hour and the day the game sends with the end are what the memories saved then say"""
+    client.post("/mantella", json={comm_consts.KEY_REQUESTTYPE: comm_consts.KEY_REQUESTTYPE_ENDCONVERSATION, comm_consts.KEY_CONTEXT: END_TIME})
+    assert stuck.ended.wait(5)
+    assert stuck.end_request[comm_consts.KEY_CONTEXT] == END_TIME
+
+
+def test_the_memories_saved_at_the_end_say_when_it_ended(game: FakeGame):
+    talk = game.manager._GameStateManager__talk
+    stamps = []
+    talk.end = lambda: stamps.append(talk.context.get_day_stamp())
+    game.manager.stop_conversation_now()
+    game.manager.end_requested_conversation({comm_consts.KEY_REQUESTTYPE: comm_consts.KEY_REQUESTTYPE_ENDCONVERSATION,
+                                             comm_consts.KEY_CONTEXT: END_TIME})
+    assert stamps == ["[Day 256, 10 at night]"]
 
 
 def test_the_interrupt_hotkey_gives_the_player_the_turn_right_away(client: TestClient, stuck: StuckManager):

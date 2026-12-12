@@ -462,6 +462,7 @@ Ysolda: The buyer's late. Keep your voice down. The guards are close. Now smile,
         "lorebook",
         "previous_thoughts",
         "conversation_summary",
+        "personal_reflection",
         ]
 
     ALLOWED_PROMPT_VARIABLES_PERSONAL_REFLECTION = [
@@ -1356,6 +1357,7 @@ Always use the most recent memory to determine the current relationship
                                                player_name = the name of the player character
                                                previous_thoughts = this NPC's earlier private thoughts
                                                conversation_summary = this NPC's full past-event summaries, including the summary just written
+                                               personal_reflection = this NPC's latest personal reflection, from before this conversation, or (none)
                                                lorebook = lorebook entries matched from the prompt context and conversation history"""
         inner_monologue_prompt = """
 ## Core Task
@@ -1398,7 +1400,12 @@ Always use the most recent memory to determine the current relationship
 
 ## Past events
 - Here is the factual summary of the past events. Memories are ordered; the last entry is the character’s current state:
-{conversation_summary}"""
+{conversation_summary}
+
+
+## Personal Reflection
+- Here is {name}'s long-term personal reflection: how they have come to see their life and the people in it, over everything that happened before this conversation. Treat it as where {name} stood when this conversation began. Your thoughts react to this conversation on top of it; don't repeat it:
+{personal_reflection}"""
         return ConfigValueString("inner_monologue_prompt","Inner Monologue Prompt",inner_monologue_prompt_description,inner_monologue_prompt,[PromptDefinitions.PromptChecker(PromptDefinitions.ALLOWED_PROMPT_VARIABLES_INNER_MONOLOGUE)])
 
     @staticmethod

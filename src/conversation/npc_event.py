@@ -13,7 +13,7 @@ from src.llm.message_thread import message_thread
 from src.llm.messages import UserMessage
 from src.prompt_profile_manager import PromptSectionError
 from src.prompt_label import label_prompt
-from src.utils import get_time_group
+from src.utils import day_suffix, get_time_group
 
 log = get_topic_logger(LogTopic.GAME_MASTER)
 timings_log = get_topic_logger(LogTopic.TIMINGS)
@@ -106,7 +106,7 @@ CONVERSATION_EVENT_KINDS: dict[str, tuple[str, str]] = { # kind, as the game sen
 
 def generate_event(config: ConfigLoader, client: AIClient | None, candidates: list[EventPerson], player_name: str, location: str,
                    hour: int, weather: str, bios_and_summaries: str, is_cancelled: Callable[[], bool] = lambda: False,
-                   hint: str = "") -> tuple[list[EventPerson], str] | None:
+                   hint: str = "", day: int | None = None) -> tuple[list[EventPerson], str] | None:
     """Asks the event generator to invent a scene between some of the candidates
 
     Args:
@@ -120,14 +120,14 @@ def generate_event(config: ConfigLoader, client: AIClient | None, candidates: li
     """
     if not client or len(candidates) < MIN_PARTICIPANTS:
         return None
-    values = event_prompt_values(config, player_name, [c.name for c in candidates], location, hour, weather, hint)
+    values = event_prompt_values(config, player_name, [c.name for c in candidates], location, hour, weather, hint, day)
     reply = request_event(config, client, GENERATOR_PROMPT, config.npc_event_generator_prompt, values, bios_and_summaries, [], "NPC Event", is_cancelled)
     return parse_event(reply, candidates, config.npc_event_max_participants) if reply is not None else None
 
 
 def generate_conversation_event(config: ConfigLoader, client: AIClient | None, kind: str, names: list[str], player_name: str, player_description: str,
                                 location: str, hour: int, weather: str, bios_and_summaries: str, hint: str, history_lines: list[str],
-                                is_cancelled: Callable[[], bool] = lambda: False, hides_player: bool = False) -> str | None:
+                                is_cancelled: Callable[[], bool] = lambda: False, hides_player: bool = False, day: int | None = None) -> str | None:
     """Conversation, Nearby and Random Events: asks the event generator what happens now. It has only that one job: who reacts is up to
     the Game Master, so the participants in the reply are ignored and there is no minimum number of people
 
@@ -146,7 +146,7 @@ def generate_conversation_event(config: ConfigLoader, client: AIClient | None, k
     if not client or kind not in CONVERSATION_EVENT_KINDS:
         return None
     condition, log_name = CONVERSATION_EVENT_KINDS[kind]
-    values = event_prompt_values(config, player_name, names, location, hour, weather, hint)
+    values = event_prompt_values(config, player_name, names, location, hour, weather, hint, day)
     values["player_description"] = player_description
     reply = request_event(config, client, EVENT_GENERATOR_PROMPT, config.conversation_event_generator_prompt, values, bios_and_summaries, history_lines,
                           log_name, is_cancelled, conditions={condition, "director"} if hides_player else {condition})
@@ -158,14 +158,15 @@ def generate_conversation_event(config: ConfigLoader, client: AIClient | None, k
     return event_text or None
 
 
-def event_prompt_values(config: ConfigLoader, player_name: str, names: list[str], location: str, hour: int, weather: str, hint: str) -> dict[str, str]:
-    """The variables every event generator prompt has, except {bios_and_summaries}"""
+def event_prompt_values(config: ConfigLoader, player_name: str, names: list[str], location: str, hour: int, weather: str, hint: str,
+                        day: int | None = None) -> dict[str, str]:
+    """The variables every event generator prompt has, except {bios_and_summaries}. With the day, {time_group} ends with ' on Day N' (see day_suffix)"""
     return {
         "player_name": player_name or "the player",
         "names": ", ".join(names),
         "location": location or "Skyrim",
         "time": str(hour - 12 if hour > 12 else hour),
-        "time_group": get_time_group(hour),
+        "time_group": get_time_group(hour) + day_suffix(config, day),
         "weather": weather,
         "max_participants": str(config.npc_event_max_participants),
         "hint": hint,

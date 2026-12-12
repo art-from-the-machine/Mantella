@@ -252,16 +252,16 @@ class mantella_route(routeable):
         if game:
             game.stop_conversation_now()
         answered_early = self.__answer_waiting(self.ENDABLE_REQUESTS, end_reply)
-        self.__keep_running(asyncio.ensure_future(asyncio.to_thread(self.__end_after_requests_before)))
+        self.__keep_running(asyncio.ensure_future(asyncio.to_thread(self.__end_after_requests_before, received_json)))
         reply = {comm_consts.KEY_REPLYTYPE: comm_consts.KEY_REPLYTYPE_INTERRUPTRECEIVED} if answered_early else end_reply
         return await self.__with_extras(reply)
 
-    def __end_after_requests_before(self):
+    def __end_after_requests_before(self, received_json: dict[str, Any]):
         with self.__request_lock:
             try:
                 if not self._can_route_be_used() or not self.__game:
                     return
-                self.__game.end_requested_conversation()
+                self.__game.end_requested_conversation(received_json) # With the hour and the day the conversation ended
             except Exception:
                 conversation_log.exception("Ending the conversation failed")
 
