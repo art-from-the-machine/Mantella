@@ -57,6 +57,9 @@ class Conversation:
     __announce_private: bool = False # Shout was switched off: says who is left, once the game's updated list of people has arrived
     __event_count: int = 0 # Each Conversation, Nearby or Random Event gets its own marker, so someone who joins right after it is known to react to it
     EVENT_MARKER_ATTRIBUTE: str = "event_marker" # Set on the event's message. Kept when the thread is reloaded, which copies every message
+    # The marker of the latest Nearby or Random Event that leaves the player out (its Include Me off), or None. Until the player says
+    # something after it, someone who joins by shouting heard the conversation only from that event on
+    __watched_event: int | None = None
     """Controls the flow of a conversation."""
     def __init__(self, context_for_conversation: Context, output_manager: ChatManager, rememberer: Remembering, llm_client: AIClient, stt: Transcriber | None, mic_input: bool, mic_ptt: bool,
                  heard_lines_text: HeardLinesText | None = None, heard_lines_store: HeardLinesStore | None = None) -> None:
@@ -298,7 +301,24 @@ class Conversation:
         remember = shout_state.newcomers_remember
         token = None if remember == NEWCOMERS_REMEMBER_EVERYTHING else shout_state.start_marker
         from_last = is_player_line if remember == NEWCOMERS_REMEMBER_LAST_LINE else None
+        watched = self.__still_watched_event()
+        if watched is not None:
+            # They come over because of an event the player only watches: they were busy with it, so they heard nothing said before it,
+            # whatever Newcomers Remember is set to. The player's last line is before the event, so this is never earlier than Last Line
+            from_last = lambda message: getattr(message, self.EVENT_MARKER_ATTRIBUTE, None) == watched
         self.__messages.insert_overheard_message(note, token, from_last)
+
+    def __still_watched_event(self) -> int | None:
+        """The marker of the latest Nearby or Random Event that leaves the player out, if the player hasn't said anything since.
+        None once the player has spoken after it, or if its message is gone (dropped when a long conversation was shortened)"""
+        marker = self.__watched_event
+        if marker is None:
+            return None
+        messages = self.__messages.get_persistent_messages()
+        for i, message in enumerate(messages):
+            if getattr(message, self.EVENT_MARKER_ATTRIBUTE, None) == marker:
+                return None if any(is_player_line(later) for later in messages[i + 1:]) else marker
+        return None
 
     def start_shout(self, settings: dict[str, Any] | None):
         """Shout was switched on: anyone nearby can answer or join in. The conversation becomes a Shout conversation"""
@@ -368,7 +388,8 @@ class Conversation:
         """Conversation, Nearby and Random Events: the recent lines of the conversation for the event generator, the same ones the Game Master sees"""
         return game_master_history_lines(self.__messages.get_persistent_messages(), self.__context.config)
 
-    def add_event(self, text: str, kind: str, shout_settings: dict[str, Any] | None, nearby: list[EventPerson], nearby_characters: dict[int, Character]):
+    def add_event(self, text: str, kind: str, shout_settings: dict[str, Any] | None, nearby: list[EventPerson], nearby_characters: dict[int, Character],
+                  leaves_player_out: bool = False):
         """Conversation, Nearby and Random Events: something happened. It is added as narration, so everyone in the conversation knows it
         and it ends up in their memories. Then the Game Master picks who reacts first, the player included.
         Called during the player's turn, so no NPC turn is running
@@ -379,6 +400,9 @@ class Conversation:
             nearby (list[EventPerson]): Nearby and Random: the people nearby who are not in the conversation, nearest first. Who the Game Master
                 may bring in right away, if Shout was off until now (the game sends Shout's own list with its next request)
             nearby_characters (dict[int, Character]): Nearby and Random: by refid, the people nearby the game sent in full
+            leaves_player_out (bool): Nearby and Random: the event isn't about the player (its Include Me off, not in Director Mode).
+                Until the player says something, the people who join by shouting heard the conversation only from the event on.
+                A Nearby or Random Event is always sent after "Meanwhile, nearby:", whether it leaves the player out or not
         """
         with self.__generation_start_lock:
             self.__cancel_game_master_turn()
@@ -397,9 +421,11 @@ class Conversation:
         if isinstance(self.__context.shout, ShoutState):
             # The people a Nearby or Random Event is about react to it, even past Most People in Conversation. A Conversation Event is about the people in it
             self.__context.shout.event_ignores_max_people = kind in ("nearby", "random")
-        event_message = self.__event_message(text)
+        event_message = self.__event_message(text, kind in ("nearby", "random"))
         self.__event_count += 1
         setattr(event_message, self.EVENT_MARKER_ATTRIBUTE, self.__event_count)
+        if kind in ("nearby", "random"): # A Talk Event leaves it as it is
+            self.__watched_event = self.__event_count if leaves_player_out else None
         # Show: the replies to the event don't get the picture shown with the line before it. One shown since then still waits for the next line
         self.__messages.forget_shown_pictures()
         self.__messages.add_message(event_message)
@@ -411,14 +437,22 @@ class Conversation:
         elif self.__does_npc_react_first():
             self.__start_generating_npc_sentences()
 
-    def __event_message(self, text: str) -> UserMessage:
+    def __event_message(self, text: str, is_apart: bool = False) -> UserMessage:
         """Something that happened, as an in-game event, like a custom game event. Its message has no text, as when the NPCs go on
-        without the player saying anything. It comes after the in-game events since the last line, which would go with the player's next line"""
+        without the player saying anything. It comes after the in-game events since the last line, which would go with the player's next line
+
+        Args:
+            is_apart (bool): a Nearby or Random Event: it happens among the people around. It is sent after "Meanwhile, nearby:" instead
+                of "Just now:", so the NPCs don't take it as said to them or to the people they were talking with
+        """
         message = UserMessage(self.__context.config, "", "", False)
         message.is_director_message = True # The player says nothing
         message.is_multi_npc_message = self.__context.npcs_in_conversation.contains_multiple_npcs()
         self.update_game_events(message)
-        message.add_event([text])
+        if is_apart:
+            message.add_event_nearby([text])
+        else:
+            message.add_event([text])
         return message
 
     def __does_npc_react_first(self) -> bool:

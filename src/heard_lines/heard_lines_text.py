@@ -44,7 +44,7 @@ class PlainHeardLinesText(HeardLinesText):
                 return ""
             nearby = self.__nearby(in_conversation, line.speaker.ref_id, PLAYER_REF_ID)
             if line.asked:
-                return f'{nearby}{line.player} asks {line.speaker.name}: "{line.asked}" {line.speaker.name} answers: "{line.words}"'
+                return f'{nearby}{line.player} says to {line.speaker.name}: "{line.asked}" {line.speaker.name} replies: "{line.words}"'
             return f'{nearby}{line.speaker.name} says to {line.player}: "{line.words}"'
         to = self.__to(line, hide_player)
         nearby = self.__nearby(in_conversation, line.speaker.ref_id, to.ref_id if to else None)
@@ -86,7 +86,7 @@ class PlainHeardLinesText(HeardLinesText):
             elif line.speaker.ref_id == previous.speaker.ref_id:
                 sentences.append(f'{line.speaker.name} went on: "{line.words}"')
             elif previous.to is not None and previous.to.ref_id == line.speaker.ref_id:
-                sentences.append(f'{line.speaker.name} answered: "{line.words}"')
+                sentences.append(f'{line.speaker.name} replied: "{line.words}"')
             else:
                 sentences.append(f'{line.speaker.name} said{f" to {to.name}" if to else ""}: "{line.words}"')
             previous = line
@@ -102,8 +102,8 @@ class PlainHeardLinesText(HeardLinesText):
             npc, player = line.speaker.name, line.player
             overheard = not sentences and line.speaker.ref_id != listener.ref_id
             if line.asked:
-                asked = f'{listener.name} overheard {player} ask {npc}' if overheard else f'{player} asked {npc}'
-                sentences.append(f'{asked}: "{line.asked}" {npc} answered: "{line.words}"')
+                asked = f'{listener.name} overheard {player} say to {npc}' if overheard else f'{player} said to {npc}'
+                sentences.append(f'{asked}: "{line.asked}" {npc} replied: "{line.words}"')
             else:
                 said = f'{listener.name} overheard {npc} say to {player}' if overheard else f'{npc} said to {player}'
                 sentences.append(f'{said}: "{line.words}"')

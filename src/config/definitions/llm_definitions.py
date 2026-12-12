@@ -701,7 +701,8 @@ class LLMDefinitions:
 
     @staticmethod
     def get_npc_event_max_lines_without_player_config_value() -> ConfigValue:
-        description = """The number of NPC lines after which the scene ends while the player has not joined. Once the player joins, the scene goes on until the player ends it."""
+        description = """The number of NPC lines after which the scene ends while the player has not joined. If the last line is said to the player while the NPCs can notice them, the player is drawn in instead.
+                        Once the player joins, the scene goes on until the player ends it."""
         return ConfigValueInt("npc_event_max_lines_without_player", "Max Lines Without Player", description, 10, 2, 100, tags=[ConfigValueTag.share_row])
 
     @staticmethod

@@ -412,10 +412,11 @@ class ModelProfileManager:
                     weights=[profile.weight for profile in enabled_profiles],
                     k=1
                 )[0]
-                log.info(
-                    f"Randomly selected model profile {selected_profile.slot} "
-                    f"for {service}/{model}"
-                )
+                if len(enabled_profiles) > 1: # With one, nothing was picked
+                    log.info(
+                        f"Randomly selected model profile {selected_profile.slot} "
+                        f"for {service}/{model}"
+                    )
                 return selected_profile
 
         return next((profile for profile in profiles if profile.slot == 1), None)

@@ -103,13 +103,28 @@ class PromptProfileManager(ISharedSections, ICustomConditions):
                  get_request_examples_markdown(prompt_type, {identifier: name for identifier, name, _allowed in PromptProfileManager.prompt_types()})]
         return "\n\n".join(part for part in parts if part)
 
+    def conditions_markdown(self, prompt_type: str) -> str:
+        """The conditions this prompt type takes, by name, as the variables are listed: Mantella's that can be true in it, the model
+        conditions and the player's custom ones. What each means is under About this prompt"""
+        if prompt_type in PromptDefinitions.PROMPTS_WITHOUT_BLOCKS:
+            return "**Supported conditions:** none. This text goes to speech-to-text, so `{if ...}` blocks don't work here."
+        never_true = PromptDefinitions.NEVER_TRUE.get(prompt_type, frozenset())
+        names = [f"`{name}`" for name in PromptDefinitions.get_conditions(prompt_type) or () if name not in never_true]
+        names += ["`model has ...`", "`model is ...`"]
+        text = f"**Supported conditions:** {', '.join(names)}"
+        custom = sorted(set(self.custom_condition_names()) - PromptDefinitions.built_in_condition_names())
+        if not custom:
+            return text + "\n\n**Your conditions:** none yet. Add one under **Custom conditions**, below the shared sections."
+        return text + f"\n\n**Your conditions:** {', '.join(f'`{name}`' for name in custom)}"
+
     def variables_markdown(self, prompt_type: str) -> str:
         base = PromptProfileManager.supported_variables_markdown(prompt_type)
         section_names = self.get_section_names()
         if not section_names:
-            return base + "\n\n**Shared sections:** none yet. Add one below the prompt editor, then insert it as `{section_name}`."
-        sections = ", ".join(f"`{{{name}}}`" for name in section_names)
-        return base + f"\n\n**Shared sections:** {sections}"
+            sections = "**Shared sections:** none yet. Add one below the prompt editor, then insert it as `{section_name}`."
+        else:
+            sections = "**Shared sections:** " + ", ".join(f"`{{{name}}}`" for name in section_names)
+        return f"{base}\n\n{sections}\n\n{self.conditions_markdown(prompt_type)}"
 
     @staticmethod
     def preview_situation_labels(prompt_type: str) -> list[str]:

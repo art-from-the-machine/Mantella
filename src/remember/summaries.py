@@ -29,6 +29,9 @@ from src import utils
 
 log = get_topic_logger(LogTopic.MEMORIES)
 
+# The memory folders already logged as not existing yet: logged once each while Mantella runs, not at every prompt built for the NPC
+_folders_logged_missing: set[str] = set()
+
 # ---------------------------------------------------------------------------
 # Summary-block parsing helpers
 # ---------------------------------------------------------------------------
@@ -868,7 +871,9 @@ class Summaries(Remembering):
         # The 'Name - ref_id' folder, else the older 'Name' folder, else a new 'Name - ref_id' folder
         target_folder = NpcFolder(self.__game.conversation_folder_path).path(world_id, character.name, character.ref_id)
         if not os.path.exists(target_folder):
-            log.info(f"{target_folder} does not exist. A new summary file will be created.")
+            if target_folder not in _folders_logged_missing:
+                _folders_logged_missing.add(target_folder)
+                log.info(f"{target_folder} does not exist. A new summary file will be created.")
         elif log_file_info:
             log.info(f"Loaded latest summary file from: {target_folder}")
         

@@ -2,6 +2,7 @@ from abc import ABC, abstractmethod
 from openai.types.chat import ChatCompletionMessageParam
 from src.config.definitions.llm_definitions import NarrationIndicatorsEnum
 from src.config.config_loader import ConfigLoader
+from src.config.definitions.game_definitions import GameEnum
 from src.llm.sentence_content import SentenceTypeEnum, SentenceContent
 from src.character_manager import Character
 
@@ -333,12 +334,21 @@ class AssistantMessage(Message):
 
 class UserMessage(Message):
     """A user message sent to the LLM. Contains the text from the player and optionally it's name.
-    Ingame Events can be added as a list[str]. Each ingame event will be placed before the text of the player in asterisks 
+    Ingame Events can be added as a list[str]. They are placed before the text of the player, as narration, after a label
+    (JUST_NOW_LABEL, or EVENTS_NEARBY_LABEL for Nearby and Random Events). The labels tell the LLM that the narration
+    happened in the scene, and isn't said by whoever the message comes from
     """
+    JUST_NOW_LABEL: str = "Just now:" # In-game events, Vanilla Dialogue lines and the time
+    EVENTS_NEARBY_LABEL: str = "Meanwhile, nearby:" # A Nearby or Random Event
+
     def __init__(self, config: ConfigLoader, text: str, player_character_name: str = "", is_system_generated_message: bool = False):
         super().__init__(text, config, is_system_generated_message)
         self.__player_character_name: str = player_character_name
+        # Skyrim only: Fallout 4's prompts don't know the labels, so its events are sent as before
+        game = getattr(config, "game", None)
+        self.__has_labels: bool = getattr(game, "base_game", None) != GameEnum.FALLOUT4
         self.__ingame_events: list[str] = []
+        self.__events_nearby: list[str] = [] # Something that happens among the people around (a Nearby or Random Event): EVENTS_NEARBY_LABEL
         self.__heard_dialogue: list[str] = [] # Vanilla Dialogues: Skyrim's own lines heard nearby, as narration. Kept apart from the in-game events
         self.__time: tuple[str,str] | None = None
         self.is_director_message: bool = False # Director mode: the text is a scene direction, shown as narration without the player's name
@@ -353,10 +363,14 @@ class UserMessage(Message):
 
     def get_formatted_content(self) -> str:
         result = ""
-        result += self.get_ingame_events_text()
-        result += self.get_heard_dialogue_text()
+        just_now = self.get_ingame_events_text() + self.get_heard_dialogue_text()
         if self.__time:
-            result += f"{self.narration_start}The time is {self.__time[0]} {self.__time[1]}.{self.narration_end}\n"
+            just_now += f"{self.narration_start}The time is {self.__time[0]} {self.__time[1]}.{self.narration_end}\n"
+        if just_now:
+            result += f"{self.JUST_NOW_LABEL}\n{just_now}" if self.__has_labels else just_now
+        if self.__events_nearby:
+            nearby = self.get_events_nearby_text()
+            result += f"{self.EVENTS_NEARBY_LABEL}\n{nearby}" if self.__has_labels else nearby
         if self.is_director_message:
             if self.text:
                 result += f"{self.narration_start}{self.text}{self.narration_end}"
@@ -383,12 +397,23 @@ class UserMessage(Message):
     
     def count_ingame_events(self) -> int:
         return len(self.__ingame_events)
-    
+
     def get_ingame_events_text(self) -> str:
         result = ""
         for event in self.__ingame_events:
             result += f"{self.narration_start}{event}{self.narration_end}\n"
         return result
+
+    def add_event_nearby(self, events: list[str]):
+        """Something that happens among the people around: a Nearby or Random Event.
+        Sent after EVENTS_NEARBY_LABEL instead of JUST_NOW_LABEL"""
+        self.__events_nearby.extend(event for event in events if event)
+
+    def get_events_nearby(self) -> list[str]:
+        return list(self.__events_nearby)
+
+    def get_events_nearby_text(self) -> str:
+        return "".join(f"{self.narration_start}{event}{self.narration_end}\n" for event in self.__events_nearby)
 
     def add_heard_dialogue(self, lines: list[str]):
         """Vanilla Dialogues: lines heard nearby since the previous exchange, each one narration sentence"""

@@ -132,12 +132,12 @@ def test_a_wheel_event_while_directing_leaves_the_player_out(kind):
 
 @pytest.mark.parametrize("conditions", [{"director"}, {"director", "shout"}])
 def test_directed_npcs_react_to_what_is_in_brackets(conditions):
-    """Directions are shown in brackets, so the NPC prompt never says bracketed text is only informational, nor that the player does things"""
+    """Directions are shown in brackets without a label, so the directed NPC prompt explains them, not the "Just now:" label"""
     prompt = PromptDefinitions.get_skyrim_game_master_npc_prompt_config_value().default_value
     directed = PromptDefinitions.apply_prompt_conditions("skyrim_game_master_npc_prompt", prompt, conditions)
     assert "(A door slams shut). They are what is happening now: react to them" in directed
-    assert "(The player picks up an item)" not in directed
-    assert "(The player picks up an item)" in PromptDefinitions.apply_prompt_conditions("skyrim_game_master_npc_prompt", prompt, conditions - {"director"})
+    assert "after \"Just now:\"" not in directed
+    assert "after \"Just now:\"" in PromptDefinitions.apply_prompt_conditions("skyrim_game_master_npc_prompt", prompt, conditions - {"director"})
 
 
 def summary_prompt(skyrim, cfg, llm_client, language: str, npc, monkeypatch, was_directed: bool) -> str:

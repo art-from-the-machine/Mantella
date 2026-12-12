@@ -301,13 +301,15 @@ def test_custom_conditions_sit_below_the_shared_sections_and_their_ticks_reach_t
     assert ticks.elem_id == CUSTOM_CONDITIONS_BOX_ID # The colouring reads the names from it
 
     text = "A\n{if narration}\nB\n{end if}"
-    _status, ticks_update, edit, name, error = _handler(demo, "on_condition_add")("narration", "Memory Prompt", text)
+    _status, ticks_update, edit, name, error, variables = _handler(demo, "on_condition_add")("narration", "Memory Prompt", text)
+    assert "**Your conditions:** `narration`" in variables # The Variables fold lists it right away
     assert ticks_update["choices"] == ["narration"] and ticks_update["value"] == [] and edit["value"] == "narration"
     assert name == "" # Emptied, ready for the next one
     assert error["visible"] is False # The prompt that uses it is fine now
     _handler(demo, "on_conditions_ticked")(["narration"])
     assert PromptDefinitions.apply_prompt_conditions("memory_prompt", text, set()) == "A\nB"
-    _status, ticks_update, edit, name, error = _handler(demo, "on_condition_delete")("narration", "Memory Prompt", text)
+    _status, ticks_update, edit, name, error, variables = _handler(demo, "on_condition_delete")("narration", "Memory Prompt", text)
+    assert "**Your conditions:** none yet" in variables
     assert ticks_update["choices"] == [] and edit["value"] is None
     assert error["visible"] is True
     assert not [b for b in inside if isinstance(b, gr.Button) and b.value == "Rename"] # Rename would only keep the tick: gone

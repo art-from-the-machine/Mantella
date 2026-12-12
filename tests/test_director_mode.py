@@ -41,7 +41,7 @@ def test_director_message_uses_the_configured_narration_indicators():
 def test_empty_director_message_only_shows_its_events():
     message = director_message(config(), "")
     message.add_event(["Lydia drew her sword."])
-    assert message.get_formatted_content() == "(Lydia drew her sword.)"
+    assert message.get_formatted_content() == "Just now: (Lydia drew her sword.)"
 
 
 def test_player_message_outside_director_mode_keeps_the_player_name():
@@ -213,7 +213,7 @@ def test_interrupting_outside_director_mode_keeps_the_interrupting_event():
     conversation._Conversation__is_player_interrupting = True
     conversation.process_player_input("Wait.")
     [message] = messages_of(conversation)
-    assert message.get_formatted_content() == "(Interrupting...) Dragonborn: Wait."
+    assert message.get_formatted_content() == "Just now: (Interrupting...) Dragonborn: Wait."
 
 
 def game_master_conversation(events: list[str] | None = None) -> Conversation:
@@ -235,7 +235,7 @@ def test_continue_in_game_master_mode_keeps_the_game_events_without_the_player_n
     conversation._Conversation__is_player_interrupting = True
     conversation.process_player_input(".")
     [message] = messages_of(conversation)
-    assert message.get_formatted_content() == "(Lydia drew her sword.)"
+    assert message.get_formatted_content() == "Just now: (Lydia drew her sword.)"
 
 
 def test_player_input_in_game_master_mode_is_still_spoken_by_the_player():
@@ -250,5 +250,5 @@ def test_continue_keeps_the_game_events(conversation_type_class):
     conversation = director_conversation(conversation_type_class, ["Lydia drew her sword."])
     conversation.process_player_input(".")
     [message] = messages_of(conversation)
-    assert message.get_formatted_content() == "(Lydia drew her sword.)"
+    assert message.get_formatted_content() == "Just now: (Lydia drew her sword.)"
     assert not message.is_system_generated_message

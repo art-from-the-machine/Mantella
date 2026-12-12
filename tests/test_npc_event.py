@@ -400,6 +400,51 @@ def test_picking_the_player_ends_the_turn_and_the_event_adds_them():
     assert turns.shout.pending_add is None
 
 
+def last_line_turns(scene: NpcEvent, last_pick, last_aimed_at: list) -> EventTurns:
+    """A scene whose first line is its last (Max Lines Without Player 4, three lines said already). The Game Master first picks Hulda,
+    then, after her line, picks last_pick and finds her line was spoken to last_aimed_at"""
+    turns = EventTurns(scene, [], config(npc_event_max_lines_without_player=4))
+    picks = iter([(HULDA_NPC, []), (last_pick, last_aimed_at)])
+    def choose(*_args, **_kwargs):
+        pick, turns.game_master.aimed_at = next(picks)
+        return pick
+    turns.game_master.choose_next_speaker.side_effect = choose
+    return turns
+
+
+@pytest.mark.parametrize("last_pick, last_aimed_at", [
+    (MIKAEL_NPC, [PLAYER]), # Hulda spoke to the player, the Game Master would have Mikael go on
+    (PLAYER, []), # The Game Master picks the player to answer
+])
+def test_the_last_line_spoken_to_the_noticed_player_draws_them_in(last_pick, last_aimed_at):
+    scene = event(player_noticeable=True, npc_lines=3)
+    turns = last_line_turns(scene, last_pick, last_aimed_at)
+    turns.run()
+    assert [speaker for speaker, _ in turns.requests] == ["Hulda"] # Nobody else speaks: the player gets the turn once added
+    assert turns.game_master.choose_next_speaker.call_args.kwargs["allow_nearby"] is True
+    assert scene.pending_add is PLAYER
+    assert turns.shout.pending_add is None
+
+
+def test_the_last_line_not_spoken_to_the_player_ends_the_scene():
+    scene = event(player_noticeable=True, npc_lines=3)
+    turns = last_line_turns(scene, MIKAEL_NPC, [MIKAEL_NPC])
+    turns.run()
+    assert [speaker for speaker, _ in turns.requests] == ["Hulda"]
+    assert turns.game_master.choose_next_speaker.call_count == 2 # Asked about the last line too
+    assert scene.pending_add is None
+    assert scene.has_reached_limit(turns.cfg)
+
+
+def test_the_last_line_is_not_asked_about_while_the_player_cannot_be_noticed():
+    scene = event(player_noticeable=False, npc_lines=3) # e.g. sneaking, or too far
+    turns = last_line_turns(scene, PLAYER, [PLAYER])
+    turns.run()
+    assert turns.game_master.choose_next_speaker.call_count == 1 # Only for who speaks first
+    assert scene.pending_add is None
+    assert scene.has_reached_limit(turns.cfg)
+
+
 def test_a_nearby_pick_from_a_turn_thrown_away_is_ignored():
     scene = event()
     turns = EventTurns(scene, [])
@@ -649,6 +694,8 @@ def event_check_manager(characters: dict[int, SimpleNamespace]):
     manager._GameStateManager__pending_npc_event = None
     manager._GameStateManager__get_npc_event_client = MagicMock()
     manager._GameStateManager__chat_manager = MagicMock() # Has a Game Master client
+    manager._GameStateManager__heard_lines_world_id = None # Vanilla Dialogues: no heard lines are handed over in these tests
+    manager._GameStateManager__heard_lines_waiting = []
     manager.load_character = lambda actor_json, _world_id=None: characters[actor_json[comm_consts.KEY_ACTOR_REFID]]
     return manager
 
@@ -1010,6 +1057,31 @@ def test_an_event_while_not_directing_can_be_about_the_player():
         manager.conversation_event(request)
     assert generate.call_args.args[3] == ["Dragonborn"]
     assert generate.call_args.kwargs["hides_player"] is False
+
+
+@pytest.mark.parametrize("kind, include_player, directed, has_player, expected", [
+    ("nearby", False, False, True, True), # The default Nearby Event: the player only watches
+    ("random", False, False, True, True),
+    ("nearby", True, False, True, False), # Include Me on: the event can be about the player
+    ("random", True, False, True, False),
+    ("conversation", False, False, True, False), # A Talk Event is about the people in the conversation
+    ("nearby", False, True, True, False), # Director Mode has its own rules
+    ("nearby", False, False, False, False), # No player in the conversation
+])
+def test_an_event_tells_the_conversation_whether_it_leaves_the_player_out(kind, include_player, directed, has_player, expected):
+    player = None
+    if has_player:
+        player = MagicMock()
+        player.name, player.ref_id = "Dragonborn", "000014"
+        player.get_custom_character_value.return_value = None
+    manager = conversation_event_manager([], player, {})
+    manager._GameStateManager__talk.is_directed.return_value = directed
+    setattr(manager._GameStateManager__config, f"{kind}_event_include_player", include_player)
+    request = {comm_consts.KEY_EVENT_KIND: kind, comm_consts.KEY_EVENT_NEARBY_REFIDS: [104], comm_consts.KEY_EVENT_NEARBY_NAMES: ["Whiterun Guard"]}
+    with patch("src.conversation.npc_event.generate_conversation_event", return_value="A thief runs past."), \
+         patch("src.conversation.context.build_bios_and_summaries_text", return_value="BIOS"):
+        manager.conversation_event(request)
+    assert manager._GameStateManager__talk.add_event.call_args.kwargs["leaves_player_out"] is expected
 
 
 def test_an_event_while_shouting_takes_the_bios_shout_was_sent():

@@ -55,7 +55,7 @@ Always use the most recent memory to determine the current relationship
   - Time: 12 in the afternoon
   - Weather: 
   - Lydia is naked now. Faendal is naked now.
-  - Actions may be described in brackets like this: (The player picks up an item). These are informational only — do not respond to or include bracketed text.
+  - What happens in the scene is shown in brackets after "Just now:", or after "Meanwhile, nearby:" when it happens among the people around. React to it if it matters to Lydia, but never repeat it.
 
 
 ## Extra info/reference

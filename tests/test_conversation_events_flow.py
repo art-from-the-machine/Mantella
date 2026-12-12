@@ -613,7 +613,7 @@ def test_one_on_one_conversation_event_the_npc_reacts(game: FakeGame, model: Fak
     assert not any("Something funny" in request for request in model.npc_requests + model.game_master_requests) # Only the event generator gets the hint
     assert model.game_master_choices[asked_before:] == [[HULDA.name, PLAYER.name]] # Asked once who reacts first, the player included
     assert game.speakers(game.event_line) == [HULDA.name]
-    assert EVENT_TEXT in model.npc_requests[-1]
+    assert f"Just now: ({EVENT_TEXT})" in model.npc_requests[-1]
     assert game.is_player_turn and not shout_state(game.manager)
 
 
@@ -663,8 +663,9 @@ def test_nearby_event_switches_shout_on_with_the_games_settings_and_someone_near
     assert model.game_master_choices[asked_before] == [HULDA.name, YSOLDA.name, SAADIA.name, OLFINA.name, PLAYER.name]
     assert game.joined == [YSOLDA] and YSOLDA.name in in_conversation(game.manager)
     assert game.speakers(game.event_line) == [YSOLDA.name] # Who joins speaks first
-    # Newcomers Remember is Since Shout: Ysolda heard the event, as Shout was switched on before it was added
-    assert EVENT_TEXT in model.npc_requests[-1]
+    # Newcomers Remember is Since Shout: Ysolda heard the event, as Shout was switched on before it was added.
+    # Include Me is off for Nearby Events: it happens apart from the conversation
+    assert f"Meanwhile, nearby: ({EVENT_TEXT})" in model.npc_requests[-1] and f"Just now: ({EVENT_TEXT})" not in model.npc_requests[-1]
     assert game.is_player_turn
 
 

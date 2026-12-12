@@ -111,6 +111,22 @@ def test_the_editor_explains_the_conditions_of_each_merged_prompt():
     assert "**Conditional blocks:**" not in PromptProfileManager.about_markdown("resummarize_prompt")
 
 
+def test_variables_lists_the_conditions_of_the_selected_prompt(tmp_path):
+    """Like the variables: the names of the conditions that can be true in the prompt, the model conditions and the player's own"""
+    profiles = manager(tmp_path)
+    for prompt_type, conditions in PromptDefinitions.PROMPT_CONDITIONS.items():
+        line = profiles.variables_markdown(prompt_type).split("**Supported conditions:** ", 1)[1].split("\n", 1)[0]
+        for condition in conditions:
+            listed = f"`{condition}`" in line
+            assert listed != (condition in PromptDefinitions.NEVER_TRUE.get(prompt_type, ())), (prompt_type, condition)
+        assert "`model has ...`, `model is ...`" in line, prompt_type
+    assert "**Supported conditions:** `model has ...`, `model is ...`\n" in profiles.variables_markdown("resummarize_prompt")
+    assert "**Supported conditions:** none." in profiles.variables_markdown("stt_names_prompt")
+    assert "**Your conditions:** none yet" in profiles.variables_markdown(NPC)
+    assert profiles.add_condition("narration")[0]
+    assert "**Your conditions:** `narration`" in profiles.variables_markdown(NPC)
+
+
 def test_a_merged_prompt_edited_on_the_prompts_tab_uses_its_branches(tmp_path):
     config = ConfigLoader(str(tmp_path), game_override=GameEnum.SKYRIM, prompt_profiles_path=str(tmp_path / "prompt_profiles.json"))
     config.definitions.get_config_value_definition(NPC).value = "{if npc_event}\nScene\n{else}\nTalk\n{end if}"

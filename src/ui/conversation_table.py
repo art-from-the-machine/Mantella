@@ -190,6 +190,7 @@ _SENTENCE_KINDS = {
 _ATTACHED_LISTS = [
     ("ingame_events", "e", "Event"),
     ("heard_dialogue", "v", "Vanilla Dialogue"), # Skyrim's own voiced lines said during the conversation
+    ("events_nearby", "n", "Event"), # A Nearby or Random Event, sent after "Meanwhile, nearby:"
 ]
 
 

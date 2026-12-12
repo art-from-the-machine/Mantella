@@ -1283,7 +1283,7 @@ Every built-in conversation prompt uses it as `{reply_format}`: Skyrim Prompt, M
 - It can't be renamed or deleted, since the built-in prompts need it. To make your own copy, type a new **Section name** and click **Save**.
 - In your own conversation prompts, put `{reply_format}` where you want these instructions. When you turn on **Audio tags** or **Directions**, the settings page names each conversation prompt in use that says nothing about voice tags. If one is still in use during a conversation, the log says so once.
 
-**Broken variables block the request.** If an active profile or a Prompts tab prompt uses `{some_section}` that no longer exists (renamed or deleted), or a section expands to a variable that prompt type does not allow, Mantella **refuses that LLM call** and logs `Refusing LLM call. Broken prompt variable '{...}'.` instead of sending a half-filled prompt. Saving such a profile or Prompts tab prompt is rejected in the UI too. The **Variables** section under the prompt type lists the built-in variables and your shared sections for the selected prompt type.
+**Broken variables block the request.** If an active profile or a Prompts tab prompt uses `{some_section}` that no longer exists (renamed or deleted), or a section expands to a variable that prompt type does not allow, Mantella **refuses that LLM call** and logs `Refusing LLM call. Broken prompt variable '{...}'.` instead of sending a half-filled prompt. Saving such a profile or Prompts tab prompt is rejected in the UI too. The **Variables** section under the prompt type lists the built-in variables, your shared sections and the conditions for the selected prompt type.
 
 **Quick start**
 
@@ -1322,20 +1322,23 @@ Only the text for the situation at hand is sent. In Shout, the LLM reads the fir
 - **Lines:** a tag on a line of its own takes that whole line with it, and so do the lines of a part that is left out, so no empty gaps are left. A tag can also sit inside a line: `You are in {location}{if shout}, where people can hear you{end if}.`
 - **Notes:** `{note: what this part does}` explains a part of the prompt to whoever reads it. The AI never gets it. A note on a line of its own takes that whole line with it. Keep a note on one line, with no curly brackets inside. Notes work wherever model conditions do. Mantella's `reply_format` section uses them to explain each of its parts.
 - **Where they work:** the conditions below work only in the prompts listed with them. Model conditions and your own custom conditions (both below) work in every prompt that goes to an AI model. All of them work in the Prompts tab and in prompt profiles.
+- **Which ones a prompt takes:** **Prompts** tab → **Variables** lists them for the prompt type you picked, under its variables: Mantella's conditions, the model conditions and your own. **About this prompt** says when each one is true.
 
 **Which prompts take conditions**
 
 | Prompt | Conditions |
 |---|---|
 | Skyrim Game Master Prompt | `director`, `shout`, `say_to_room`, `npc_event` |
-| Skyrim Game Master NPC Prompt | `director`, `shout`, `npc_event`, `audio_tags`, `moods`, `directions`, `word_styles`, `turn_thoughts`, `radiant` |
+| Skyrim Game Master NPC Prompt | `director`, `shout`, `npc_event`, `audio_tags`, `moods`, `directions`, `word_styles`, `turn_thoughts` |
 | Skyrim Talk/Nearby/Random Event Generator Prompt | `talk_event`, `nearby_event`, `random_event`, `director` |
 | Skyrim Game Master Decision Instructions | `after_event` |
 | Skyrim Game Master Decision Player Criteria | `after_event` |
 | Skyrim Decision Nearby Criteria | `shout`, `say_to_room`, `npc_event` |
 | Skyrim Say To Room Decision Nobody Criteria | `director` |
 | Memory Prompt | `director` |
-| Skyrim Prompt, Skyrim Multi-NPC Prompt, Skyrim Multi-NPC Director Prompt, Skyrim NPC Initiative Prompt, Skyrim Radiant Conversation Prompt (deprecated) | `audio_tags`, `moods`, `directions`, `word_styles`, `turn_thoughts`, `director`, `npc_event`, `radiant` |
+| Skyrim Prompt, Skyrim Multi-NPC Prompt, Skyrim NPC Initiative Prompt | `audio_tags`, `moods`, `directions`, `word_styles`, `turn_thoughts` |
+| Skyrim Multi-NPC Director Prompt | `audio_tags`, `moods`, `directions`, `word_styles`, `turn_thoughts`, `director` (always true here) |
+| Skyrim Radiant Conversation Prompt (deprecated) | `audio_tags`, `moods`, `directions`, `word_styles`, `turn_thoughts`, `radiant` (always true here) |
 
 The first six used to be 18 separate prompts: the Director, Shout, Say To Room and NPC Event versions of the Game Master and Game Master NPC prompts, the Conversation, Nearby and Random Event Generator prompts (now the Talk/Nearby/Random Event Generator Prompt, not to be confused with the NPC Event Generator Prompt, which writes the scenes of NPC Events), the Decision Event Instructions and Event Player Criteria, and the Shout and NPC Event Decision Nearby Criteria. The built-in text of each situation is exactly what the old prompt said.
 
@@ -1351,8 +1354,8 @@ The first six used to be 18 separate prompts: the Director, Shout, Say To Room a
 | You are watching an NPC Event | `npc_event` |
 | You picked Talk Event / Nearby Event / Random Event on the Conversation Wheel | `talk_event` / `nearby_event` / `random_event` (Talk/Nearby/Random Event Generator Prompt) |
 | The first choice of who speaks right after you picked a wheel event: who reacts to it first | `after_event` (the two Decision prompts) |
-| An NPC in the conversation speaks with Inworld, HeyGen, Qwen, Boson AI or Iodine, and that service's **Audio tags** is on. `{voice_sounds}` lists the sounds | `audio_tags` (the prompts NPCs reply with) |
-| An NPC in the conversation speaks with HeyGen, Boson AI or Iodine, and that service's **Audio tags** is on. `{voice_moods}` lists the moods, such as `[angry]` or `[scared]` | `moods` (the prompts NPCs reply with), always together with `audio_tags` |
+| An NPC in the conversation speaks with Inworld, HeyGen, Qwen, Boson AI, Iodine or OpenRouter, and that service's **Audio tags** is on. `{voice_sounds}` lists the sounds | `audio_tags` (the prompts NPCs reply with) |
+| An NPC in the conversation speaks with HeyGen, Boson AI, Iodine or OpenRouter, and that service's **Audio tags** is on. `{voice_moods}` lists the moods, such as `[angry]` or `[scared]` | `moods` (the prompts NPCs reply with), always together with `audio_tags` |
 | An NPC in the conversation speaks with Inworld's TTS-2 model, with Qwen while your **Language** is English, or with Iodine, and that service's **Directions** is on | `directions` (the prompts NPCs reply with) |
 | An NPC in the conversation speaks with Iodine, and its **Audio tags** is on. `{voice_styles}` lists the styles, such as `[whisper]` | `word_styles` (the prompts NPCs reply with), always together with `audio_tags` |
 | **Turn Thoughts** is on (**Large Language Model** tab → **Thoughts and Reflections**) | `turn_thoughts` (the prompts NPCs reply with) |
@@ -2863,7 +2866,7 @@ The [Game Master](#game-master-mode), the part of Mantella that decides who spea
 - **It knows who is around.** It gets the names of everyone who can join, so if you call someone by name they can answer from across the room. For the nearest few (**Most People Described**) it also gets their bio, reflection, memories and private thoughts, so "is there a healer here?" can bring the priestess over.
 - **Some people hear you but can't join.** Who counts as nearby and who can join are set apart. Say **Hearing Distance** is 30 m and **Joining Distance** is 10 m: the NPCs know about everyone within 30 m, but only people within 10 m can answer or join. The others are named to the NPCs as *nearby, but can't join in*, so nobody waits for them to answer. Walk closer and they can join.
 - **Several people can answer one line.** Say "hello Jake and Emily" or "hello guys" and each of them answers before it's your turn again. Who has to answer is set by the talk settings (see [Talk Level](#talk-level)). When you speak to the whole group, **People Who Must Answer a Group Line** sets how many of them count as talked to (with the default talk settings, each of them must speak at least once before your turn), and people you call by name are always included. Each of them is asked to keep it short (**Skyrim Shout Group Answer Note**; empty it to send no note).
-- **Newcomers know what they heard.** **Newcomers Remember** sets what someone who joins by shouting heard before they joined.
+- **Newcomers know what they heard.** **Newcomers Remember** sets what someone who joins by shouting heard before they joined. After a Nearby or Random Event that leaves you out (**Include Me** off), people who join heard only from the event on, until you say something. They were busy with the event, not listening to you.
 - **Talking to one person still works as before.** While nobody nearby could join, the person answers and then it's your turn. They use the Shout actions (see [NPC Actions](#npc-actions)), however many people are in the conversation.
 - **Switch it on any time, even while someone is talking.** They finish the line they're on, then it's your turn right away. The game looks for who is around while you type. In a crowded place, a line sent very quickly can take a few seconds longer, while the game finishes looking. People nearby can join from your next line on.
 - Shout stays on until you switch to **Private** or the conversation ends.
@@ -2890,9 +2893,10 @@ Nobody new joins, and the people who joined by shouting leave. Everyone else sta
 | **Must Be in Sight** | Off | People also need to be in sight to join: you can see them or they can see you |
 | **Include Followers** | On | Whether your active followers nearby can join by shouting. Off: the NPCs still know they're around |
 | **Most People Described** | 6 | How many of the nearest people who can join the Game Master knows in full: bio and memories. **0** means names only |
-| **Show Messages** | Off | Short notes on screen about who can join and who joins |
+| **Show Who Can Join** | Off | A note in the top left corner listing who can join, each time that changes |
+| **Show Who Joins** | Off | A note in the top left corner when someone joins the conversation, or can't join and why |
 
-With the defaults, everyone nearby can join, as before the two were set apart. *Who Can Join* and **Most People Listed** also decide who [Nearby and Random Events](#talk-nearby-and-random-events) can be about.
+With the defaults, everyone nearby can join, as before the two were set apart. Saves that had **Show Messages** on get both notes on. *Who Can Join* and **Most People Listed** also decide who [Nearby and Random Events](#talk-nearby-and-random-events) can be about.
 
 **Mantella settings (Conversation page → Shout)**
 
@@ -2900,7 +2904,7 @@ With the defaults, everyone nearby can join, as before the two were set apart. *
 | --- | --- | --- |
 | **Most People in Conversation** | 6 | Nobody new joins once the conversation has this many people, you included. The people a Nearby or Random Event or a direction is about still join |
 | **People Who Must Answer a Group Line** | 5 | When you say something to a group, like "hello guys", this many of them count as talked to: the people in the conversation first, then the nearest. With **Anyone you talk to** ticked (the default), they must speak at least once before your turn. Who of them replies first is set by **When you talk to someone**; after that the Game Master picks, and others can speak in between. People you call by name are always included and take places first. When an NPC speaks to the group, the same number applies. Whether they must answer is set by the talk settings |
-| **Newcomers Remember** | Since Shout | **Since Shout**: what was said since you started shouting. **Last Line**: only your last line and the replies to it. **Everything**: the whole conversation |
+| **Newcomers Remember** | Since Shout | **Since Shout**: what was said since you started shouting. **Last Line**: only your last line and the replies to it. **Everything**: the whole conversation. After a Nearby or Random Event that leaves you out (**Include Me** off), people who join heard only from the event on, until you say something |
 | **Use its own settings** (talk settings) and **Most Replies per Person** | Off, 100 | See [Talk Level](#talk-level) |
 | **Game Master Spoken To Threshold** | 0.5 | How sure the decision model has to be that a line was spoken to someone. Raise it if people answer who weren't spoken to |
 
@@ -2925,7 +2929,7 @@ In game: **Shout** / **Private** on the [Conversation Wheel](#conversation-wheel
 - Skyrim only.
 - Without a working Game Master model, you get a note and Shout stays off.
 - Someone busy in a scene (like a bard playing a song), asleep or hostile to you can't join. Someone in the middle of a fight can. NPCs still know when someone in a scene, or talking with you in the game's own dialogue, is standing there: they hear of them as busy, so a line you say to them isn't taken as said to someone else.
-- If someone picked can't join (they walked off or got busy), Mantella's log says why, and for a scene which one, for example `Shout: Sinmir could not be added to the conversation: in a scene (scene 0A012345 of quest MyModTavernScene, from MyMod.esp)`. With **Show Messages** on, the game shows it too.
+- If someone picked can't join (they walked off or got busy), Mantella's log says why, and for a scene which one, for example `Shout: Sinmir could not be added to the conversation: in a scene (scene 0A012345 of quest MyModTavernScene, from MyMod.esp)`. With **Show Who Joins** on, the game shows it too.
 - With [Director Mode](#multi-conversation-director-mode) on, Shout is directed too, and you don't count toward **Most People in Conversation**.
 - [NPC Events](#npc-events) run in Shout from the start, and Nearby and Random Events switch it on.
 
@@ -3212,7 +3216,7 @@ How many lines each person says while you watch is set by the talk settings and 
 
 While you have not joined, the scene ends:
 
-- after **Max Lines Without Player** NPC lines (default **10**). During the last **Wind-Down Lines** (default **2**), the **Skyrim NPC Event Wind-Down Prompt** asks the NPCs to wrap the scene up.
+- after **Max Lines Without Player** NPC lines (default **10**). During the last **Wind-Down Lines** (default **2**), the **Skyrim NPC Event Wind-Down Prompt** asks the NPCs to wrap the scene up. If the very last line is said to you while the NPCs can notice you, you are drawn in instead and get the turn, so a scene that ends by turning to you lets you answer.
 - when you walk farther than **Hearing Distance** from everyone in it.
 
 When the scene ends, the conversation ends like any other: with **Enable Conversation Summaries** on, the participants' summaries are saved, so they remember what happened.
@@ -3225,7 +3229,7 @@ When the scene ends, the conversation ends like any other: with **Enable Convers
 | **NPC Event Generator Model**          | `openrouter/free`                | The model that invents the scenes. Always its own model, never the summary model                                                 |
 | **Max Participants**         | 3                           | The most NPCs the generator may put in a scene when it starts                                                                    |
 | **Player Notice Delay**      | 3                           | How many NPC lines the scene runs before the NPCs can notice you                                                                 |
-| **Max Lines Without Player** | 10                          | The scene ends after this many NPC lines while you have not joined                                                               |
+| **Max Lines Without Player** | 10                          | The scene ends after this many NPC lines while you have not joined, unless the last line is said to you while the NPCs can notice you: then you are drawn in |
 | **Wind-Down Lines**          | 2                           | For this many lines before the limit, the NPCs are asked to wrap the scene up. **0** stops the scene straight after the last line |
 
 
@@ -3317,6 +3321,10 @@ When you pick one:
 5. The Game Master picks who reacts first. You are only picked if the event is aimed at you. After a Nearby or Random Event, the people it is about join, even if the conversation is already full.
 
 You can be on the receiving end of an event (*a stranger bumps into you*), but the event generator never writes what you do, say or feel.
+
+The NPCs get a Talk Event after **Just now:**, like any [in-game event](#in-game-events), so they know it happened in the scene and isn't something you said. A Nearby or Random Event comes after **Meanwhile, nearby:**, so they know it happens among the people around, and the people it's about deal with each other rather than turning to you.
+
+Outside Director Mode, when a Nearby or Random Event leaves you out, the people who join because of it don't know what you and the others said before it. They were busy with the event. They hear everything from the event on, and once you say something, people who join after that go by **Newcomers Remember** again (see [Shout](#shout)).
 
 **MCM settings (Events page)**
 
@@ -3596,7 +3604,7 @@ In game: **MCM → Mantella → General → Controls → Show Them What You See*
 
 ### What it does
 
-While you talk, the game passes in-game events to the NPCs: hits, spells cast, items picked up, and so on. Some of them are noise. A continuous spell such as Flame Cloak hits someone every second and floods the conversation, and spells cast by other mods show up as events the NPCs should never react to.
+While you talk, the game passes in-game events to the NPCs: hits, spells cast, items picked up, and so on. They come before your next line, after **Just now:**, so the NPCs know they happened in the scene and aren't something you said. Some of them are noise. A continuous spell such as Flame Cloak hits someone every second and floods the conversation, and spells cast by other mods show up as events the NPCs should never react to.
 
 
 | Setting                    | Default | What it does                                                                                                                                                                       |

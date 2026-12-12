@@ -955,8 +955,11 @@ class GameStateManager:
                 names = [person.name for person in people]
                 max_described = max(0, int(input_json.get(comm_consts.KEY_EVENT_MAXDESCRIBED, 6)))
                 described = [loaded[person.refid] for person in people[:max_described] if person.refid in loaded]
-            if bool(getattr(self.__config, f"{kind}_event_include_player", False)) and player_name and not hides_player:
+            includes_player = bool(getattr(self.__config, f"{kind}_event_include_player", False))
+            if includes_player and player_name and not hides_player:
                 names.append(player_name)
+            # The player only watches it: the people who join because of it heard nothing said before it. Not in Director Mode, which has its own rules
+            leaves_player_out = kind in ("nearby", "random") and bool(player_name) and not hides_player and not includes_player
             bios_and_summaries = build_bios_and_summaries_text(described, self.__config, self.__rememberer, context.world_id, player_name or None,
                                                                contains_player=True, always_multi_npc=True, hide_player=hides_player)
             history_lines = talk.event_history_lines() if bool(getattr(self.__config, f"{kind}_event_send_history", False)) else []
@@ -974,7 +977,7 @@ class GameStateManager:
             members_ref_ids = set(members_by_ref_id)
             nearby = [person for person in people if person.ref_id not in members_ref_ids]
             nearby_characters = {refid: character for refid, character in loaded.items() if character.ref_id not in members_ref_ids}
-            talk.add_event(text, kind, self.__shout_settings(input_json), nearby, nearby_characters)
+            talk.add_event(text, kind, self.__shout_settings(input_json), nearby, nearby_characters, leaves_player_out=leaves_player_out)
             return {**nothing, comm_consts.KEY_EVENT_RESULT: True, comm_consts.KEY_EVENT_TEXT: text}
         except Exception as e:
             game_master_log.error(f"Event failed: {e}")
@@ -1261,7 +1264,7 @@ class GameStateManager:
                 shout_state.characters[int(actor_json[comm_consts.KEY_ACTOR_REFID])] = character
                 loaded_names.append(character.name)
         if loaded_names:
-            game_master_log.info(f"Shout: new nearby, the game sent the bios and memories of {', '.join(loaded_names)}. Kept until Shout is switched off, so they are not sent again")
+            game_master_log.info(f"Shout: new nearby: {', '.join(loaded_names)} (bios and memories sent)")
         # The game starts both lists with a 0 and an empty name, so they are never empty and "nobody nearby" still arrives.
         # No list while the game is still looking, right after Shout was switched on: the last one is kept
         if comm_consts.KEY_SHOUT_NEARBY_REFIDS in input_json:

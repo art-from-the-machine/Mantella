@@ -221,7 +221,7 @@ In square brackets, only in spoken lines, never in narration or thoughts.
 
 ### Turn thoughts
 End the response with one private thought per NPC who spoke, after all spoken lines and actions, never before or between them:
-<<thought Full Name>> A few short sentences in the first person: how they feel about what just happened and about the people involved{if not director and not radiant and not npc_event} (including {player_name}){end if}.
+<<thought Full Name>> A few short sentences in the first person: how they feel about what just happened and about the people involved.
 <<action next turn Full Name>> One impactful thing they will do next turn that moves the {if npc_event}scene{else}conversation{end if} forward: an action that changes the situation, or a new topic they will bring up. Not a small gesture like leaning on a wall or crossing their arms. State exactly what they will do, say or ask, with no "if..., then..." or "only if...".
 {end if}
 {note: EXAMPLE. One reply written the way the AI should write it. Its spoken line only has the tags the voices take, and its thought only shows while Turn Thoughts is on.}
@@ -596,10 +596,11 @@ Ysolda: The buyer's late. Keep your voice down. The guards are close. Now smile,
     def get_skyrim_prompt_config_value() -> ConfigValue:
         skyrim_prompt_value = """You are {name}, and you live in Skyrim. This is your background: {bio}
                                 {if audio_tags or directions}
-                                Sometimes in-game events will be passed before the player response within round brackets. You cannot respond with round brackets yourself, they only exist to give context. Here is an example:
+                                Sometimes in-game events will be passed before the player response, after "Just now:" and within round brackets. You cannot respond with round brackets yourself, they only exist to give context. Here is an example:
                                 {else}
-                                Sometimes in-game events will be passed before the player response within brackets. You cannot respond with brackets yourself, they only exist to give context. Here is an example:
+                                Sometimes in-game events will be passed before the player response, after "Just now:" and within brackets. You cannot respond with brackets yourself, they only exist to give context. Here is an example:
                                 {end if}
+                                Just now:
                                 (The player picked up a pair of gloves)
                                 Who do you think these belong to?
                                 You are having a conversation with {player_name} (the player) who is {trust} in {location}. {player_name} {player_description} {player_equipment} {equipment}
@@ -857,7 +858,6 @@ Content Guidelines:
 
 ## THE SURROUNDINGS
 - People nearby who can hear the conversation: {nearby}. {name} can call out to them or ask them something by name, if {name} would. Never speak for them.
-- Someone who joined later heard what was said since {if director}the conversation opened up to the people around{else}{player_name} started speaking up{end if}, not what was said before.
 
 ## ACTIONS
 - {actions}
@@ -920,7 +920,7 @@ Always use the most recent memory to determine the current relationship
 {if director}
   - Scene directions and events are shown in brackets like this: (A door slams shut). They are what is happening now: react to them, but never repeat the bracketed text.
 {else}
-  - Actions may be described in brackets like this: (The player picks up an item). These are informational only — do not respond to or include bracketed text.
+  - What happens in the scene is shown in brackets after "Just now:", or after "Meanwhile, nearby:" when it happens among the people around. React to it if it matters to {name}, but never repeat it.
 {end if}
 {if not shout and not npc_event}
   - Pay attention to "New developments since last meeting", and react accordingly.
@@ -1027,7 +1027,7 @@ Always use the most recent memory to determine the current relationship
   - Time: {time} {time_group}
   - Weather: {weather}
   - {equipment}
-  - Actions may be described in brackets like this: (The player picks up an item). These are informational only — do not respond to or include bracketed text.
+  - What happens in the scene is shown in brackets after "Just now:". React to it if it matters to {name}, but never repeat it.
   - Pay attention to "New developments since last meeting", and react accordingly.
 
 

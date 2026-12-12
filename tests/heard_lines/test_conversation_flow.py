@@ -107,7 +107,7 @@ def test_menu_talk_with_the_player_is_not_nearby(game: HeardLinesGame, model: Fa
     game.heard = hand_over(menu_line("Any rumors?", "Not today.", speaker=SAADIA, heard_by=[SAADIA, HULDA], time=int(time.time())))
     game.say("Did you hear that?")
     request = model.npc_requests[-1]
-    assert 'Kit asks Saadia: "Any rumors?" Saadia answers: "Not today."' in request # The player is in the conversation
+    assert 'Kit says to Saadia: "Any rumors?" Saadia replies: "Not today."' in request # The player is in the conversation
     assert "Nearby, Kit" not in request
 
 
@@ -165,8 +165,8 @@ def test_the_same_words_from_someone_else_or_after_another_pick_are_given_again(
     game.say("And again.")
     request = model.npc_requests[-1]
     assert 'Nearby, Mikael says to Carlotta: "Hmph."' in request and 'Nearby, Carlotta says to Mikael: "Hmph."' in request
-    assert 'Kit asks Saadia: "Any work?" Saadia answers: "Not today."' in request
-    assert request.count('Kit asks Saadia: "Any rumors?"') == 1 # Only from the earlier message
+    assert 'Kit says to Saadia: "Any work?" Saadia replies: "Not today."' in request
+    assert request.count('Kit says to Saadia: "Any rumors?"') == 1 # Only from the earlier message
 
 
 @pytest.mark.parametrize("summaries_on", [True, False])

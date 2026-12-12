@@ -320,7 +320,6 @@ class ClientBase(AIClient):
             started_at = time.time() if response_started_at is None else response_started_at
             deadline = started_at + float(self._response_timeout)
             self._response_deadline = deadline
-            log.info(f"Asking {self.model_name} for a reply")
 
             if self._startup_async_client:
                 async_client = self._startup_async_client

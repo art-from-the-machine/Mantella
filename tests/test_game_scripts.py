@@ -591,6 +591,18 @@ def test_shouts_who_is_nearby_and_who_can_join_are_apart():
     assert "SKSE_HTTP.setStringArray(handle, mConsts.KEY_SHOUT_CANTJOIN_NAMES, cantJoinNames)" in send
 
 
+def test_shouts_two_notes_turn_on_and_off_apart():
+    """Show Messages was one switch for both of Shout's notes in the top left corner. Show Who Can Join switches the note listing who can
+    join, Show Who Joins (the old setting) the notes when someone joins or can't. A save that had Show Messages on gets both on"""
+    _scripts_or_skip()
+    shown = _function("MantellaConversation", "SetShoutLists")
+    assert any(line.startswith("if repository.showShoutCanJoinList &&") for line in shown)
+    assert not any("showShoutMessages" in line for line in shown)
+    joins = [line for line in _function("MantellaConversation", "AddShoutActors") if "repository.showShout" in line]
+    assert joins and all(line == "if repository.showShoutMessages" for line in joins)
+    assert "showShoutCanJoinList = showShoutMessages" in _function("MantellaRepository", "assignDefaultSettings")
+
+
 def test_the_games_details_for_each_line_are_a_few_plugin_calls_with_a_new_skse_http():
     """Every line the player says waited 0.8 to 1.3 s for the game's details: three calls for each person in the conversation (in a
     fight or not), two for each of the five people nearby for NPC actions, and about six for the weather and the hour, each waiting for

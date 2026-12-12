@@ -170,7 +170,7 @@ class multi_npc(conversation_type):
         actions = self.npc_actions(context_for_conversation)
         if self.is_director_mode():
             return context_for_conversation.generate_system_message(self._config.multi_npc_director_prompt, actions, should_log, messages_for_lorebook, "skyrim_multi_npc_director_prompt",
-                                                                    conditions={"director"}, # {reply_format}: the player isn't in the scene
+                                                                    conditions={"director"}, # The player isn't in the scene, for a player's own {if director} blocks
                                                                     tools_offered=bool(self.tool_actions(context_for_conversation)))
         prompt_type = None if self._config.game.base_game == GameEnum.FALLOUT4 else "skyrim_multi_npc_prompt"
         return context_for_conversation.generate_system_message(self._config.multi_npc_prompt, actions, should_log, messages_for_lorebook, prompt_type,
@@ -317,7 +317,7 @@ class radiant(conversation_type):
         actions = self.npc_actions(context_for_conversation)
         prompt_type = None if self._config.game.base_game == GameEnum.FALLOUT4 else "skyrim_radiant_prompt"
         return context_for_conversation.generate_system_message(self._config.radiant_prompt, actions, should_log, messages_for_lorebook, prompt_type,
-                                                                conditions={"radiant"} if prompt_type else None, # {reply_format}: without the player
+                                                                conditions={"radiant"} if prompt_type else None, # Without the player, for a player's own {if radiant} blocks
                                                                 tools_offered=bool(self.tool_actions(context_for_conversation)))
     
     @utils.time_it

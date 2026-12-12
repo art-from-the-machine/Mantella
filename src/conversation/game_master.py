@@ -1358,8 +1358,13 @@ class GameMasterTurns:
             answers.add_still_to_answer([(person.ref_id, person.name) for person in aimed], game_master.line_speaker, from_you)
             added = True
         if aimed and not self.__order.add([(person.ref_id, person.name) for person in aimed], from_you, rules.answers_first(from_you)):
-            log.info(f"Game Master: {', '.join(person.name for person in aimed)} don't answer {game_master.line_speaker} next, "
-                            f"as {', '.join(name for group in self.__order.names() for name in group)} are still waiting their turn")
+            waiting = [name for group in self.__order.names() for name in group]
+            waiting_ids = {ref_id for group in self.__order.groups for ref_id, _name in group.people}
+            # Only those whose answer is skipped: someone the line was aimed at who is still waiting their turn answers anyway
+            skipped = [person.name for person in aimed if person.ref_id not in waiting_ids]
+            if skipped:
+                log.info(f"Game Master: {', '.join(skipped)} {'doesn' if len(skipped) == 1 else 'don'}'t answer {game_master.line_speaker} next, "
+                         f"as {', '.join(waiting)} {'is' if len(waiting) == 1 else 'are'} still waiting their turn")
         joining = [person for person in aimed if isinstance(person, EventPerson)] # People nearby the line was spoken to, who join if anyone speaks
         joining_ids = {person.ref_id for person in joining}
         wants_player = speaker is None and game_master.picked_player
@@ -1617,6 +1622,7 @@ class GameMasterTurns:
         next_speaker: Character | EventPerson | None = None
         game_master: GameMaster | None = None
         is_at_reply_limit = False
+        is_player_drawn_in = False # A watched NPC Event's last line was spoken to the player: they join instead of the scene ending
         is_free_pick = False # After the reply limit: one of the Replies in between of the running round
         start_next_round = False # After the reply limit: the round's free picks are used up
         reply_limit = 0
@@ -1635,6 +1641,14 @@ class GameMasterTurns:
             if has_reached_limit and not past_limit:
                 log.info(f"Game Master: {npc_turns} NPC replies in a row, the reply limit is reached")
                 is_at_reply_limit = True
+                if event and is_bystander_scene and event.noticed_player(config, [c.name for c in characters.get_all_characters()]):
+                    # The scene's last line may be spoken to the player watching it, who can be noticed: the Game Master is still asked,
+                    # and only whether it draws the player in counts. Anyone else it picks doesn't speak, as the scene is over
+                    with self.__lock:
+                        last_line_check = self.__game_master(conversation_type, get_output_manager(), rules)
+                    picked = last_line_check.choose_next_speaker(thread_for_lorebook(config, history), history, allow_player=not is_director, allow_nearby=True,
+                                                                 just_replied=None if said_nothing else speaker)
+                    is_player_drawn_in = picked is event.player or any(person is event.player for person in last_line_check.aimed_at)
             elif not past_limit or free_picks_left > 0:
                 is_free_pick = past_limit
                 with self.__lock:
@@ -1656,6 +1670,9 @@ class GameMasterTurns:
                 if is_free_pick and next_speaker is None:
                     # The Game Master gives the player the turn: the round's free picks end. The next round starts, if anyone still has to speak
                     next_speaker = self.__start_round(rules, reply_limit)
+            elif is_player_drawn_in and event and event.player:
+                log.info(f"NPC Event: the last line was spoken to {event.player.name}, who joins instead of the scene ending")
+                next_speaker = event.player # Added by the game first, then they get the turn
             elif is_at_reply_limit:
                 next_speaker = self.__at_reply_limit(rules, reply_limit)
             elif start_next_round:

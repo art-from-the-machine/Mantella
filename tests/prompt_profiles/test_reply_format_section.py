@@ -90,8 +90,8 @@ def test_a_default_prompt_passes_its_checks_without_the_prompt_profiles():
         assert value.does_value_cause_error(value.default_value).is_success, prompt_type
 
 
-# "With your current settings" in the preview: the thought line as the AI gets it in that prompt, whatever the settings make true elsewhere
-INCLUDES_PLAYER = "(including {player_name})"
+# "With your current settings" in the preview: a prompt reads as the AI gets it in that prompt, whatever the settings make true elsewhere
+WITHOUT_PLAYER_TEXT = "{if director or radiant}Without the player.{else}With the player.{end if}"
 
 
 @pytest.mark.parametrize("prompt_type, current, includes_player", [
@@ -101,13 +101,22 @@ INCLUDES_PLAYER = "(including {player_name})"
     ("skyrim_game_master_npc_prompt", {"director", "turn_thoughts"}, False), # Director Mode on: true here
     ("skyrim_game_master_npc_prompt", {"turn_thoughts"}, True),
 ])
-def test_the_current_settings_preview_has_the_thought_line_the_ai_gets(tmp_path, prompt_type, current, includes_player):
+def test_the_current_settings_preview_reads_as_the_ai_gets_it(tmp_path, prompt_type, current, includes_player):
     profiles = manager(tmp_path)
     assert PromptProfileManager.CURRENT_SETTINGS_LABEL in PromptProfileManager.preview_situation_labels(prompt_type)
+    preview = profiles.preview_text(prompt_type, WITHOUT_PLAYER_TEXT, PromptProfileManager.CURRENT_SETTINGS_LABEL, current=frozenset(current))
+    assert preview.strip() == ("With the player." if includes_player else "Without the player.")
+
+
+@pytest.mark.parametrize("prompt_type", PromptDefinitions.REPLY_FORMAT_PROMPTS)
+def test_the_thought_line_never_names_the_player(tmp_path, prompt_type):
+    """NPCs think about the people involved in what just happened, not always about the player: naming the player made NPCs in a
+    Nearby Event they had no part in turn to the player"""
+    profiles = manager(tmp_path)
     text = getattr(PromptDefinitions, f"get_{prompt_type}_config_value")().default_value
-    preview = profiles.preview_text(prompt_type, text, PromptProfileManager.CURRENT_SETTINGS_LABEL, current=frozenset(current))
+    preview = profiles.preview_text(prompt_type, text, PromptProfileManager.CURRENT_SETTINGS_LABEL, current=frozenset({"turn_thoughts"}))
     thought_line = next(line for line in preview.splitlines() if line.startswith("<<thought Full Name>>"))
-    assert (INCLUDES_PLAYER in thought_line) == includes_player
+    assert thought_line.endswith("about the people involved.")
 
 
 class PromptsTab(IPromptTexts):

@@ -1309,18 +1309,20 @@ class SettingsUIConstructor(ConfigValueVisitor):
         def on_condition_add(name: str, type_display: str, prompt_text: str):
             ok, msg = manager.add_condition(name)
             if not ok:
-                return msg, gr.update(), gr.update(), gr.update(), gr.update()
+                return msg, gr.update(), gr.update(), gr.update(), gr.update(), gr.update()
             notify_if_needed(True)
             added = (name or "").strip().lower()
-            # The name box is emptied, ready for the next one
-            return (msg, *condition_lists(added), "", validation_panel(type_id(type_display), prompt_text or ""))
+            # The name box is emptied, ready for the next one. Variables lists the player's conditions
+            return (msg, *condition_lists(added), "", validation_panel(type_id(type_display), prompt_text or ""),
+                    manager.variables_markdown(type_id(type_display)))
 
         def on_condition_delete(selected: str, type_display: str, prompt_text: str):
             ok, msg = manager.delete_condition(selected)
             if not ok:
-                return msg, gr.update(), gr.update(), gr.update(), gr.update()
+                return msg, gr.update(), gr.update(), gr.update(), gr.update(), gr.update()
             notify_if_needed(True)
-            return (msg, *condition_lists(None), gr.update(), validation_panel(type_id(type_display), prompt_text or ""))
+            return (msg, *condition_lists(None), gr.update(), validation_panel(type_id(type_display), prompt_text or ""),
+                    manager.variables_markdown(type_id(type_display)))
 
         def on_preview_type_change(type_display: str):
             situations = PromptProfileManager.preview_situation_labels(type_id(type_display))
@@ -1442,7 +1444,7 @@ class SettingsUIConstructor(ConfigValueVisitor):
         # Custom conditions: the preview follows the ticks, and the prompt's error message what exists
         conditions_ui.input(on_conditions_ticked, inputs=[conditions_ui], outputs=[condition_status_ui], show_progress="hidden"
                             ).then(refresh_preview, inputs=preview_inputs, outputs=[preview_ui], show_progress="hidden")
-        condition_outputs = [condition_status_ui, conditions_ui, condition_edit_ui, condition_name_ui, error_ui]
+        condition_outputs = [condition_status_ui, conditions_ui, condition_edit_ui, condition_name_ui, error_ui, variables_ui]
         for trigger, handler, inputs in ((condition_add_btn.click, on_condition_add, [condition_name_ui, type_ui, text_ui]),
                                          (condition_name_ui.submit, on_condition_add, [condition_name_ui, type_ui, text_ui]),
                                          (condition_delete_btn.click, on_condition_delete, [condition_edit_ui, type_ui, text_ui])):

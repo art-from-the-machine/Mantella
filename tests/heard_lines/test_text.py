@@ -29,7 +29,7 @@ def assert_no_you(text: str):
 
 def test_the_speaker_and_the_person_spoken_to_get_the_same_text():
     expected = ['Earlier today in The Bannered Mare, Mikael said to Carlotta: "Your beauty outshines the sun." '
-                'Carlotta answered: "Leave me be, Mikael." Kit was there.']
+                'Carlotta replied: "Leave me be, Mikael." Kit was there.']
     assert entries("Mikael", *TURNED_DOWN) == expected
     assert entries("Carlotta", *TURNED_DOWN) == expected
     assert_no_you(expected[0])
@@ -38,7 +38,7 @@ def test_the_speaker_and_the_person_spoken_to_get_the_same_text():
 def test_anyone_else_nearby_overheard_it():
     [text] = entries("Saadia", *TURNED_DOWN)
     assert text == ('Earlier today in The Bannered Mare, Saadia overheard Mikael say to Carlotta: "Your beauty outshines the sun." '
-                    'Carlotta answered: "Leave me be, Mikael." Kit was there.')
+                    'Carlotta replied: "Leave me be, Mikael." Kit was there.')
     assert_no_you(text)
 
 
@@ -63,10 +63,10 @@ def test_without_the_player_nearby_kit_was_not_there():
 def test_menu_talk_for_the_npc_talked_to_and_for_someone_overhearing():
     talk = menu_line("What news from the war?", "The Stormcloaks are losing.", heard_by=[HULDA, SAADIA])
     assert entries("Hulda", talk) == [
-        'Earlier today in The Bannered Mare, Kit asked Hulda: "What news from the war?" Hulda answered: "The Stormcloaks are losing."']
+        'Earlier today in The Bannered Mare, Kit said to Hulda: "What news from the war?" Hulda replied: "The Stormcloaks are losing."']
     [overheard] = entries("Saadia", talk)
-    assert overheard == ('Earlier today in The Bannered Mare, Saadia overheard Kit ask Hulda: "What news from the war?" '
-                         'Hulda answered: "The Stormcloaks are losing."')
+    assert overheard == ('Earlier today in The Bannered Mare, Saadia overheard Kit say to Hulda: "What news from the war?" '
+                         'Hulda replied: "The Stormcloaks are losing."')
     assert_no_you(overheard)
 
 
@@ -82,7 +82,7 @@ def test_menu_talk_without_a_pick():
 
 def test_several_menu_picks_with_one_npc_are_one_entry():
     [text] = entries("Hulda", menu_line("Rent a room.", "Ten gold.", time=1), menu_line("Any rumors?", "Not today.", time=2))
-    assert text.count("Kit asked Hulda") == 2
+    assert text.count("Kit said to Hulda") == 2
 
 
 @pytest.mark.parametrize("day, words", [(0, "Earlier today"), (-1, "Yesterday"), (-3, "3 days ago")])
@@ -130,7 +130,7 @@ def test_in_a_conversation_each_line_is_one_narration_sentence():
     assert TEXT.nearby_now(scene, False) == 'Nearby, Mikael says to Carlotta: "Your beauty outshines the sun."'
     assert TEXT.nearby_now(alone, False) == 'Nearby, Mikael says: "Hmph."'
     [menu, no_pick] = lines(menu_line("Any rumors?", "Not today."), menu_line("", "Need something?"))
-    assert TEXT.nearby_now(menu, False) == 'Nearby, Kit asks Hulda: "Any rumors?" Hulda answers: "Not today."'
+    assert TEXT.nearby_now(menu, False) == 'Nearby, Kit says to Hulda: "Any rumors?" Hulda replies: "Not today."'
     assert TEXT.nearby_now(no_pick, False) == 'Nearby, Hulda says to Kit: "Need something?"'
     assert TEXT.nearby_now(menu, True) == "" # Director Mode: menu talk with the player is left out
     assert TEXT.nearby_now(scene, True) == 'Nearby, Mikael says to Carlotta: "Your beauty outshines the sun."'
@@ -149,5 +149,5 @@ def test_a_line_someone_in_the_conversation_said_or_was_told_is_not_nearby():
 
 def test_menu_talk_with_the_player_in_the_conversation_is_not_nearby():
     [menu, no_pick] = lines(menu_line("Any rumors?", "Not today."), menu_line("", "Need something?"))
-    assert TEXT.nearby_now(menu, False, {REF["Saadia"], PLAYER_REF_ID}) == 'Kit asks Hulda: "Any rumors?" Hulda answers: "Not today."'
+    assert TEXT.nearby_now(menu, False, {REF["Saadia"], PLAYER_REF_ID}) == 'Kit says to Hulda: "Any rumors?" Hulda replies: "Not today."'
     assert TEXT.nearby_now(no_pick, False, {REF["Hulda"]}) == 'Hulda says to Kit: "Need something?"' # Hulda is in it

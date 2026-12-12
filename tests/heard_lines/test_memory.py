@@ -110,7 +110,7 @@ def test_one_on_one_and_group_prompts_carry_each_npcs_own_lines(rememberer, stor
     group = rememberer.get_prompt_text(characters(npc("Saadia"), npc("Hulda")), WORLD)
     saadia_part = group.split("[This is the beginning of Hulda's memory]")[0]
     assert HEARD in saadia_part and "Not today." not in saadia_part # A Game Master turn builds the prompt for one NPC, the same way
-    assert "Kit asked Hulda" in group.split("[This is the beginning of Hulda's memory]")[1]
+    assert "Kit said to Hulda" in group.split("[This is the beginning of Hulda's memory]")[1]
 
 
 def test_the_name_with_a_number_still_finds_the_lines(rememberer, store):
@@ -121,7 +121,7 @@ def test_the_name_with_a_number_still_finds_the_lines(rememberer, store):
 def test_bios_and_summaries_carry_heard_lines_for_shout_initiative_and_npc_events(rememberer, store, default_config):
     keep(store, "Saadia", scene_line(HEARD), menu_line("Any rumors?", "Not today.", heard_by=[HULDA, SAADIA], time=2000))
     text = build_bios_and_summaries_text([npc("Saadia")], default_config, rememberer, WORLD, "Kit", contains_player=True, always_multi_npc=True)
-    assert HEARD in text and "Saadia overheard Kit ask Hulda" in text and "Kit was there" in text
+    assert HEARD in text and "Saadia overheard Kit say to Hulda" in text and "Kit was there" in text
     hidden = build_bios_and_summaries_text([npc("Saadia")], default_config, rememberer, WORLD, "Kit", contains_player=True,
                                            always_multi_npc=True, hide_player=True)
     assert HEARD in hidden and "Kit" not in hidden and "Not today." not in hidden

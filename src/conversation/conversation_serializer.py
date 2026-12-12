@@ -86,6 +86,7 @@ def serialize_persistent_messages(messages: list[Message], config: ConfigLoader)
                 "player_character_name": m.player_character_name,
                 "ingame_events": events,
                 "heard_dialogue": m.get_heard_dialogue(),
+                "events_nearby": m.get_events_nearby(),
                 "time": time_val,
                 "is_system_generated": m.is_system_generated_message,
                 "is_multi_npc": m.is_multi_npc_message,
@@ -162,6 +163,7 @@ def deserialize_persistent_messages(
             for ev in item.get("ingame_events", []):
                 msg.add_event([str(ev)])
             msg.add_heard_dialogue([str(line) for line in item.get("heard_dialogue", []) or []])
+            msg.add_event_nearby([str(event) for event in item.get("events_nearby", []) or []])
             if item.get("time"):
                 t = item["time"]
                 if isinstance(t, (list, tuple)) and len(t) >= 2:

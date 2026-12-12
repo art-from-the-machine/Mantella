@@ -368,19 +368,20 @@ def test_turn_thoughts_are_asked_for_only_while_the_switch_is_on(default_context
     assert "<<thought" not in default_context.generate_system_message(prompt, [], prompt_type="skyrim_prompt")
 
 
-@pytest.mark.parametrize("conditions, with_player, scene", [
-    ({"turn_thoughts"}, True, False),
-    ({"turn_thoughts", "director"}, False, False),
-    ({"turn_thoughts", "radiant"}, False, False),
-    ({"turn_thoughts", "npc_event"}, False, True),
+@pytest.mark.parametrize("conditions, scene", [
+    ({"turn_thoughts"}, False),
+    ({"turn_thoughts", "shout"}, False),
+    ({"turn_thoughts", "director"}, False),
+    ({"turn_thoughts", "radiant"}, False),
+    ({"turn_thoughts", "npc_event"}, True),
 ])
-def test_the_thought_line_fits_who_is_in_the_conversation(conditions, with_player, scene):
+def test_the_thought_line_fits_who_is_in_the_conversation(conditions, scene):
     from src.config.definitions.prompt_definitions import PromptDefinitions
     text = PromptDefinitions.apply_prompt_conditions("skyrim_game_master_npc_prompt", default_prompt("skyrim_game_master_npc_prompt"), conditions)
     lines = text.splitlines()
     thought = next(line for line in lines if line.startswith("<<thought Full Name>>"))
     action = next(line for line in lines if line.startswith("<<action next turn Full Name>>"))
-    assert ("(including {player_name})" in thought) == with_player
+    assert "(including {player_name})" not in thought # The people involved, never always the player
     assert ("moves the scene forward" in action) == scene
 
 

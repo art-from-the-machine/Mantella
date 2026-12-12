@@ -52,6 +52,18 @@ INDENT_REMOVED = {"memory_prompt"}
 CHANGED_SINCE = {
     "skyrim_game_master_npc_prompt": [(OLD_EXAMPLE, NEW_EXAMPLE)], # The reply example, written to show sounds, moods and directions
 }
+# The brackets line: what happens is sent after "Just now:" or "Meanwhile, nearby:", and the NPCs react to it
+OLD_BRACKETS = "  - Actions may be described in brackets like this: (The player picks up an item). These are informational only — do not respond to or include bracketed text.\n"
+NEW_BRACKETS = ("  - What happens in the scene is shown in brackets after \"Just now:\", or after \"Meanwhile, nearby:\" when it happens among the "
+                "people around. React to it if it matters to {name}, but never repeat it.\n")
+# Shout: people who join because of an event that leaves the player out heard the conversation only from the event on, so the line is gone
+JOINED_LATER = "- Someone who joined later heard what was said since {player_name} started speaking up, not what was said before.\n"
+# Changed in one old prompt's branch after the merge: (merged prompt, the old prompt) -> [(old text, new text)]
+CHANGED_SINCE_IN = {
+    ("skyrim_game_master_npc_prompt", "skyrim_game_master_npc_prompt"): [(OLD_BRACKETS, NEW_BRACKETS)],
+    ("skyrim_game_master_npc_prompt", "skyrim_shout_npc_prompt"): [(OLD_BRACKETS, NEW_BRACKETS), (JOINED_LATER, "")],
+    ("skyrim_game_master_npc_prompt", "skyrim_npc_event_npc_prompt"): [(OLD_BRACKETS, NEW_BRACKETS)],
+}
 # Rewritten in a merged prompt's branch after the merge, and checked on its own: merged prompt -> ((start, end) in the old text, in the new).
 # The turn thoughts and the example, now in {reply_format} under headings (tests/tts/test_voice_tags.py, tests/prompt_profiles/test_reply_format_section.py)
 REWRITTEN_SINCE = {
@@ -74,7 +86,7 @@ def default(prompt_type: str) -> str:
 def test_each_branch_is_the_old_prompt(merged, old, conditions):
     old_text = (FIXTURES / f"{old}.txt").read_text(encoding="utf-8")
     text = P.apply_prompt_conditions(merged, default(merged), conditions)
-    for before, after in CHANGED_SINCE.get(merged, []):
+    for before, after in CHANGED_SINCE.get(merged, []) + CHANGED_SINCE_IN.get((merged, old), []):
         assert old_text.count(before) == 1
         old_text = old_text.replace(before, after)
     added = ADDED_SINCE.get((merged, old))

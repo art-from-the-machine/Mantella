@@ -1,4 +1,5 @@
 import time
+import logging
 import re
 import string
 import sys
@@ -19,6 +20,8 @@ startup_log = get_topic_logger(LogTopic.STARTUP)
 
 def time_it(func):
     def wrapper(*args, **kwargs):
+        if not timings_log.isEnabledFor(logging.DEBUG): # Measured only with the Timings log at Full
+            return func(*args, **kwargs)
         start = time.time()
         result = func(*args, **kwargs)
         end = time.time()

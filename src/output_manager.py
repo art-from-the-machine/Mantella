@@ -1205,11 +1205,6 @@ class ChatManager:
                             log.warning(f"Could not attach vision client to selected LLM client: {e}")
                     elif getattr(current_client, '_image_client', None) is not None:
                         current_client._image_client = None # A picture shown before isn't sent again, nor one the model failed with
-                    # Log which LLM model is being used
-                    if hasattr(current_client, 'model_name'):
-                        log.info(f"[LLM: {current_client.model_name}]")
-                    else:
-                        log.info(f"[LLM: {type(current_client).__name__}]")
                     tool_argument = {"tools": stream_tools} if stream_tools else {} # Only when there are some: a client without them takes no tools
                     # The model sends the actions it picked after its text. When the line is cut short (Max Sentences per Response, or the model
                     # speaking for someone else), the rest is still read, without being said, so they aren't lost
