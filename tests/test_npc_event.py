@@ -1062,13 +1062,13 @@ def test_an_event_while_not_directing_can_be_about_the_player():
 @pytest.mark.parametrize("kind, include_player, directed, has_player, expected", [
     ("nearby", False, False, True, True), # The default Nearby Event: the player only watches
     ("random", False, False, True, True),
-    ("nearby", True, False, True, False), # Include Me on: the event can be about the player
-    ("random", True, False, True, False),
+    ("nearby", True, False, True, True), # Include Me on: the people who join still heard nothing before it
+    ("random", True, False, True, True),
     ("conversation", False, False, True, False), # A Talk Event is about the people in the conversation
     ("nearby", False, True, True, False), # Director Mode has its own rules
     ("nearby", False, False, False, False), # No player in the conversation
 ])
-def test_an_event_tells_the_conversation_whether_it_leaves_the_player_out(kind, include_player, directed, has_player, expected):
+def test_an_event_tells_the_conversation_whether_newcomers_start_at_it(kind, include_player, directed, has_player, expected):
     player = None
     if has_player:
         player = MagicMock()
@@ -1081,7 +1081,7 @@ def test_an_event_tells_the_conversation_whether_it_leaves_the_player_out(kind, 
     with patch("src.conversation.npc_event.generate_conversation_event", return_value="A thief runs past."), \
          patch("src.conversation.context.build_bios_and_summaries_text", return_value="BIOS"):
         manager.conversation_event(request)
-    assert manager._GameStateManager__talk.add_event.call_args.kwargs["leaves_player_out"] is expected
+    assert manager._GameStateManager__talk.add_event.call_args.kwargs["newcomers_start_at_event"] is expected
 
 
 def test_an_event_while_shouting_takes_the_bios_shout_was_sent():

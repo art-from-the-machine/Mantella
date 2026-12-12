@@ -452,7 +452,7 @@ The same number applies when an NPC speaks to the group.
 - Since Shout: what was said since you started shouting.
 - Last Line: your last line and the replies to it.
 - Everything: the whole conversation.
-After a Nearby or Random Event that leaves you out (Include Me off), people who join heard only from the event on, until you say something."""
+After a Nearby or Random Event, people who join heard only from the event on, until you say something."""
         options = list(NewcomersRememberEnum)
         return ConfigValueSelection("shout_newcomers_remember", "Newcomers Remember", description, NewcomersRememberEnum.SINCE_SHOUT.display_name,
                                     [option.display_name for option in options], corresponding_enums=options, tags=[ConfigValueTag.share_row])

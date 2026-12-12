@@ -573,7 +573,7 @@ def test_shout_joiner_note_follows_newcomers_remember(remember, expected):
     assert note_position(thread) == expected
 
 
-def shouting_then_event(remember: int, kind: str = "nearby", leaves_player_out: bool = True) -> tuple[Conversation, message_thread]:
+def shouting_then_event(remember: int, kind: str = "nearby", newcomers_start_at_event: bool = True) -> tuple[Conversation, message_thread]:
     """Shout was on and the player and Hulda talked, then an event: the thread holds the lines before it and the event's message (text "")"""
     cfg = config()
     conversation = shout_conversation(None)
@@ -586,7 +586,7 @@ def shouting_then_event(remember: int, kind: str = "nearby", leaves_player_out: 
     thread.add_message(npc_reply(cfg, HULDA_NPC, "Calm down."))
     with patch.object(conversation, "_Conversation__update_conversation_type"), \
          patch.object(conversation, "_Conversation__start_generating_npc_sentences"):
-        conversation.add_event("Sven and Lucia start a brawl.", kind, None, [YSOLDA], {}, leaves_player_out=leaves_player_out)
+        conversation.add_event("Sven and Lucia start a brawl.", kind, None, [YSOLDA], {}, newcomers_start_at_event=newcomers_start_at_event)
     return conversation, thread
 
 
@@ -599,7 +599,7 @@ def ysolda_joins(conversation: Conversation):
 
 @pytest.mark.parametrize("remember", [NEWCOMERS_REMEMBER_SINCE_SHOUT, NEWCOMERS_REMEMBER_LAST_LINE, NEWCOMERS_REMEMBER_EVERYTHING])
 @pytest.mark.parametrize("kind", ["nearby", "random"])
-def test_someone_who_joins_after_an_event_the_player_only_watches_heard_only_the_event_on(remember, kind):
+def test_someone_who_joins_after_a_nearby_or_random_event_heard_only_the_event_on(remember, kind):
     conversation, thread = shouting_then_event(remember, kind)
     thread.reload_message_thread("Shout prompt", lambda _messages, _percent: False, 1.0) # Every message is copied: the event's marker is kept
     thread.add_message(npc_reply(config(), HULDA_NPC, "Not again.")) # Someone reacting first doesn't change it
@@ -615,8 +615,8 @@ def test_someone_who_joins_after_an_event_the_player_only_watches_heard_only_the
     (NEWCOMERS_REMEMBER_LAST_LINE, ["A quiet word.", "overheard_message", "GUARDS!", "AssistantMessage", "", "nearby_join_message"]),
     (NEWCOMERS_REMEMBER_EVERYTHING, ["overheard_message", "A quiet word.", "GUARDS!", "AssistantMessage", "", "nearby_join_message"]),
 ])
-def test_an_event_that_includes_the_player_leaves_newcomers_remember_as_it_is(remember, expected):
-    conversation, thread = shouting_then_event(remember, leaves_player_out=False)
+def test_an_event_in_director_mode_leaves_newcomers_remember_as_it_is(remember, expected):
+    conversation, thread = shouting_then_event(remember, newcomers_start_at_event=False)
     ysolda_joins(conversation)
     assert note_position(thread) == expected
 
@@ -637,7 +637,7 @@ def test_letting_the_npcs_go_on_after_the_event_still_counts_as_watching():
     assert note_position(thread) == ["A quiet word.", "GUARDS!", "AssistantMessage", "overheard_message", "", "", "nearby_join_message"]
 
 
-def test_a_later_event_that_includes_the_player_ends_the_watching_and_a_talk_event_leaves_it():
+def test_a_later_event_in_director_mode_ends_the_watching_and_a_talk_event_leaves_it():
     conversation, thread = shouting_then_event(NEWCOMERS_REMEMBER_SINCE_SHOUT)
     with patch.object(conversation, "_Conversation__update_conversation_type"), \
          patch.object(conversation, "_Conversation__start_generating_npc_sentences"):
@@ -648,7 +648,7 @@ def test_a_later_event_that_includes_the_player_ends_the_watching_and_a_talk_eve
     conversation, thread = shouting_then_event(NEWCOMERS_REMEMBER_SINCE_SHOUT)
     with patch.object(conversation, "_Conversation__update_conversation_type"), \
          patch.object(conversation, "_Conversation__start_generating_npc_sentences"):
-        conversation.add_event("A stranger bumps into the Dragonborn.", "random", None, [], {}, leaves_player_out=False)
+        conversation.add_event("A stranger bumps into Hulda.", "random", None, [], {}, newcomers_start_at_event=False)
     ysolda_joins(conversation)
     assert note_position(thread) == ["A quiet word.", "overheard_message", "GUARDS!", "AssistantMessage", "", "", "nearby_join_message"]
 
@@ -658,16 +658,16 @@ def event_message(thread: message_thread) -> UserMessage:
 
 
 @pytest.mark.parametrize("kind", ["nearby", "random"])
-@pytest.mark.parametrize("leaves_player_out", [True, False])
-def test_a_nearby_or_random_event_is_always_sent_as_happening_nearby(kind, leaves_player_out):
-    _conversation, thread = shouting_then_event(NEWCOMERS_REMEMBER_SINCE_SHOUT, kind, leaves_player_out)
+@pytest.mark.parametrize("newcomers_start_at_event", [True, False])
+def test_a_nearby_or_random_event_is_always_sent_as_happening_nearby(kind, newcomers_start_at_event):
+    _conversation, thread = shouting_then_event(NEWCOMERS_REMEMBER_SINCE_SHOUT, kind, newcomers_start_at_event)
     assert event_message(thread).get_formatted_content() == "Meanwhile, nearby: (Sven and Lucia start a brawl.)"
 
 
-@pytest.mark.parametrize("leaves_player_out", [True, False])
-def test_a_talk_event_is_sent_as_just_now(leaves_player_out):
+@pytest.mark.parametrize("newcomers_start_at_event", [True, False])
+def test_a_talk_event_is_sent_as_just_now(newcomers_start_at_event):
     kind = "conversation"
-    _conversation, thread = shouting_then_event(NEWCOMERS_REMEMBER_SINCE_SHOUT, kind, leaves_player_out)
+    _conversation, thread = shouting_then_event(NEWCOMERS_REMEMBER_SINCE_SHOUT, kind, newcomers_start_at_event)
     assert event_message(thread).get_formatted_content() == "Just now: (Sven and Lucia start a brawl.)"
 
 
