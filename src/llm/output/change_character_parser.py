@@ -52,10 +52,12 @@ class change_character_parser(output_parser):
                     if character.is_player_character:
                         log.info(f"Stopped LLM from speaking on behalf of the player")
                         current_settings.stop_generation = True
+                        current_settings.switched_away = self.__locked_speaker is not None
                         return None, ""
                     if self.__locked_speaker and character != self.__locked_speaker:
                         log.info(f"Stopped LLM from speaking on behalf of {character.name}")
                         current_settings.stop_generation = True
+                        current_settings.switched_away = True
                         return None, ""
                     current_settings.current_speaker = character
                     current_settings.sentence_type = current_settings.unmarked_text #Reset to the last unmarked text type

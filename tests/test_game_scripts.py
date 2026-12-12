@@ -121,12 +121,87 @@ def test_nothing_is_measured_unless_the_timings_log_is_at_full(script):
             blocks.pop()
         elif re.match(r"else(if)?\b", lower) and blocks:
             blocks[-1] = line # Another branch: no longer the guarded one
-        is_timing = "AddTiming(" in line or "GetCurrentRealTime()" in line or "KEY_GAME_LINE_READY_MS" in line
+        is_timing = "AddTiming(" in line or "GetCurrentRealTime()" in line or "KEY_GAME_LINE_READY_MS" in line or "KEY_GAME_REQUEST_READY_MS" in line
         if not is_timing or function in TIMING_FUNCTIONS or function in CLOCK_USERS_BEFORE_TIMINGS:
             continue
         if not any(GUARD.match(block) for block in blocks):
             found.append(f"{script}.psc:{number} ({function}): {line}")
     assert not found, "Measured even when the Timings log isn't at Full:\n" + "\n".join(found)
+
+
+CHECK_AND_EVENT_REQUESTS = [("MantellaListenerScript", "RunNpcInitiativeCheck"), ("MantellaListenerScript", "RunNpcEventCheck"),
+                            ("MantellaConversation", "TrySendPendingEvent")]
+
+
+@pytest.mark.parametrize("script,function", CHECK_AND_EVENT_REQUESTS)
+def test_the_games_timings_go_with_the_checks_and_the_events(script, function):
+    """Timings log at Full: NPC Initiative's and NPC Event's checks, and the wheel's events, send the game's steps and how long it took to
+    get them ready, measured only at Full"""
+    _scripts_or_skip()
+    body = _function(script, function)
+    added = body.index("AddTimings(handle)")
+    guard = max(i for i in range(added) if body[i] == "if _isTimingOn")
+    between = body[guard + 1:added]
+    opened = sum(1 for line in between if re.match(r"if", line, re.IGNORECASE))
+    closed = sum(1 for line in between if re.match(r"endif", line, re.IGNORECASE))
+    assert opened == closed, f"{function}: AddTimings is not inside if _isTimingOn"
+    assert any("KEY_GAME_REQUEST_READY_MS" in line for line in body[guard:added])
+    heard = next(i for i, line in enumerate(body) if ADD_HEARD_LINES.match(line))
+    assert added < heard
+
+
+def test_the_answers_of_npc_initiative_and_npc_events_keep_their_steps_for_the_start():
+    """Their answers' steps (checking the people, starting the quest) are added just before StartConversation, which clears the steps of
+    other starts"""
+    _scripts_or_skip()
+    start = _function("MantellaConversation", "StartConversation")
+    assert "if !isRoomStart && !isNpcInitiative && !IsNpcEvent() && _isTimingOn" in start
+    answer = _function("MantellaListenerScript", "OnNpcEventResult")
+    assert answer.index('AddTiming("NPC Event\'s answer: getting ready to start", MsSince(startedAt))') < answer.index("conversation.StartConversation(participants)")
+    reply = _function("MantellaListenerScript", "OnHttpReplyReceived")
+    assert reply.index('AddTiming("NPC Initiative\'s answer: getting ready to start", MsSince(startedAt))') < reply.index("conversation.StartConversation(actors)")
+
+
+def test_npc_initiative_and_npc_events_ask_the_game_once_for_everyone_with_a_new_skse_http():
+    """Each check on each person waited for a frame: NPC Initiative's search about 0.3 s a person, the names and ids of everyone near an
+    NPC Event two frames a person, and the checks on the people picked about 10 frames each. An older SKSE_HTTP.dll keeps the old way"""
+    _scripts_or_skip()
+    find = _function("MantellaListenerScript", "FindInitiativeCandidates")
+    assert find[find.index("if FindInitiativeCandidatesInPlugin(maxCount, maxFollowers)") + 1] == "return"
+    plugin = _function("MantellaListenerScript", "FindInitiativeCandidatesInPlugin")
+    assert plugin[0] == "if !SKSE_HTTP.HasFindPeopleNearby()"
+    assert "if everyone && everyone.Length >= 30" in plugin # A follower may be past the 30 the call gives: Papyrus looks itself
+    candidate = _function("MantellaListenerScript", "IsInitiativeCandidate")
+    assert 'if MantellaActorChecks.UnavailableReasonInOneCall(npc) != ""' in candidate
+    reply = _function("MantellaListenerScript", "OnHttpReplyReceived")
+    assert "at = _initiativeCandidateIds.Find(chosenRefId)" in reply and not any("GetFormID()" in line for line in reply)
+    candidates = _function("MantellaListenerScript", "FindNpcEventCandidates")
+    assert "ids = SKSE_HTTP.GetFormIDs(_eventCandidates)" in candidates and "names = SKSE_HTTP.GetDisplayNames(_eventCandidates)" in candidates
+    assert "ids[i] = (_eventCandidates[i] as Form).GetFormID()" in candidates # An older SKSE_HTTP's way
+    result = _function("MantellaListenerScript", "OnNpcEventResult")
+    assert "string[] reasons = MantellaActorChecks.UnavailableReasons(participants)" in result
+    assert sum("WhyNpcEventCantStart()" in line for line in result) == 1
+    assert not any("IsAvailableNpc(" in line or "GetDisplayName()" in line for line in result)
+    reasons = _function("MantellaActorChecks", "UnavailableReasons")
+    assert "int[] codes = SKSE_HTTP.GetUnavailableReasons(people, allowInCombat)" in reasons
+    assert "reasons[i] = UnavailableReason(people[i], allowInCombat)" in reasons
+
+
+def test_the_wheels_events_and_shouts_lists_ask_the_game_once_for_everyone_with_a_new_skse_http():
+    """Who is in the conversation is one list from the game, not a frame a person; the busy people's reasons, the ids and names of the
+    people an event is about and Random's distances are one call each"""
+    _scripts_or_skip()
+    assert not any("Participants.HasForm(actors[i])" in line for line in _function("MantellaConversation", "NotInConversation"))
+    assert "inConversation = Participants.ToArray()" in _function("MantellaConversation", "NotInConversation")
+    lists = _function("MantellaConversation", "SetShoutLists")
+    assert "busyReasons = MantellaActorChecks.UnavailableReasons(FirstActors(busy, busyCount), true)" in lists
+    assert "cantJoinReasons = MantellaShout.CantJoinReasons(FirstActors(cantJoin, cantJoinCount), repository, self)" in lists
+    nearby = _function("MantellaConversation", "AddEventNearby")
+    assert "foundIds = SKSE_HTTP.GetFormIDs(nearby)" in nearby and "foundNames = SKSE_HTTP.GetDisplayNames(nearby)" in nearby
+    assert "refids[i + 1] = (npc as Form).GetFormID()" in nearby # An older SKSE_HTTP's way
+    find = _function("MantellaConversation", "FindEventNearby")
+    assert "float[] measured = SKSE_HTTP.GetDistancesTo(PlayerRef, everyone)" in find
+    assert "distance = PlayerRef.GetDistance(npc)" in find # An older SKSE_HTTP's way
 
 
 def test_the_room_search_is_kept_where_starting_the_conversation_cant_reset_it():
@@ -221,23 +296,167 @@ def _basics_keys(function):
 
 def test_the_plain_values_of_someone_are_one_plugin_call_with_a_new_skse_http():
     """Ids, name, sex, ghost, one of a kind, own name, voice clip ids and in combat took a frame each, about 0.2 s a person. SKSE_HTTP's
-    FillActorBasics writes them under the keys it is given, in its order: an empty key is left out. An older DLL gives 0, and Papyrus
-    asks for each as before. Whose base it is, race, voice type, relationship and combat target stay in Papyrus"""
+    FillActorBasics writes them under the keys it is given, in its order: an empty key is left out. A newer one also takes the race, the
+    relationship rank, the voice type and whether they fight the player (16 keys); an older one gives 0 for 16 keys, and is asked again
+    with 12. With none, Papyrus asks for each as before. Whose base it is stays in Papyrus"""
     _scripts_or_skip()
+    extras = {12: "KEY_ACTOR_RACE", 13: "KEY_ACTOR_RELATIONSHIPRANK", 14: "KEY_ACTOR_VOICETYPE", 15: "KEY_ACTOR_ISENEMY"}
     full, nearby = _basics_keys("FullBasicsKeys"), _basics_keys("NearbyBasicsKeys")
     assert full == dict(enumerate(BASICS_KEYS))
     assert nearby == {i: key for i, key in enumerate(BASICS_KEYS) if key not in ("KEY_ACTOR_ISGHOST", "KEY_ACTOR_ISUNIQUE", "KEY_ACTOR_PLUGIN", "KEY_ACTOR_LOCALID")}
+    assert _basics_keys("NewBasicsKeys") == extras
+    new_keys = _function("MantellaConversation", "NewBasicsKeys")
+    assert new_keys[:3] == ["if _basicsWithoutExtras", "return new string[12]", "endIf"] and "string[] keys = new string[16]" in new_keys
+    for function in ("FullBasicsKeys", "NearbyBasicsKeys"):
+        keys = _function("MantellaConversation", function)
+        assert "string[] keys = NewBasicsKeys()" in keys and any("Length != BasicsKeyCount()" in line for line in keys)
     clips = _function("MantellaConversation", "FullBasicsKeys")
     check = clips.index("if repository.IsVoiceClipsInstalled()") # Only with MantellaVoiceClips.dll, as before
     assert clips[check + 1] == "keys[9] = mConsts.KEY_ACTOR_PLUGIN" and clips[check + 2] == "keys[10] = mConsts.KEY_ACTOR_LOCALID"
+    fill = _function("MantellaConversation", "FillBasics")
+    assert fill == [
+        "int filled = SKSE_HTTP.FillActorBasics(handle, BasicsKeys(isNearby), npc, base, builtFrom, MantellaConversationParticipantsFaction)",
+        "if filled == 0 && !_basicsWithoutExtras",
+        "_basicsWithoutExtras = true",
+        "filled = SKSE_HTTP.FillActorBasics(handle, BasicsKeys(isNearby), npc, base, builtFrom, MantellaConversationParticipantsFaction)",
+        "endIf",
+        "return filled",
+    ]
+    assert "_basicsWithoutExtras = false" in _function("MantellaConversation", "RegisterForConversationEvents") # A newer DLL after a load
     build = _function("MantellaConversation", "buildActorSetting")
-    call = next(i for i, line in enumerate(build) if "SKSE_HTTP.FillActorBasics(handle, FullBasicsKeys(), actorToBuild, base, builtFrom" in line)
-    assert build[call].endswith("== 1") and "actorName = FillActorBasicsOneByOne(handle, actorToBuild, base, builtFrom, isPlayerCharacter)" in build
+    call = build.index("int filled = FillBasics(handle, false, actorToBuild, base, builtFrom)")
+    assert build[call + 1] == "if filled != 0"
+    assert "actorName = FillActorBasicsOneByOne(handle, actorToBuild, base, builtFrom, isPlayerCharacter)" in build
+    assert "AddActorExtras(handle, actorToBuild, filled)" in build
     nearby_build = _function("MantellaConversation", "buildNearbySetting")
-    assert any("SKSE_HTTP.FillActorBasics(handle, NearbyBasicsKeys(), npc, base, builtFrom" in line and line.endswith("!= 1")
-               for line in nearby_build)
+    call = nearby_build.index("int filled = FillBasics(handle, true, npc, base, builtFrom)")
+    assert nearby_build[call + 1].startswith("if filled == 0") and "AddActorExtras(handle, npc, filled)" in nearby_build
     for papyrus in (" ".join(build), " ".join(nearby_build)):
-        assert "getrace()" in papyrus and "getrelationshiprank(PlayerRef)" in papyrus and "GetVoiceType()" in papyrus and "getcombattarget()" in papyrus
+        assert "getrace()" not in papyrus.lower() and "getvoicetype()" not in papyrus.lower()
+
+
+def test_the_race_and_the_rest_from_skse_http_are_checked_against_the_games_own_first():
+    """The race and the voice type must be the text Papyrus makes of them, as MantellaSoftware reads the editor ID out of it to pick voices
+    and bios. So for the first people each game session, the game is asked too and its answers are kept: only after they matched for
+    ActorExtrasChecksNeeded people are SKSE_HTTP's used alone. Once they differ, the game is asked for everyone until the next save load"""
+    _scripts_or_skip()
+    extras = _function("MantellaConversation", "AddActorExtras")
+    assert extras[:12] == [
+        "int checks = -1",
+        "if filled == 2",
+        "if _actorExtrasTrusted",
+        "return",
+        "endIf",
+        "checks = Listener.ActorExtrasChecks()",
+        "if checks >= ActorExtrasChecksNeeded()",
+        "_actorExtrasTrusted = true",
+        "return",
+        "endIf",
+        "endIf",
+        "string raceText = npc.GetRace() as string",
+    ]
+    assert "int rank = npc.GetRelationshipRank(PlayerRef)" in extras and "string voiceTypeText = npc.GetVoiceType() as string" in extras
+    assert "bool isEnemy = npc.GetCombatTarget() == PlayerRef" in extras
+    compare = extras.index("if checks >= 0") # Being checked. -1: they differed once this session, or SKSE_HTTP didn't write them
+    assert any(line.startswith("Listener.NoteActorExtrasCheck(same, ") for line in extras[compare:])
+    assert extras[-4:] == [ # The game's own answers are what is sent
+        "SKSE_HTTP.setString(handle, mConsts.KEY_ACTOR_RACE, raceText)",
+        "SKSE_HTTP.setInt(handle, mConsts.KEY_ACTOR_RELATIONSHIPRANK, rank)",
+        "SKSE_HTTP.setString(handle, mConsts.KEY_ACTOR_VOICETYPE, voiceTypeText)",
+        "SKSE_HTTP.setBool(handle, mConsts.KEY_ACTOR_ISENEMY, isEnemy)",
+    ]
+    assert _function("MantellaConversation", "ActorExtrasChecksNeeded") == ["return 8"] # Not a variable: an older save would have it at 0
+    note = _function("MantellaListenerScript", "NoteActorExtrasCheck")
+    assert note[:3] == ["if _actorExtrasChecks < 0", "return", "endIf"]
+    assert "_actorExtrasChecks += 1" in note and "_actorExtrasChecks = -1" in note
+    assert any(line.startswith("_actorExtrasChecks = 0") for line in _function("MantellaListenerScript", "OnPlayerLoadGame"))
+
+
+def test_people_are_built_together_in_one_call_to_the_game_and_one_by_one_when_skse_http_cant():
+    """Each person was about five calls to the game, each waiting for the next frame: about 0.15 s a person. SKSE_HTTP.BuildActorsDetails
+    reads everyone's at once. Someone it leaves out (someone leveled, or everyone with an older SKSE_HTTP.dll) is built as before, and so is
+    everyone once the base it took differed from the game's own"""
+    _scripts_or_skip()
+    batch = _function("MantellaConversation", "BuildActorSettings")
+    checks = batch.index("int checks = Listener.ActorBatchChecks()")
+    assert batch[checks + 2] == "if checks >= 0"
+    call = next(i for i, line in enumerate(batch) if line.startswith("batch = SKSE_HTTP.BuildActorsDetails("))
+    assert "FullBasicsKeys()" in batch[call] and "EquipmentDescriber.BatchTracking(repository)" in batch[call]
+    assert "MantellaEquipmentDescriber.SPELL_CAP()" in batch[call]
+    assert "bool isBatch = batch && batch.Length == count" in batch # An older SKSE_HTTP.dll gives nothing
+    built_alone = batch.index("handle = buildActorSetting(npc)")
+    assert batch[built_alone - 5] == "elseIf npc" # Everyone SKSE_HTTP left out
+    assert "FinishActorSetting(handle, npc)" in batch
+    # The base it took is checked against the game's own for the first people each session; once it differs, the rest are built one by one
+    assert "if handle != 0 && checks >= 0 && checks < ActorExtrasChecksNeeded()" in batch
+    assert "bool same = base && base == npc.GetLeveledActorBase() && baseId == builtId" in batch
+    differed = next(i for i, line in enumerate(batch) if line.startswith("Listener.NoteActorBatchCheck(false, "))
+    assert batch[differed + 1:differed + 4] == ["checks = -1", "isBatch = false", "handle = 0"]
+    # What buildActorSetting adds after the game's values
+    finish = _function("MantellaConversation", "FinishActorSetting")
+    assert finish[0] == "AddActorExtras(handle, npc, 2)"
+    assert "AddCustomPCValues(customActorValuesHandle, npc)" in finish
+    assert finish[-1] == "SKSE_HTTP.setNestedDictionary(handle, mConsts.KEY_ACTOR_CUSTOMVALUES, customActorValuesHandle)"
+    build = _function("MantellaConversation", "buildActorSetting")
+    assert "SKSE_HTTP.setNestedDictionary(handle, mConsts.KEY_ACTOR_CUSTOMVALUES, customActorValuesHandle)" in build
+    note = _function("MantellaListenerScript", "NoteActorBatchCheck")
+    assert note[:3] == ["if _actorBatchChecks < 0", "return", "endIf"]
+    assert "_actorBatchChecks += 1" in note and "_actorBatchChecks = -1" in note
+    assert any(line.startswith("_actorBatchChecks = 0") for line in _function("MantellaListenerScript", "OnPlayerLoadGame"))
+    # SKSE_HTTP writes what AddEquipmentDescription writes, under the same keys and options
+    keys = _function("MantellaEquipmentDescriber", "BatchKeys")
+    assert 'keys[8] = "Spells"' in keys and "keys[7] = Equipment" in keys
+    describe = _function("MantellaEquipmentDescriber", "AddEquipmentDescription")
+    assert 'SKSE_HTTP.setStringArray(equipmentHandle, "Spells", _spells)' in describe
+    assert "SKSE_HTTP.setNestedDictionary(handle, Equipment, equipmentHandle)" in describe
+    tracking = _function("MantellaEquipmentDescriber", "BatchTracking")
+    assert tracking[:2] == ["bool[] npc = GetTargetSlotTrackingOptions(repository)", "bool[] player = GetPlayerSlotTrackingOptions(repository)"]
+    assert "both[i] = npc[i]" in tracking and "both[i + 7] = player[i]" in tracking
+
+
+def test_the_npc_checks_the_event_build_the_joins_and_the_refresh_build_people_together():
+    """Every place that built several people one after another builds them in one call. Someone already built is kept as before"""
+    _scripts_or_skip()
+    for script, name, call in (
+        ("MantellaListenerScript", "RunNpcInitiativeCheck", "int[] actorHandles = conversation.BuildActorSettings(people)"),
+        ("MantellaListenerScript", "BuildNpcEventActors", "int[] everyone = conversation.BuildActorSettings(people)"),
+        ("MantellaConversation", "BuildNpcsInConversationArray", "int[] fresh = BuildActorSettings(missing, missingCount)"),
+        ("MantellaConversation", "RefreshStaleActors", "int[] fresh = BuildActorSettings(people)"),
+        ("MantellaConversation", "BuildUnlessBuilt", "int[] fresh = BuildActorSettings(missing, missingCount)"),
+    ):
+        lines = _function(script, name)
+        assert call in lines, name
+        assert not any("buildActorSetting(" in line for line in lines), name
+    for name in ("RunNpcInitiativeCheck", "BuildNpcEventActors"):
+        assert "people[0] = PlayerRef" in _function("MantellaListenerScript", name) # The player first, as before
+    assert "handles[i] = BuiltHandle(people[i])" in _function("MantellaConversation", "BuildUnlessBuilt")
+    event = _function("MantellaConversation", "OnEventBuild")
+    assert event.index("int[] eventHandles = BuildUnlessBuilt(forEvent)") < event.index("int[] shoutHandles = BuildUnlessBuilt(forShout)")
+    # Taken and cleared with no call in between, so someone listed meanwhile is taken by the next round
+    refresh = _function("MantellaConversation", "RefreshStaleActors")
+    taken = refresh.index("Form[] taken = _staleActors")
+    assert refresh[taken + 1] == "_staleActors = _noForms"
+
+
+def test_npc_initiatives_start_uses_the_details_its_check_built():
+    """The check built the player's and every candidate's actor settings, and the start built the player's and the chosen one's again:
+    about 0.8 s. As an NPC Event's start, it takes them from the check. Someone whose kept settings are no longer theirs is built anew"""
+    _scripts_or_skip()
+    check = _function("MantellaListenerScript", "RunNpcInitiativeCheck")
+    assert check.index("people[0] = PlayerRef") < check.index("int[] actorHandles = conversation.BuildActorSettings(people)")
+    assert check.index("int[] actorHandles = conversation.BuildActorSettings(people)") < check.index("_initiativeHandles = actorHandles")
+    answer = _function("MantellaListenerScript", "OnHttpReplyReceived")
+    start = answer.index("conversation.SetNpcInitiative()")
+    assert answer[start - 1] == "conversation.Start()" # Its values reset at each start
+    assert answer[start + 1] == "conversation.SetNpcInitiativeBuilt(builtActors, builtHandles)"
+    assert "builtHandles[1] = _initiativeHandles[at + 1]" in answer and "builtHandles[0] = _initiativeHandles[0]" in answer
+    assert "if _initiativeHandles && _initiativeHandles.Length > at + 1" in answer
+    conversation = _function("MantellaConversation", "StartConversation")
+    assert "if !isRoomStart && !isNpcInitiative && !IsNpcEvent()" in conversation
+    added = conversation.index("AddActors(actorsToStartConversationWith)")
+    assert conversation[added + 1:added + 4] == ["if isNpcInitiative", "ClearPrebuiltActors()", "endIf"]
+    assert _function("MantellaConversation", "SetNpcInitiativeBuilt") == ["_prebuiltActors = builtActors", "_prebuiltHandles = builtHandles"]
+    assert any("HandleIfTheirs(npc, _prebuiltHandles[i])" in line for line in _function("MantellaConversation", "BuiltHandle"))
 
 
 def test_people_brought_in_by_shout_walk_over_once_the_request_is_out():
@@ -285,10 +504,13 @@ def test_what_someone_wears_and_their_spells_are_one_plugin_call_each_with_a_new
 def test_the_names_for_shouts_lists_are_one_plugin_call_with_a_new_skse_http():
     """The names and ids of everyone nearby took two calls a person, 0.8 s for 24 people, after the player pressed Enter"""
     _scripts_or_skip()
-    lists = _function("MantellaConversation", "SetShoutNearbyAndBusy")
+    lists = _function("MantellaConversation", "SetShoutLists")
     assert "foundNames = SKSE_HTTP.GetDisplayNames(nearby)" in lists and "foundIds = SKSE_HTTP.GetFormIDs(nearby)" in lists
     assert "names[i + 1] = nearby[i].GetDisplayName()" in lists # An older SKSE_HTTP's way
-    assert "string[] foundBusyNames = SKSE_HTTP.GetDisplayNames(busy)" in lists
+    assert "busyNames = NamesOfFirst(busy, busyCount)" in lists and "cantJoinNames = NamesOfFirst(cantJoin, cantJoinCount)" in lists
+    names = _function("MantellaConversation", "NamesOfFirst")
+    assert "string[] found = SKSE_HTTP.GetDisplayNames(actors)" in names
+    assert "names[i] = actors[i].GetDisplayName()" in names # An older SKSE_HTTP's way
 
 
 def test_the_number_for_people_of_the_same_name_is_one_plugin_call_with_a_new_skse_http():
@@ -313,7 +535,7 @@ def test_whether_the_people_picked_by_shout_can_still_join_is_one_plugin_call_wi
     why = _function("MantellaShout", "WhyCantJoin")
     plugin = _function("MantellaShout", "CheckCanJoin")
     rules = [("repository.npcEventHearingDistance", "repository.npcEventIncludeFollowers"),
-             ("repository.shoutHearingDistance", "!repository.shoutExcludeFollowers", "repository.shoutRequireLineOfSight")]
+             ("JoinDistance(repository)", "!repository.shoutExcludeFollowers", "JoinRequiresSight(repository)")]
     for rule in rules:
         assert any(all(part in line for part in rule) for line in why)
         assert any(all(part in line for part in rule) and "conversation.Participants" in line for line in plugin)
@@ -323,14 +545,50 @@ def test_the_search_for_people_nearby_is_one_plugin_call_with_a_new_skse_http():
     """Each check in Papyrus waited for the next frame, about 0.3 s a person. With an SKSE_HTTP.dll that has FindPeopleNearby, the checks
     run there in one call. An older DLL keeps the checks in Papyrus"""
     _scripts_or_skip()
-    find = _function("MantellaShout", "FindNearbyAndBusyWith")
+    find = _function("MantellaShout", "FindJoiningAndNearby")
     check = next(i for i, line in enumerate(find) if line == "if SKSE_HTTP.HasFindPeopleNearby()")
     assert find[check + 1].startswith("return FindInPlugin(")
     assert any("MantellaActorChecks.UnavailableReason(npc, allowInCombat)" in line for line in find[check:]) # The older DLL's way
     plugin = _function("MantellaShout", "FindInPlugin")
     calls = [line for line in plugin if "SKSE_HTTP.FindPeopleNearby(" in line]
-    assert len(calls) == 2 and calls[0].endswith("maxCount, false)") and calls[1].endswith("busyMax, true)")
+    # Who can join, who is busy, and everyone nearby, for those who can't join
+    assert len(calls) == 3 and calls[0].endswith("maxCount, false)") and calls[1].endswith("busyMax, true)") and calls[2].endswith("maxCount, false)")
     assert all("conversation.Participants" in line and "repository.giafac_Following" in line for line in calls)
+    assert "joinMeters * METER_UNITS(), allowInCombat, includeFollowers" in calls[0] and "joinSight" in calls[0]
+    assert all("nearbyRadius, allowInCombat, nearbyFollowers" in line and "nearbySight" in line for line in calls[1:])
+
+
+def test_shouts_who_is_nearby_and_who_can_join_are_apart():
+    """The Shout Mode page's Who Is Nearby (Hearing Distance, Must Be in Sight) decides who the NPCs know is around, Who Can Join (Joining
+    Distance, its own Must Be in Sight, Include Followers) who of them can answer. Joining never reaches past nearby, and a save from before
+    the split (no Hearing Distance of its own yet) finds the same people as before"""
+    _scripts_or_skip()
+    shout = _function("MantellaShout", "FindNearbyForShout")
+    assert "if !IsNearbyWiderThanJoining(repository)" in shout # Then as before: one list, nobody nearby who can't join
+    assert any(line.startswith("return FindJoiningAndNearby(") and "NearbyDistance(repository), true, repository.shoutNearbyRequireLineOfSight" in line
+               for line in shout) # Followers are always nearby, even when they can't join
+    assert "MantellaShout.FindNearbyForShout(repository, self, busy, cantJoin)" in " ".join(_function("MantellaConversation", "RefreshShoutNearby"))
+    assert _function("MantellaShout", "NearbyDistance") == ["if repository.shoutNearbyDistance > 0", "return repository.shoutNearbyDistance",
+                                                          "endIf", "return repository.shoutHearingDistance"]
+    join = _function("MantellaShout", "JoinDistance")
+    assert "if repository.shoutHearingDistance > nearbyMeters" in join and "return nearbyMeters" in join
+    assert _function("MantellaShout", "JoinRequiresSight") == ["return repository.shoutRequireLineOfSight || repository.shoutNearbyRequireLineOfSight"]
+    # Everything that decides who joins uses Who Can Join, never the stored values directly
+    for script in ("MantellaShout", "MantellaConversation", "MantellaListenerScript"):
+        direct = [line.strip() for line in _code(script) if "repository.shoutHearingDistance" in line or "repository.shoutRequireLineOfSight" in line]
+        if script == "MantellaShout":
+            direct = [line for line in direct if line not in ("return repository.shoutHearingDistance", "if repository.shoutHearingDistance > nearbyMeters",
+                                                              "return repository.shoutRequireLineOfSight || repository.shoutNearbyRequireLineOfSight")]
+        assert not direct, f"{script} reads Who Can Join's settings directly:\n" + "\n".join(direct)
+    # The Papyrus way finds those who can't join in the same pass, and cuts them to what Most People Listed leaves
+    find = _function("MantellaShout", "FindJoiningAndNearby")
+    assert "Actor[] scanned = MantellaActorChecks.FindNearbyActors(player, nearbyMeters * METER_UNITS())" in find
+    assert "while cantJoinCount > 0 && count + cantJoinCount > maxCount" in find
+    reasons = _function("MantellaShout", "CantJoinReasons")
+    assert "float[] distances = SKSE_HTTP.GetDistancesTo(player, people)" in reasons
+    assert "reasons[i] = WhyCantJoinHere(people[i], repository, conversation, joinMeters, includeFollowers, joinSight)" in reasons # An older DLL
+    send = _function("MantellaConversation", "AddShoutValues")
+    assert "SKSE_HTTP.setStringArray(handle, mConsts.KEY_SHOUT_CANTJOIN_NAMES, cantJoinNames)" in send
 
 
 def test_the_games_details_for_each_line_are_a_few_plugin_calls_with_a_new_skse_http():
@@ -508,3 +766,55 @@ def test_the_wheel_never_gets_more_than_8_options():
     body = _function("MantellaWheel", "Open")
     most = _most_options(body)
     assert 0 < most <= 8, f"The wheel can get {most} options"
+
+
+def test_an_events_box_opens_before_the_game_asks_to_go_on_and_is_waited_for_after():
+    """Nearby, Random and Conversation Events: the game asks to go on as Show What Happened opens, so whoever joins is added and their first
+    line written while the player reads. The hold is set before the request, so no reply can be played before it, and always let go"""
+    _scripts_or_skip()
+    body = _function("MantellaConversation", "OnConversationEventResult")
+    hold = body.index("_holdForEventText = true")
+    opened = body.index("OpenEventText(kind, text)")
+    request = body.index("RequestContinueConversation()")
+    waited = body.index("WaitForEventText()")
+    assert hold < opened < request < waited
+    assert not any(line == "return" or line.startswith("return ") for line in body[hold:waited])
+    assert "_holdForEventText = false" in _function("MantellaConversation", "WaitForEventText")
+
+
+def test_a_line_the_players_turn_or_the_end_waits_for_the_events_box_but_joining_doesnt():
+    _scripts_or_skip()
+    body = _function("MantellaConversation", "ContinueConversation")
+    hold = next(line for line in body if line.startswith("if _holdForEventText"))
+    assert body.index(hold) == 0
+    for reply_type in ["KEY_REPLYTYPE_NPCTALK", "KEY_REPLYTYPE_NPCACTION", "KEY_REPLYTYPE_PLAYERTALK", "KEY_REPLYTYPE_ENDCONVERSATION", "KEY_REQUESTTYPE_TTS"]:
+        assert f"nextAction == mConsts.{reply_type}" in hold
+    assert "SHOUT_ADDACTOR" not in hold
+    assert body[1].startswith("WaitForEventTextClosed(")
+
+
+def test_people_joining_while_an_events_box_is_open_dont_wait_for_it_to_close():
+    """The game doesn't start a quest while it is paused, so restarting the quest that holds the people talking waited until the player
+    closed Show What Happened (4 seconds once), and their first line was only written then. It is left until the box is closed instead"""
+    _scripts_or_skip()
+    body = _function("MantellaConversation", "CauseReassignmentOfParticipantAlias")
+    assert body[0] == 'if _holdForEventText && UI.IsMenuOpen("MessageBoxMenu")'
+    # Set, then looked at again with no call in between, so WaitForEventText can't clear the hold unseen
+    assert body[1:4] == ["_isParticipantsQuestRestartDue = true", "if _holdForEventText", "return false"]
+    assert body[-2:] == ["RestartParticipantsQuest()", "return true"]
+    waited = _function("MantellaConversation", "WaitForEventText")
+    cleared = waited.index("_holdForEventText = false")
+    assert waited[cleared + 1] == "if _isParticipantsQuestRestartDue"
+    assert waited[cleared + 2] == "_isParticipantsQuestRestartDue = false"
+    assert waited[cleared + 3] == "if IsRunning() && !_hasBeenStopped"
+    assert "RestartParticipantsQuest()" in waited[cleared + 4:]
+    # Ending the conversation stops the quest, and nothing starts it again afterwards: _hasBeenStopped is set first, then the clean-up
+    assert "_hasBeenStopped = true" in _function("MantellaConversation", "EndConversation")
+    ended = _function("MantellaConversation", "CleanupConversation")
+    assert ended.index("_isParticipantsQuestRestartDue = false") < ended.index("MantellaConversationParticipantsQuest.Stop()")
+    # Joining and leaving go through the check
+    callers = [line for line in _code("MantellaConversation") if "RestartParticipantsQuest()" in line and "Function" not in line]
+    assert len(callers) == 2
+    for name in ["AddActors", "RemoveActors"]:
+        assert any("CauseReassignmentOfParticipantAlias()" in line for line in _function("MantellaConversation", name))
+

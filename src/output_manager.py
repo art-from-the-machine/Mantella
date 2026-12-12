@@ -21,7 +21,7 @@ from src.llm.output.actions_parser import actions_parser
 from src.llm.output.change_character_parser import change_character_parser
 from src.llm.output.thought_parser import thought_parser
 from src.llm.output.narration_parser import narration_parser
-from src.llm.output.output_parser import output_parser, sentence_generation_settings
+from src.llm.output.output_parser import MarkedTextStateEnum, output_parser, sentence_generation_settings
 from src.llm.output.sentence_end_parser import sentence_end_parser
 from src.llm.output.voice_tags_parser import voice_tags_parser
 from src.llm.sentence_content import SentenceTypeEnum, SentenceContent
@@ -1070,6 +1070,8 @@ class ChatManager:
         looking = False
         self.__look_requested = False
         self.__looker = active_character
+        # Only one person speaks, and the model began with someone else's line before writing any of theirs: asked again once, told whose line it is
+        asked_again_for_speaker = False
         if tool_request:
             if getattr(self.__config, "advanced_actions_own_model", False) is True:
                 own_model_picks = await self.__unless_stopped(
@@ -1243,12 +1245,26 @@ class ChatManager:
                             if stopped:
                                 break
                         if settings.stop_generation:
-                            if stream_tools and not settings.vision_requested:
+                            # Not after a switch to someone else: what follows is their text, so the actions picked after it would be theirs too
+                            if stream_tools and not settings.vision_requested and not settings.switched_away:
                                 actions_log.debug("The line ends here. Reading the rest of the reply for the actions the model picked")
                                 reading_for_actions = True
                                 continue
                             break
                     await reply_stream.aclose() # Frees the client right away: a Look asks it again next
+                    if settings.switched_away and lock_speaker and not asked_again_for_speaker and not self.__stop_generation.is_set()                             and not any(s.text.strip() for s in blocking_queue.sentences) and not pending_sentence and not drop_buffer.is_holding():
+                        log.info(f"{active_character.name}'s line is asked for again: the model wrote someone else's instead ({raw_response.strip()[:80]})")
+                        asked_again_for_speaker = True
+                        settings.stop_generation = False
+                        settings.switched_away = False
+                        settings.current_speaker = active_character
+                        settings.sentence_type = settings.unmarked_text
+                        settings.current_text_state = MarkedTextStateEnum.UNMARKED
+                        accumulator = sentence_accumulator(list(cut_indicators), keep_square_brackets=tags_parser is not None)
+                        raw_response = ""
+                        request_messages = request_messages.copy_with([UserMessage(self.__config, f"({active_character.name} speaks next.)", "", True)])
+                        first_token = True
+                        continue
                     # Not once the line was cut short: the reply is over
                     if (settings.vision_requested or self.__look_requested) and look_offered and not looking and not awaits_answer and not self.__stop_generation.is_set() \
                             and not reading_for_actions:

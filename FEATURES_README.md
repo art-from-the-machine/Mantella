@@ -2860,7 +2860,8 @@ Shout makes the conversation public. Pick **Shout** on the wheel during a conver
 The [Game Master](#game-master-mode), the part of Mantella that decides who speaks next in a group, also decides who nearby joins. To start a public conversation without talking to anyone first, see [Say Something to the Room](#say-something-to-the-room).
 
 - **The Game Master decides who speaks.** It picks from the people in the conversation and the people nearby. When it picks someone nearby, they join and speak next. This works even with **Multi-NPC Game Master Mode** off, and even when you are talking to one person.
-- **It knows who is around.** It gets the names of everyone nearby, up to **Most People Listed**, so if you call someone by name they can answer from across the room. For the nearest few (**Most People Described**) it also gets their bio, reflection, memories and private thoughts, so "is there a healer here?" can bring the priestess over.
+- **It knows who is around.** It gets the names of everyone who can join, so if you call someone by name they can answer from across the room. For the nearest few (**Most People Described**) it also gets their bio, reflection, memories and private thoughts, so "is there a healer here?" can bring the priestess over.
+- **Some people hear you but can't join.** Who counts as nearby and who can join are set apart. Say **Hearing Distance** is 30 m and **Joining Distance** is 10 m: the NPCs know about everyone within 30 m, but only people within 10 m can answer or join. The others are named to the NPCs as *nearby, but can't join in*, so nobody waits for them to answer. Walk closer and they can join.
 - **Several people can answer one line.** Say "hello Jake and Emily" or "hello guys" and each of them answers before it's your turn again. Who has to answer is set by the talk settings (see [Talk Level](#talk-level)). When you speak to the whole group, **People Who Must Answer a Group Line** sets how many of them count as talked to (with the default talk settings, each of them must speak at least once before your turn), and people you call by name are always included. Each of them is asked to keep it short (**Skyrim Shout Group Answer Note**; empty it to send no note).
 - **Newcomers know what they heard.** **Newcomers Remember** sets what someone who joins by shouting heard before they joined.
 - **Talking to one person still works as before.** While nobody nearby could join, the person answers and then it's your turn. They use the Shout actions (see [NPC Actions](#npc-actions)), however many people are in the conversation.
@@ -2873,16 +2874,25 @@ Nobody new joins, and the people who joined by shouting leave. Everyone else sta
 
 **MCM settings (Shout Mode page)**
 
+*Who Is Nearby*: who the NPCs know is around.
+
 | Setting | Default | What it does |
 | --- | --- | --- |
-| **Hearing Distance (m)** | 20 | How far away people can be and still hear you |
-| **Most People Listed** | 30 | How many of the nearest people the Game Master can pick from, by name |
-| **Most People Described** | 6 | How many of the nearest people the Game Master knows in full: bio and memories. **0** means names only |
-| **Must Be in Sight** | Off | People nearby also need to be in sight: you can see them or they can see you |
-| **Include Followers** | On | Whether your active followers nearby can join by shouting |
-| **Show Messages** | Off | Short notes on screen about who is nearby and who joins |
+| **Hearing Distance (m)** | 20 | How far away people can be and still hear the conversation |
+| **Must Be in Sight** | Off | People also need to be in sight to count as nearby: you can see them or they can see you. Turning it on turns on **Must Be in Sight** under *Who Can Join* too |
+| **Most People Listed** | 30 | How many of the nearest people count as nearby. Those of them who can join can be picked, by name |
 
-Hearing Distance, Most People Listed and Must Be in Sight are also used by [Nearby and Random Events](#talk-nearby-and-random-events).
+*Who Can Join*: who of the people nearby can answer you or join in.
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| **Joining Distance (m)** | 20 | How far away people can be and still join. Never more than **Hearing Distance**: lowering Hearing Distance below it lowers it too |
+| **Must Be in Sight** | Off | People also need to be in sight to join: you can see them or they can see you |
+| **Include Followers** | On | Whether your active followers nearby can join by shouting. Off: the NPCs still know they're around |
+| **Most People Described** | 6 | How many of the nearest people who can join the Game Master knows in full: bio and memories. **0** means names only |
+| **Show Messages** | Off | Short notes on screen about who can join and who joins |
+
+With the defaults, everyone nearby can join, as before the two were set apart. *Who Can Join* and **Most People Listed** also decide who [Nearby and Random Events](#talk-nearby-and-random-events) can be about.
 
 **Mantella settings (Conversation page → Shout)**
 
@@ -2896,7 +2906,7 @@ Hearing Distance, Most People Listed and Must Be in Sight are also used by [Near
 
 ### Where to find it
 
-In game: **Shout** / **Private** on the [Conversation Wheel](#conversation-wheel) during a conversation. **MCM → Mantella → Shout Mode** for who counts as nearby.
+In game: **Shout** / **Private** on the [Conversation Wheel](#conversation-wheel) during a conversation. **MCM → Mantella → Shout Mode** for who counts as nearby and who can join.
 
 **Conversation** page (below the live conversation) → **Shout** section: **Use its own settings** and its talk settings, **Max NPC Turns per Player Turn**, **Most Replies per Person**, **Most People in Conversation**, **People Who Must Answer a Group Line** and **Newcomers Remember**. **All Conversations** section → **Game Master Spoken To Threshold**.
 
@@ -3303,7 +3313,7 @@ When you pick one:
 1. The NPCs stop, like [Interrupt](#interrupt-hotkey).
 2. With **Ask for a Hint** on, a text box asks what you'd like to happen, for example *a thief grabs her purse*. Cancel it or leave it empty for a surprise. Only the event generator sees the hint.
 3. The event is written and added to the conversation as an in-game event, so everyone present knows it happened and remembers it. It shows as an **Event** row in the [Live Conversation Editor](#live-conversation-editor).
-4. A message box shows what happened (**Show What Happened**). The game is paused until you close it, and Mantella already writes the reactions while you read.
+4. A message box shows what happened (**Show What Happened**). The game is paused until you close it. While you read, Mantella picks who reacts, anyone who joins is added, and the first reaction is written, so it plays as soon as you close the box. People who join walk over once it is closed.
 5. The Game Master picks who reacts first. You are only picked if the event is aimed at you. After a Nearby or Random Event, the people it is about join, even if the conversation is already full.
 
 You can be on the receiving end of an event (*a stranger bumps into you*), but the event generator never writes what you do, say or feel.
@@ -3317,7 +3327,7 @@ You can be on the receiving end of an event (*a stranger bumps into you*), but t
 | **Most People Described** | – | 6 | 6 | How many of the nearest people the event generator gets the bios and memories of. **0** means names only |
 | **Include Followers** | – | On | On | Whether the event can be about your followers nearby who aren't in the conversation |
 
-Who counts as nearby comes from the [Shout](#shout) MCM page: **Hearing Distance**, **Must Be in Sight** and **Most People Listed**.
+Who an event can be about comes from the [Shout](#shout) MCM page: *Who Can Join* (**Joining Distance** and **Must Be in Sight**) and **Most People Listed**. The people an event is about join the conversation, so it only picks people who can join.
 
 **Mantella settings (Conversation page → Conversation Event, Nearby Event and Random Event)**
 

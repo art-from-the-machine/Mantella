@@ -18,6 +18,8 @@ class sentence_generation_settings:
         self.__current_text_state: MarkedTextStateEnum = MarkedTextStateEnum.UNMARKED
         self.__current_speaker: Character = current_speaker
         self.__stop_generation: bool = False
+        # Only one person speaks (the Game Master's pick), and the model began writing for someone else: the reply stops there, without reading on
+        self.switched_away: bool = False
         self.speech_cap_reached: bool = False
         self.suppress_thought: bool = False
         self.vision_requested: bool = False # The NPC used Look: the reply is asked for again, with a screenshot

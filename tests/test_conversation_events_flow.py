@@ -186,7 +186,8 @@ class FakeGame:
         self.joined: list[Person] = [] # Everyone who joined by shouting, also after the conversation ended
         self.cant_join: list[str] = [] # The names of people nearby who can't be added, e.g. as they are in a scene
         self.becomes_busy: dict[str, str] = {} # By name: who turns busy (why) when asked to join, e.g. a scene starts for them
-        self.busy: dict[str, str] = {} # By name: who is nearby but busy (why), so FindNearbyAndBusy lists them apart
+        self.busy: dict[str, str] = {} # By name: who is nearby but busy (why), so FindNearbyForShout lists them apart
+        self.out_of_reach: dict[str, str] = {} # By name: who is nearby (Who Is Nearby) but can't join (why: Who Can Join keeps them out), listed apart too
         self.event_line = 0 # How many lines had been spoken when the last event happened
         self.start_takes_line = True # The init reply said Mantella takes a typed line said to the room with the start (KEY_STARTTAKESLINE)
         self.request_types: list[str] = [] # Every request sent, in order
@@ -261,7 +262,8 @@ class FakeGame:
 
     def shout_nearby(self) -> list[Person]:
         """MantellaShout.FindNearby: who is around and not in the conversation, nearest first"""
-        return sorted((p for p in self.around if p not in self.participants and p.name not in self.busy), key=lambda p: p.distance)
+        return sorted((p for p in self.around if p not in self.participants and p.name not in self.busy and p.name not in self.out_of_reach),
+                      key=lambda p: p.distance)
 
     def add_shout_values(self, request: dict[str, Any], waits_for_scan: bool = False):
         """AddShoutValues. Right after Shout was switched on, who is nearby is still being looked for: the request goes without it,
@@ -279,6 +281,9 @@ class FakeGame:
         if self.busy:
             request[comm_consts.KEY_SHOUT_BUSY_NAMES] = list(self.busy)
             request[comm_consts.KEY_SHOUT_BUSY_REASONS] = list(self.busy.values())
+        if self.out_of_reach:
+            request[comm_consts.KEY_SHOUT_CANTJOIN_NAMES] = list(self.out_of_reach)
+            request[comm_consts.KEY_SHOUT_CANTJOIN_REASONS] = list(self.out_of_reach.values())
         new = [p for p in nearby[:self.shout_settings[comm_consts.KEY_SHOUT_MAXDESCRIBED]] if p not in self.shout_sent]
         if new:
             request[comm_consts.KEY_SHOUT_NEARBY_ACTORS] = [p.actor() for p in new]
@@ -1211,6 +1216,23 @@ def test_someone_busy_is_named_as_busy_to_the_npcs_and_never_offered_to_the_game
     choices = len(model.game_master_choices)
     model.picks = [] # The first choice, or the player once offered
     game.say("Ysolda is right there.")
+    assert all(YSOLDA.name not in offered for offered in model.game_master_choices[choices:])
+
+
+def test_someone_nearby_who_cant_join_is_named_to_the_npcs_and_never_offered_to_the_game_master(game: FakeGame, model: FakeModel):
+    """Who Is Nearby reaches farther than Who Can Join: Ysolda is within Hearing Distance but past Joining Distance. Hulda's prompt
+    says Ysolda is there but can't join, and the Game Master is never offered her"""
+    game.start(HULDA)
+    game.set_shout(True)
+    game.out_of_reach = {YSOLDA.name: "too far away (25 m)"}
+    since = len(game.lines)
+    choices = len(model.game_master_choices)
+    model.picks = [HULDA.name]
+    game.say("Is that Ysolda over there?")
+
+    assert game.shout_joiners == []
+    assert speakers(game, since) == [HULDA.name]
+    assert "Ysolda (nearby, but can" in model.npc_requests[-1] # The apostrophe that follows is escaped in the request's text
     assert all(YSOLDA.name not in offered for offered in model.game_master_choices[choices:])
     assert not model.mistakes
 

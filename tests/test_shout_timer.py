@@ -4,7 +4,7 @@ import logging
 import pytest
 
 from src.conversation import shout_timer
-from src.conversation.shout_timer import ShoutTimer, game_step_lines, log_game_timings
+from src.conversation.shout_timer import FirstLineTimer, ShoutTimer, game_step_lines, log_game_timings
 from src.http.communication_constants import communication_constants as comm_consts
 
 LOGGER = "mantella.timings"
@@ -247,3 +247,128 @@ def test_a_spoken_line_stops_the_last_wait_until_the_player_has_spoken(clock, fu
     manager._GameStateManager__talk.is_stopping = False
     manager.player_input({comm_consts.KEY_REQUESTTYPE: comm_consts.KEY_REQUESTTYPE_PLAYERINPUT, comm_consts.KEY_REQUESTTYPE_PLAYERINPUT: ""})
     assert not state.timer.is_running
+
+
+def first_line_summaries(caplog, title):
+    return [r.getMessage() for r in caplog.records if r.name == LOGGER and r.getMessage().startswith(title + ":")]
+
+
+def test_an_npc_event_is_timed_from_the_check_to_the_first_line(clock, full):
+    timer = FirstLineTimer()
+    timer.started("NPC Event", "the check", shout_timer.GAME_CHECK_READY, 800) # The game took 0.8 s to get the check ready
+    clock.now += 4.0
+    timer.answered("Mantella: writing the scene", True, "no scene", is_check=True)
+    clock.now += 1.5
+    timer.start_arrived(True)
+    clock.now += 1.0
+    timer.start_replied(reply(comm_consts.KEY_REPLYTTYPE_STARTCONVERSATIONCOMPLETED))
+    clock.now += 0.2
+    timer.request_arrived(comm_consts.KEY_REQUESTTYPE_CONTINUECONVERSATION)
+    clock.now += 2.0
+    timer.reply_sent(npc_line("Yrsa"), "Yuji")
+    [summary] = first_line_summaries(full, "NPC Event")
+    assert summary.startswith("NPC Event: 9.50 s from the check to the first line (Yrsa speaks)")
+    for step in ["Game: getting the check ready: 0.80 s", "Mantella: writing the scene: 4.00 s", "Game: starting the conversation: 1.50 s",
+                 "Mantella: starting the conversation: 1.00 s", "Game: asking for the first line: 0.20 s",
+                 "Mantella: writing and voicing the first line: 2.00 s"]:
+        assert step in summary
+    assert not timer.is_running
+
+
+def test_reading_what_happened_is_the_players_time_not_the_games(clock, full):
+    """With Show What Happened, the game waits for the box to close before asking for the first line. Mantella wrote the line meanwhile"""
+    timer = FirstLineTimer()
+    timer.started("NPC Event", "the check", shout_timer.GAME_CHECK_READY, 2000)
+    clock.now += 3.0
+    timer.answered("Mantella: writing the scene", True, "no scene", is_check=True)
+    clock.now += 1.5
+    timer.start_arrived(True)
+    clock.now += 0.5
+    timer.start_replied(reply(comm_consts.KEY_REPLYTTYPE_STARTCONVERSATIONCOMPLETED))
+    clock.now += 17.0
+    timer.request_arrived(comm_consts.KEY_REQUESTTYPE_CONTINUECONVERSATION, 16800) # The box was open 16.8 s of it
+    clock.now += 0.1
+    timer.reply_sent(npc_line("Joanne"), "Yuji")
+    [summary] = first_line_summaries(full, "NPC Event")
+    assert summary.startswith("NPC Event: 24.10 s from the check to the first line (Joanne speaks)")
+    assert "You: reading what happened (Show What Happened): 16.80 s" in summary
+    assert "Game: asking for the first line: 0.20 s" in summary
+    assert "The game took 3.70 s of it, Mantella 3.60 s, and you read for 16.80 s" in summary
+    assert "Slowest: writing the scene (3.00 s), getting the check ready (2.00 s), starting the conversation (1.50 s)" in summary
+
+
+def test_the_reading_time_is_never_an_error():
+    assert shout_timer.reading_ms({comm_consts.KEY_GAME_READING_MS: "not a number"}) == 0
+    assert shout_timer.reading_ms({comm_consts.KEY_GAME_READING_MS: -5}) == 0
+    assert shout_timer.reading_ms({}) == 0
+
+
+def test_a_check_that_brings_nobody_is_summed_up_at_its_answer(clock, full):
+    timer = FirstLineTimer()
+    timer.started("NPC Initiative", "the check", shout_timer.GAME_CHECK_READY, 300)
+    clock.now += 1.0
+    timer.answered("Mantella: deciding who approaches", False, "nobody approaches", is_check=True)
+    [summary] = first_line_summaries(full, "NPC Initiative")
+    assert summary.startswith("NPC Initiative: 1.30 s from the check to its answer (nobody approaches)")
+
+
+def test_another_start_after_a_check_isnt_timed_as_its_start(clock, full):
+    """The game couldn't start the scene, and the player started a conversation of their own"""
+    timer = FirstLineTimer()
+    timer.started("NPC Event", "the check", shout_timer.GAME_CHECK_READY, 0)
+    timer.answered("Mantella: writing the scene", True, "no scene", is_check=True)
+    timer.start_arrived(False)
+    assert not timer.is_running
+    timer.start_replied(reply(comm_consts.KEY_REPLYTTYPE_STARTCONVERSATIONCOMPLETED))
+    timer.request_arrived(comm_consts.KEY_REQUESTTYPE_CONTINUECONVERSATION)
+    timer.reply_sent(npc_line("Hulda"), "Yuji")
+    assert not first_line_summaries(full, "NPC Event")
+
+
+def test_an_event_is_timed_until_the_first_reaction_or_the_players_turn(clock, full):
+    timer = FirstLineTimer()
+    timer.started("Nearby Event", "the event", shout_timer.GAME_EVENT_READY, 400)
+    clock.now += 3.0
+    timer.answered("Mantella: writing what happens", True, "nothing happened", is_check=False)
+    clock.now += 5.0
+    timer.request_arrived(comm_consts.KEY_REQUESTTYPE_CONTINUECONVERSATION, 4600) # The player read what happened for 4.6 s of it
+    clock.now += 0.5
+    timer.reply_sent(reply(comm_consts.KEY_REPLYTYPE_PLAYERTALK), "Yuji") # The Game Master picked the player to react first
+    [summary] = first_line_summaries(full, "Nearby Event")
+    assert summary.startswith("Nearby Event: 8.90 s from the event to the first line (your turn first)")
+    assert "You: reading what happened (Show What Happened): 4.60 s" in summary
+    assert "Game: asking to go on after the event: 0.40 s" in summary
+    assert "The game took 0.80 s of it, Mantella 3.50 s, and you read for 4.60 s" in summary
+
+
+def test_people_join_while_the_player_reads_and_only_the_wait_after_is_theirs(clock, full):
+    timer = FirstLineTimer()
+    timer.started("Nearby Event", "the event", shout_timer.GAME_EVENT_READY, 400)
+    clock.now += 3.0
+    timer.answered("Mantella: writing what happens", True, "nothing happened", is_check=False)
+    clock.now += 0.1
+    timer.request_arrived(comm_consts.KEY_REQUESTTYPE_CONTINUECONVERSATION)
+    clock.now += 0.5
+    timer.reply_sent(reply(comm_consts.KEY_REPLYTYPE_SHOUT_ADDACTOR), "Yuji")
+    clock.now += 1.0
+    timer.request_arrived(comm_consts.KEY_REQUESTTYPE_CONTINUECONVERSATION)
+    clock.now += 0.6
+    timer.reply_sent(reply(comm_consts.KEY_REPLYTYPE_NPCTALK), "Yuji")
+    clock.now += 3.0
+    timer.request_arrived(comm_consts.KEY_REQUESTTYPE_CONTINUECONVERSATION, 2950)
+    clock.now += 0.2
+    timer.reply_sent(npc_line("Sven"), "Yuji")
+    [summary] = first_line_summaries(full, "Nearby Event")
+    assert summary.startswith("Nearby Event: 8.80 s from the event to the first line (Sven speaks)")
+    assert "Game: asking to go on after the event: 0.10 s" in summary
+    assert "Game: adding who joined: 1.00 s" in summary
+    assert "You: reading what happened (Show What Happened): 2.95 s" in summary
+    assert "Game: getting its next request ready: 0.05 s" in summary
+    assert "The game took 1.55 s of it, Mantella 4.30 s, and you read for 2.95 s" in summary
+
+
+def test_nothing_is_timed_unless_the_timings_log_is_at_full(clock, caplog):
+    caplog.set_level(logging.INFO, logger=LOGGER)
+    timer = FirstLineTimer()
+    timer.started("NPC Event", "the check", shout_timer.GAME_CHECK_READY, 500)
+    assert not timer.is_running

@@ -683,14 +683,58 @@ def test_a_line_cut_short_as_the_npc_speaks_for_the_player_still_does_its_action
     assert game.lines_of(HULDA.name) == ["Of course."]
 
 
-def test_in_game_master_mode_an_npc_speaking_for_another_still_does_its_actions(game: ActionGame, model: ScriptedModel, advanced: ConfigLoader):
+def test_in_game_master_mode_the_reply_ends_where_the_npc_speaks_for_another(game: ActionGame, model: ScriptedModel, advanced: ConfigLoader):
+    # The rest of the reply isn't read for the actions picked after it: it is the other person's text, and reading it took as long as the
+    # model took to write it all. What was said before the switch is kept, and not asked for again
     game.start(HULDA, MIKAEL)
     model.picks = [HULDA.name]
     model.lines = [(f"I'll wait here. {MIKAEL.name}: And I'll come along.", picks(("Wait", {})))]
     game.say("Hulda, wait here.")
-    assert {"identifier": WAIT, "arguments": {"source": [HULDA.name]}} in game.npc_actions
+    assert {"identifier": WAIT, "arguments": {"source": [HULDA.name]}} not in game.npc_actions
     assert game.lines_of(HULDA.name) == ["I'll wait here."]
     assert "And I'll come along." not in [line for _, line in game.lines] # Mikael's line, written by Hulda's reply, is never said
+    assert "(Hulda speaks next.)" not in " ".join(model.npc_requests)
+
+
+@pytest.mark.parametrize("with_tools", [False, True])
+def test_in_game_master_mode_a_reply_that_starts_with_another_persons_line_is_asked_for_again_once(with_tools: bool, game: ActionGame,
+                                                                                                 model: ScriptedModel, default_config: ConfigLoader):
+    if with_tools:
+        default_config.advanced_actions_enabled = True
+    game.start(HULDA, MIKAEL)
+    model.picks = [HULDA.name]
+    model.lines = [f"{MIKAEL.name}: And I'll come along.", "I'll wait here."]
+    game.say("Hulda, wait here.")
+    assert game.lines_of(HULDA.name)[0] == "I'll wait here."
+    assert "And I'll come along." not in [line for _, line in game.lines]
+    assert "(Hulda speaks next.)" not in model.npc_requests[0] # After the player's line, nothing said whose turn it was
+    assert "(Hulda speaks next.)" in model.npc_requests[1] # Asked again, told whose line it is
+
+
+def test_with_a_separate_model_a_reply_that_starts_with_another_persons_line_is_still_asked_for_again(game: ActionGame, model: ScriptedModel,
+                                                                                                   advanced: ConfigLoader, manager: GameStateManager):
+    # The action the separate model picked is sent before the line, without words: it doesn't count as having written something
+    advanced.advanced_actions_own_model = True
+    manager._GameStateManager__chat_manager._ChatManager__get_advanced_actions_client = lambda: model
+    game.start(HULDA, MIKAEL)
+    model.picks = [HULDA.name]
+    model.own_model_picks = [picks(("Wait", {}))]
+    model.lines = [f"{MIKAEL.name}: And I'll come along.", "I'll wait here."]
+    game.say("Hulda, wait here.")
+    assert game.npc_actions == [{"identifier": WAIT, "arguments": {"source": [HULDA.name]}}] # Done once
+    assert game.lines_of(HULDA.name)[0] == "I'll wait here."
+    assert "(Hulda speaks next.)" in model.npc_requests[1]
+
+
+def test_in_game_master_mode_a_reply_is_asked_for_again_only_once(game: ActionGame, model: ScriptedModel):
+    game.start(HULDA, MIKAEL)
+    model.picks = [HULDA.name, MIKAEL.name]
+    model.lines = [f"{MIKAEL.name}: One.", f"{MIKAEL.name}: Two.", "Then I'll go."]
+    game.say("Hulda, wait here.")
+    assert game.lines_of(HULDA.name) == [] # Said nothing, and the Game Master moved on
+    assert game.lines_of(MIKAEL.name)[0] == "Then I'll go."
+    assert "Roleplay as Mikael" in model.npc_requests[2]
+    assert not any(line in ("One.", "Two.") for _, line in game.lines)
 
 
 def test_in_game_master_mode_the_wait_for_the_answer_starts_once_the_action_reaches_the_game(game: ActionGame, model: ScriptedModel,

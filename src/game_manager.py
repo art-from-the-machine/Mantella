@@ -34,7 +34,7 @@ from src.games import new_npc_bios
 from src.llm.sonnet_cache_connector import SonnetCacheConnector
 from src.llm import player2
 from src.quest_tags.tracker import QuestTagTracker
-from src.conversation.shout_timer import ShoutTimer
+from src.conversation.shout_timer import FirstLineTimer, ShoutTimer, GAME_CHECK_READY, GAME_EVENT_READY, reading_ms, request_ready_ms
 from src.heard_lines.heard_lines_receiver import GameHeardLinesReceiver, HeardLinesReceiver
 from src.heard_lines.heard_lines_store import HeardLinesStore, JsonHeardLinesStore
 from src.heard_lines.heard_lines_text import HeardLinesText, PlainHeardLinesText
@@ -551,6 +551,14 @@ class GameStateManager:
     ###### react to calls from the game #######
     @utils.time_it
     def start_conversation(self, input_json: dict[str, Any], ends_before: int | None = None) -> dict[str, Any]:
+        """See __start_conversation"""
+        is_after_check = bool(input_json.get(comm_consts.KEY_STARTCONVERSATION_NPCINITIATIVE)) or bool(input_json.get(comm_consts.KEY_NPCEVENT_ID))
+        self.__first_line_timer().start_arrived(is_after_check)
+        reply = self.__start_conversation(input_json, ends_before)
+        self.__first_line_timer().start_replied(reply)
+        return reply
+
+    def __start_conversation(self, input_json: dict[str, Any], ends_before: int | None = None) -> dict[str, Any]:
         """
         Args:
             ends_before (int | None): ends_requested when the request arrived. Those ends are for the conversation before, which ends here
@@ -713,6 +721,15 @@ class GameStateManager:
         if not is_plain:
             self.__start_line_reply = reply
 
+    def __first_line_timer(self) -> FirstLineTimer:
+        """Timings log at Full: from an NPC Initiative or NPC Event check, or a Conversation, Nearby or Random Event, to the first line it
+        brings. Made on first use"""
+        timer = getattr(self, "_GameStateManager__first_line_timer_made", None)
+        if timer is None:
+            timer = FirstLineTimer()
+            self.__first_line_timer_made = timer
+        return timer
+
     def __shout_timer(self) -> ShoutTimer | None:
         """Timings log at Full: the timer of the wait for the first answer while shouting. None while not shouting"""
         from src.conversation.bystanders import ShoutState
@@ -734,11 +751,14 @@ class GameStateManager:
         # Taken first: when nobody answers a line said to the room, the conversation is gone by the time the reply goes out
         timer = self.__shout_timer()
         player_name = self.__player_name()
+        request_type = str(input_json.get(comm_consts.KEY_REQUESTTYPE, ""))
         if timer:
-            timer.request_arrived(str(input_json.get(comm_consts.KEY_REQUESTTYPE, "")))
+            timer.request_arrived(request_type)
+        self.__first_line_timer().request_arrived(request_type, reading_ms(input_json))
         reply = self.__continue_conversation(input_json)
         if timer and timer.is_running:
             timer.reply_sent(reply, player_name)
+        self.__first_line_timer().reply_sent(reply, player_name)
         return reply
 
     def __continue_conversation(self, input_json: dict[str, Any]) -> dict[str, Any]:
@@ -842,6 +862,7 @@ class GameStateManager:
 
     @utils.time_it
     def player_input(self, input_json: dict[str, Any]) -> dict[str, Any]:
+        self.__first_line_timer().stop() # The player spoke first: what follows is their line's
         self.__take_heard_lines(input_json, self.__talk)
         if(not self.__talk ):
             return self.error_message("No running conversation.")
@@ -864,6 +885,15 @@ class GameStateManager:
         return reply
 
     def conversation_event(self, input_json: dict[str, Any]) -> dict[str, Any]:
+        """See __conversation_event"""
+        kind = str(input_json.get(comm_consts.KEY_EVENT_KIND, "")).lower()
+        title = {"conversation": "Conversation Event", "nearby": "Nearby Event"}.get(kind, "Random Event")
+        self.__first_line_timer().started(title, "the event", GAME_EVENT_READY, request_ready_ms(input_json))
+        reply = self.__conversation_event(input_json)
+        self.__first_line_timer().answered("Mantella: writing what happens", bool(reply.get(comm_consts.KEY_EVENT_RESULT)), "nothing happened", is_check=False)
+        return reply
+
+    def __conversation_event(self, input_json: dict[str, Any]) -> dict[str, Any]:
         """Conversation, Nearby and Random Events, picked on the Conversation Wheel during the player's turn. The event generator writes
         something that happens, which is added to the conversation as narration. Then the Game Master picks who reacts first.
         Needs Game Master Mode. Uses the NPC Event Generator model, also when NPC Events are off.
@@ -1100,6 +1130,7 @@ class GameStateManager:
 
     @utils.time_it
     def end_conversation(self, input_json: dict[str, Any]) -> dict[str, Any]:
+        self.__first_line_timer().stop()
         self.__ends_handled = self.__ends_requested
         if(self.__talk):
             self.__talk.end()
@@ -1113,6 +1144,14 @@ class GameStateManager:
         return {comm_consts.KEY_REPLYTYPE: comm_consts.KEY_REPLYTYPE_ENDCONVERSATION}
 
     def npc_initiative_check(self, input_json: dict[str, Any]) -> dict[str, Any]:
+        """See __npc_initiative_check"""
+        self.__first_line_timer().started("NPC Initiative", "the check", GAME_CHECK_READY, request_ready_ms(input_json))
+        reply = self.__npc_initiative_check(input_json)
+        self.__first_line_timer().answered("Mantella: deciding who approaches", bool(reply.get(comm_consts.KEY_NPCINITIATIVE_CHOSEN_REFID)),
+                                         "nobody approaches", is_check=True)
+        return reply
+
+    def __npc_initiative_check(self, input_json: dict[str, Any]) -> dict[str, Any]:
         """Decides whether one of the nearby NPCs in the request walks up to the player and starts a conversation.
         Runs alongside the other requests. Starting a conversation cancels it.
         Never replies with an error: any failure means nobody (refid 0)"""
@@ -1228,6 +1267,7 @@ class GameStateManager:
         if comm_consts.KEY_SHOUT_NEARBY_REFIDS in input_json:
             shout_state.update_nearby(self.__label_nearby(input_json[comm_consts.KEY_SHOUT_NEARBY_REFIDS], input_json.get(comm_consts.KEY_SHOUT_NEARBY_NAMES, [])))
             shout_state.update_busy(input_json.get(comm_consts.KEY_SHOUT_BUSY_NAMES, []), input_json.get(comm_consts.KEY_SHOUT_BUSY_REASONS, []))
+            shout_state.update_cant_join(input_json.get(comm_consts.KEY_SHOUT_CANTJOIN_NAMES, []), input_json.get(comm_consts.KEY_SHOUT_CANTJOIN_REASONS, []))
         elif is_switched_on:
             shout_state.is_nearby_known = False
         failed_refids = input_json.get(comm_consts.KEY_SHOUT_ADDFAILED_REFIDS, [])
@@ -1253,6 +1293,13 @@ class GameStateManager:
                 for label, c in label_candidates(candidates).items()]
 
     def npc_event_check(self, input_json: dict[str, Any]) -> dict[str, Any]:
+        """See __npc_event_check"""
+        self.__first_line_timer().started("NPC Event", "the check", GAME_CHECK_READY, request_ready_ms(input_json))
+        reply = self.__npc_event_check(input_json)
+        self.__first_line_timer().answered("Mantella: writing the scene", bool(reply.get(comm_consts.KEY_NPCEVENT_ID)), "no scene", is_check=True)
+        return reply
+
+    def __npc_event_check(self, input_json: dict[str, Any]) -> dict[str, Any]:
         """Asks the event generator to invent a scene between some of the NPCs near the player.
         The request names everyone nearby (NPC Event Hearing Distance, at most Most People Listed), nearest first. Only the nearest
         (Most People Described) are also sent in full, so only they get their bios and memories in the generator's prompt.

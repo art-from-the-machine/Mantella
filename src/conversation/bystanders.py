@@ -12,6 +12,7 @@ if TYPE_CHECKING:
 
 NOBODY_NEARBY = "nobody"
 BUSY_NEARBY = "{name} (busy right now and can't join in)" # In {nearby}: someone there who can hear, but can't talk now
+CANT_JOIN_NEARBY = "{name} (nearby, but can't join in)" # In {nearby}: someone there who can hear, but whom the Shout Mode page's Who Can Join keeps out
 SHOUT_NEARBY_CRITERIA = "skyrim_shout_decision_nearby_criteria"
 
 # Newcomers Remember (Conversation page): what someone who joins by shouting heard before they joined
@@ -19,6 +20,11 @@ NEWCOMERS_REMEMBER_SINCE_SHOUT = 0 # Everything since the player started shoutin
 NEWCOMERS_REMEMBER_LAST_LINE = 1 # Only the player's last line and what was said after it
 NEWCOMERS_REMEMBER_EVERYTHING = 2 # The whole conversation
 NEWCOMERS_REMEMBER_CHOICES = (NEWCOMERS_REMEMBER_SINCE_SHOUT, NEWCOMERS_REMEMBER_LAST_LINE, NEWCOMERS_REMEMBER_EVERYTHING)
+
+
+def _names_with_reasons(names: list[Any], reasons: list[Any]) -> list[tuple[str, str]]:
+    """(name, why) for each name the game sent, without empty names. reasons is in the same order and may be shorter"""
+    return [(str(name), str(reasons[index]) if index < len(reasons) else "") for index, name in enumerate(names) if str(name).strip()]
 
 
 @dataclass
@@ -96,6 +102,8 @@ class Bystanders:
     logged_nearby: list[str] | None = None # None until first logged, so "nobody" is logged too
     busy: list[tuple[str, str]] = field(default_factory=list) # (name, why) of the people nearby who are busy: in a scene or in game dialogue with the player
     logged_busy: list[str] = field(default_factory=list, repr=False)
+    cant_join: list[tuple[str, str]] = field(default_factory=list) # (name, why) of the people nearby who can hear but can't join: too far for Joining Distance, out of sight, a follower
+    logged_cant_join: list[str] = field(default_factory=list, repr=False)
     is_nearby_known: bool = True # False right after Shout was switched on, until the game sends who is nearby: it is still looking
     logged_looking: bool = field(default=False, repr=False) # "still looking" was logged
 
@@ -127,7 +135,17 @@ class Bystanders:
         Args:
             reasons (list[Any]): in the same order, why each is busy, as the game words it. Only logged
         """
-        self.busy = [(str(name), str(reasons[index]) if index < len(reasons) else "") for index, name in enumerate(names) if str(name).strip()]
+        self.busy = _names_with_reasons(names, reasons)
+
+    def update_cant_join(self, names: list[Any], reasons: list[Any]):
+        """The people nearby the game found who can hear the conversation but can't join it: the Shout Mode page's Who Is Nearby reaches them,
+        Who Can Join doesn't (too far for Joining Distance, out of sight, or a follower with Include Followers off). The Game Master never picks
+        them. The NPCs' prompts name them as unable to join ({nearby}), so nobody waits for them to answer. Replaces the list from the last request
+
+        Args:
+            reasons (list[Any]): in the same order, why each can't join, as the game words it. Only logged
+        """
+        self.cant_join = _names_with_reasons(names, reasons)
 
     def present_nearby(self) -> list[EventPerson]:
         """The nearby people who are still near the conversation"""
@@ -164,6 +182,12 @@ class Bystanders:
         if logged_busy != self.logged_busy:
             self.logged_busy = logged_busy
             log.info(f"{self.LOG_PREFIX}: busy nearby now, they can hear but can't join: {', '.join(logged_busy) or NOBODY_NEARBY}")
+        taken_names |= {name.lower() for name, _why in busy}
+        cant_join = [(name, why) for name, why in self.cant_join if name.lower() not in taken_names]
+        logged_cant_join = sorted(f"{name} ({why})" if why else name for name, why in cant_join)
+        if logged_cant_join != self.logged_cant_join:
+            self.logged_cant_join = logged_cant_join
+            log.info(f"{self.LOG_PREFIX}: nearby now but can't join, they can hear: {', '.join(logged_cant_join) or NOBODY_NEARBY}")
         if not self.is_nearby_known:
             # Nobody can be picked yet, but that doesn't mean nobody is there
             if not self.logged_looking:
@@ -172,7 +196,8 @@ class Bystanders:
         elif sorted(names) != self.logged_nearby: # Logged when someone comes or goes, not each time people move and the order changes
             self.logged_nearby = sorted(names)
             log.info(f"{self.LOG_PREFIX}: nearby now: {', '.join(names) or NOBODY_NEARBY}")
-        return ", ".join(names + [BUSY_NEARBY.format(name=name) for name, _why in busy]) or NOBODY_NEARBY
+        return ", ".join(names + [BUSY_NEARBY.format(name=name) for name, _why in busy]
+                         + [CANT_JOIN_NEARBY.format(name=name) for name, _why in cant_join]) or NOBODY_NEARBY
 
     def nearby_criteria(self, config: ConfigLoader, is_said_to_room: bool = False) -> tuple[str, str, set[str]]:
         """The decision model's criteria for choosing someone nearby: (prompt type, text, the conditions of its conditional blocks that are true)

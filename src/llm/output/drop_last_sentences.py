@@ -30,6 +30,10 @@ class drop_last_sentences_buffer:
             return self.__held.pop(0)
         return None
 
+    def is_holding(self) -> bool:
+        """Whether sentences are held back, not yet emitted"""
+        return bool(self.__held)
+
     def flush(self) -> list[SentenceContent]:
         """Drop held sentences, keeping one if nothing has been emitted yet."""
         to_emit: list[SentenceContent] = []

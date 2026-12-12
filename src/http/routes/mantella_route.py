@@ -302,11 +302,13 @@ class mantella_route(routeable):
         with self.__request_lock: # Only held to check the settings, which this may reload
             game = self.__game if self._can_route_be_used() else None
         self._log_received(received_json)
+        log_game_timings(received_json)
         if not game:
             game_master_log.error("NPC Initiative check skipped: MantellaSoftware settings faulty. Please check MantellaSoftware's window or log.")
             reply = {comm_consts.KEY_REPLYTYPE: comm_consts.KEY_REPLYTYPE_NPCINITIATIVE, comm_consts.KEY_NPCINITIATIVE_CHOSEN_REFID: 0}
         else:
             reply = game.npc_initiative_check(received_json)
+        reply[comm_consts.KEY_TIMINGS_FULL] = is_timings_full() # So the next check is measured, also before any conversation
         self._log_sent(reply)
         return reply
 
@@ -315,11 +317,13 @@ class mantella_route(routeable):
         with self.__request_lock: # Only held to check the settings, which this may reload
             game = self.__game if self._can_route_be_used() else None
         self._log_received(received_json)
+        log_game_timings(received_json)
         if not game:
             game_master_log.error("NPC Event check skipped: MantellaSoftware settings faulty. Please check MantellaSoftware's window or log.")
             reply = {comm_consts.KEY_REPLYTYPE: comm_consts.KEY_REPLYTYPE_NPCEVENT, comm_consts.KEY_NPCEVENT_ID: 0, comm_consts.KEY_NPCEVENT_PARTICIPANT_REFIDS: []}
         else:
             reply = game.npc_event_check(received_json)
+        reply[comm_consts.KEY_TIMINGS_FULL] = is_timings_full() # So the next check is measured, also before any conversation
         self._log_sent(reply)
         return reply
 
@@ -369,8 +373,10 @@ class mantella_route(routeable):
                             reply = self.__game.end_conversation(received_json)
                         case comm_consts.KEY_REQUESTTYPE_QUESTCHECKLIST:
                             reply = self.__game.quest_check_list()
+                            reply[comm_consts.KEY_TIMINGS_FULL] = is_timings_full() # Sent when a save loads: the checks before any conversation are measured
                         case comm_consts.KEY_REQUESTTYPE_VOICECLIP_SAVELOADED:
-                            reply = {comm_consts.KEY_REPLYTYPE: comm_consts.KEY_REPLYTYPE_VOICECLIP_SAVELOADED}
+                            reply = {comm_consts.KEY_REPLYTYPE: comm_consts.KEY_REPLYTYPE_VOICECLIP_SAVELOADED,
+                                     comm_consts.KEY_TIMINGS_FULL: is_timings_full()} # Sent when a save loads: the checks before any conversation are measured
                         case _:
                             reply = self.error_message(f"Request type '{request_type}' was not recognized")
                 except Exception:

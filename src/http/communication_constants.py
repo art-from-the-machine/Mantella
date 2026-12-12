@@ -73,6 +73,8 @@ class communication_constants:
     KEY_SHOUT_NEARBY_ACTORS: str = PREFIX + "shout_nearby_actors" # Full actor settings, sent once for each person who is new to the list
     KEY_SHOUT_BUSY_NAMES: str = PREFIX + "shout_busy_names" # Nearby but busy (in a scene, in game dialogue with the player): they can hear, but can't join now. Missing when nobody is
     KEY_SHOUT_BUSY_REASONS: str = PREFIX + "shout_busy_reasons" # In the same order: why, as the game words it. Only logged
+    KEY_SHOUT_CANTJOIN_NAMES: str = PREFIX + "shout_cant_join_names" # Nearby by the Shout Mode page's Who Is Nearby, but Who Can Join keeps them out (too far, out of sight, a follower). Missing when nobody is
+    KEY_SHOUT_CANTJOIN_REASONS: str = PREFIX + "shout_cant_join_reasons" # In the same order: why, as the game words it. Only logged
     KEY_SHOUT_MAXDESCRIBED: str = PREFIX + "shout_max_described" # How many of the nearest people the Game Master gets the bios and memories of
     KEY_SHOUT_ADDFAILED_REFIDS: str = PREFIX + "shout_add_failed_refids" # Who of the people asked for the game could not add
     KEY_SHOUT_ADDFAILED_REASONS: str = PREFIX + "shout_add_failed_reasons" # In the same order: why, e.g. "in a scene". Only logged
@@ -84,6 +86,8 @@ class communication_constants:
     KEY_GAME_TIMINGS: str = PREFIX + "game_timings" # What each step was, in the order they ended
     KEY_GAME_TIMINGS_MS: str = PREFIX + "game_timings_ms" # In the same order: how long each took, in milliseconds
     KEY_TIMINGS_FULL: str = PREFIX + "timings_full" # In the init reply: the Timings log is at Full, so the game measures its steps. Otherwise it measures nothing
+    KEY_GAME_REQUEST_READY_MS: str = PREFIX + "game_request_ready_ms" # With an NPC Initiative or NPC Event check, or a Conversation, Nearby or Random Event: milliseconds the game took to get it ready, not counting a text box
+    KEY_GAME_READING_MS: str = PREFIX + "game_reading_ms" # With the first request after an event's Show What Happened box: milliseconds the player had it open
     KEY_GAME_LINE_READY_MS: str = PREFIX + "game_line_ready_ms" # With the player's line, or the start that leads to it: milliseconds from the player finishing it (Enter) to the request being sent
 
     # Quest tags: the game answers the checks of the quest tag conditions

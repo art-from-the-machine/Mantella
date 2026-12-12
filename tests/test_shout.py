@@ -247,6 +247,28 @@ def test_busy_people_are_replaced_by_the_next_list():
     assert state.nearby_text(config(), []) == "nobody"
 
 
+def test_people_nearby_who_cant_join_are_named_in_the_npcs_prompts_but_not_offered_to_the_game_master(caplog):
+    # Who Is Nearby reaches farther than Who Can Join: the NPCs know they are there, the Game Master never picks them
+    state = shout_state(nearby=[GUARD])
+    state.update_busy(["Ysolda"], ["in a scene"])
+    state.update_cant_join(["Mikael", "Hulda", "Ysolda"], ["too far away (25 m)", "out of sight", "too far away (30 m)"])
+    caplog.set_level(logging.DEBUG)
+    # Hulda is in the conversation, and Ysolda is already named as busy
+    assert state.nearby_text(config(), ["Hulda"]) == "Whiterun Guard, Ysolda (busy right now and can't join in), Mikael (nearby, but can't join in)"
+    state.game_master_offer = state.nearby_choices(config(), ["Hulda"], 1)
+    assert state.nearby_text(config(), ["Hulda"]) == "Whiterun Guard"
+    logged = [r.message for r in caplog.records if "can't join, they can hear" in r.message]
+    assert logged == ["Shout: nearby now but can't join, they can hear: Mikael (too far away (25 m))"]
+
+
+def test_people_who_cant_join_are_replaced_by_the_next_list():
+    state = shout_state(nearby=[])
+    state.update_cant_join(["Mikael"], ["too far away (25 m)"])
+    assert state.nearby_text(config(), []) == "Mikael (nearby, but can't join in)"
+    state.update_cant_join([], []) # He walked off
+    assert state.nearby_text(config(), []) == "nobody"
+
+
 def test_ref_id_from_the_game_refid_ignores_the_load_order():
     assert utils.mask_load_order(utils.convert_to_skyrim_hex_format(str(0x0A01B2C3))) == "01B2C3"
     assert utils.mask_load_order(utils.convert_to_skyrim_hex_format(str(0xFE000803 - 2**32))) == "000803" # FE000803 from a light plugin
