@@ -143,6 +143,8 @@ Your settings and what NPCs remember stay in `Documents\My Games\Mantella`, so t
 
 </details>
 
+And lastly, don't forget to [set up Pocket TTS](#step-4-give-npcs-their-own-voices) if you want to use it.
+
 ### The correct way of starting Mantella exe file
 **NEVER double-click the exe!** Started that way, NPCs can stay silent and their mouths don't move.
 Mantella starts by itself when you launch the game, so you never need to start `Mantella.exe` yourself. If its black window closes, or you want a fresh start, open the Mantella menu in the game (Esc → **System** → **Mod Configuration** → **Mantella** → **Advanced**) and pick **Restart Mantella.exe**. It closes the Mantella that's running and starts a new one.
