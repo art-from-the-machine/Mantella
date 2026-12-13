@@ -1028,8 +1028,9 @@ In `Documents\My Games\Mantella\data\Skyrim`. Memories are in the `conversations
 
 <details>
 <summary><b>Answers show in the black window, but NPCs are silent</b></summary>
-
-Make a new save and load it. Still silent? Check the **Text-to-Speech** tab for a message under Pocket TTS.
+1. In the game, end every Mantella conversation, unequip the Mantella spell, and save.
+2. In your mod manager, untick the Mantella mods. Load that save, make a new save, and quit.
+3. Tick the Mantella mods again and load the new save. When you see "Please save and reload to activate Mantella.", save and load once more.
 
 </details>
 
