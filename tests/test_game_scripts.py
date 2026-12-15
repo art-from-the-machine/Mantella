@@ -96,14 +96,17 @@ TIMED_SCRIPTS = ["MantellaConversation", "MantellaShout", "MantellaEquipmentDesc
 TIMING_FUNCTIONS = {"timingnow", "mssince", "settimingon", "addtiming"} # They check for Full themselves
 CLOCK_USERS_BEFORE_TIMINGS = {"oneventscan", "takeeventscan", "addingameeventwithcooldown", # Not measuring: they keep how old something is,
                               "onplayerloadgame", "onupdate", "runnpcinitiativecheck", "runnpceventcheck"} # or when the last check ran
+VOICE_CHECK_FUNCTIONS = {"checkline", "checklineend"} # Called only while the Voices log is at Full (voice checks)
 FUNCTION_START = re.compile(r"\s*(?:[\w\[\]]+\s+)?(?:function|event)\s+(\w+)", re.IGNORECASE)
-GUARD = re.compile(r"^if\s+(_?istimingon|measure)$", re.IGNORECASE)
+GUARD = re.compile(r"^if\s+(_?istimingon|measure|_?isvoicecheckon|checking)$", re.IGNORECASE) # The Timings log at Full, or the Voices log (voice checks)
 
 
 @pytest.mark.parametrize("script", TIMED_SCRIPTS)
 def test_nothing_is_measured_unless_the_timings_log_is_at_full(script):
     """Players who don't have the Timings log at Full pay nothing for it: every step added, clock read for a step, and time sent with a
-    request sits inside "if _isTimingOn" (or "if isTimingOn", "if measure"), or in the timing functions, which check it themselves"""
+    request sits inside "if _isTimingOn" (or "if isTimingOn", "if measure"), or in the timing functions, which check it themselves.
+    The same for the voice checks, which read the clock only with the Voices log at Full: inside "if _isVoiceCheckOn" (or "if checking"),
+    or in the functions only called then"""
     _scripts_or_skip()
     function = ""
     blocks: list[str] = []
@@ -122,11 +125,55 @@ def test_nothing_is_measured_unless_the_timings_log_is_at_full(script):
         elif re.match(r"else(if)?\b", lower) and blocks:
             blocks[-1] = line # Another branch: no longer the guarded one
         is_timing = "AddTiming(" in line or "GetCurrentRealTime()" in line or "KEY_GAME_LINE_READY_MS" in line or "KEY_GAME_REQUEST_READY_MS" in line
-        if not is_timing or function in TIMING_FUNCTIONS or function in CLOCK_USERS_BEFORE_TIMINGS:
+        if not is_timing or function in TIMING_FUNCTIONS or function in CLOCK_USERS_BEFORE_TIMINGS or function in VOICE_CHECK_FUNCTIONS:
             continue
         if not any(GUARD.match(block) for block in blocks):
             found.append(f"{script}.psc:{number} ({function}): {line}")
     assert not found, "Measured even when the Timings log isn't at Full:\n" + "\n".join(found)
+
+
+VOICE_CHECK_CALLS = re.compile(r"\b(CheckLine|CheckLineEnd|AddVoiceCheck|SetLineChecksOn|TakeLineReports)\(", re.IGNORECASE)
+
+
+@pytest.mark.parametrize("script", ["MantellaConversation", "MantellaListenerScript"])
+def test_voice_checks_run_only_with_the_voices_log_at_full(script):
+    """The voice checks (why NPCs are silent) cost players nothing unless the Voices log is at Full: every check, and every call to
+    MantellaSubtitles.dll's checks, sits inside "if _isVoiceCheckOn" (or "if checking", "if isOn || _isVoiceCheckOn" for the switch),
+    or in the functions only called then"""
+    _scripts_or_skip()
+    guard = re.compile(r"^if\s+(_?isvoicecheckon|checking|ison \|\| _isvoicecheckon|_haslinecheckdll)$", re.IGNORECASE)
+    function = ""
+    blocks: list[str] = []
+    found = []
+    for number, raw in enumerate(_code(script), 1):
+        line = raw.strip()
+        start = FUNCTION_START.match(raw)
+        if start and not line.lower().startswith(("endfunction", "endevent")):
+            function, blocks = start.group(1).lower(), []
+            continue
+        lower = line.lower()
+        if re.match(r"if\b", lower):
+            blocks.append(line)
+        elif re.match(r"endif\b", lower) and blocks:
+            blocks.pop()
+        elif re.match(r"else(if)?\b", lower) and blocks:
+            blocks[-1] = line
+        if not VOICE_CHECK_CALLS.search(line) or function in VOICE_CHECK_FUNCTIONS or function in {"addvoicecheck", "addvoicechecks"}:
+            continue
+        if not any(guard.match(block) for block in blocks):
+            found.append(f"{script}.psc:{number} ({function}): {line}")
+    assert not found, "Voice checks run with the Voices log below Full:\n" + "\n".join(found)
+
+
+@pytest.mark.parametrize("function", ["StartConversation", "RequestContinueConversation", "sendRequestForPlayerInput", "TrySendPendingEvent", "EndConversation"])
+def test_the_voice_checks_go_with_each_conversation_request(function):
+    """The game's voice checks go with every request of a conversation, after its early returns (they are forgotten once taken)"""
+    _scripts_or_skip()
+    body = _function("MantellaConversation", function)
+    sends = [i for i, line in enumerate(body) if line.startswith(SEND)]
+    added = [i for i, line in enumerate(body) if line == "AddVoiceChecks(handle)"]
+    assert len(added) == 1 and added[0] < sends[-1], f"{function} needs one AddVoiceChecks(handle) before its final send"
+    assert not any(line.lower() == "return" for line in body[added[0]:sends[-1]]), f"{function}: a return after AddVoiceChecks loses the checks"
 
 
 CHECK_AND_EVENT_REQUESTS = [("MantellaListenerScript", "RunNpcInitiativeCheck"), ("MantellaListenerScript", "RunNpcEventCheck"),

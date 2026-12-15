@@ -86,6 +86,9 @@ class communication_constants:
     KEY_GAME_TIMINGS: str = PREFIX + "game_timings" # What each step was, in the order they ended
     KEY_GAME_TIMINGS_MS: str = PREFIX + "game_timings_ms" # In the same order: how long each took, in milliseconds
     KEY_TIMINGS_FULL: str = PREFIX + "timings_full" # In the init reply: the Timings log is at Full, so the game measures its steps. Otherwise it measures nothing
+    # Voices log at Full: what the game did with each NPC line, to find out why NPCs are silent (src/games/voice_checks.py)
+    KEY_VOICE_CHECKS_ON: str = PREFIX + "voice_checks_on" # In the init reply and the replies when a save loads: the game checks each line
+    KEY_GAME_VOICE_CHECKS: str = PREFIX + "game_voice_checks" # What the game found, one entry a line, in the order they happened
     KEY_GAME_REQUEST_READY_MS: str = PREFIX + "game_request_ready_ms" # With an NPC Initiative or NPC Event check, or a Conversation, Nearby or Random Event: milliseconds the game took to get it ready, not counting a text box
     KEY_GAME_READING_MS: str = PREFIX + "game_reading_ms" # With the first request after an event's Show What Happened box: milliseconds the player had it open
     KEY_GAME_LINE_READY_MS: str = PREFIX + "game_line_ready_ms" # With the player's line, or the start that leads to it: milliseconds from the player finishing it (Enter) to the request being sent

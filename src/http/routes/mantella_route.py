@@ -28,6 +28,7 @@ from src.config.definitions.tts_definitions import TTSEnum
 from src.logs.log_topic import LogTopic
 from src.logs.topic_logger import get_topic_logger
 from src.conversation.shout_timer import is_timings_full, log_game_timings
+from src.games.voice_checks import is_voice_checks_on, log_game_voice_checks
 
 log = get_topic_logger(LogTopic.GAME_CONNECTION)
 startup_log = get_topic_logger(LogTopic.STARTUP)
@@ -346,6 +347,7 @@ class mantella_route(routeable):
             if received_json:
                 self._log_received(received_json)
                 log_game_timings(received_json)
+                log_game_voice_checks(received_json)
                 request_type: str = received_json[comm_consts.KEY_REQUESTTYPE]
                 try:
                     match request_type:
@@ -355,6 +357,7 @@ class mantella_route(routeable):
                             reply = {comm_consts.KEY_REPLYTYPE: comm_consts.KEY_REPLYTTYPE_INITCOMPLETED,
                                      comm_consts.KEY_PLAYERSPEAKSFIRST: self.__game.player_speaks_first,
                                      comm_consts.KEY_TIMINGS_FULL: is_timings_full(),
+                                     comm_consts.KEY_VOICE_CHECKS_ON: is_voice_checks_on(),
                                      comm_consts.KEY_STARTTAKESLINE: True}
                         case comm_consts.KEY_REQUESTTYPE_LISTENBEFORESTART:
                             ends_before = arrival[1] if arrival and arrival[0] is self.__game else None
@@ -374,9 +377,11 @@ class mantella_route(routeable):
                         case comm_consts.KEY_REQUESTTYPE_QUESTCHECKLIST:
                             reply = self.__game.quest_check_list()
                             reply[comm_consts.KEY_TIMINGS_FULL] = is_timings_full() # Sent when a save loads: the checks before any conversation are measured
+                            reply[comm_consts.KEY_VOICE_CHECKS_ON] = is_voice_checks_on() # A save load starts MantellaSubtitles.dll's checks off again
                         case comm_consts.KEY_REQUESTTYPE_VOICECLIP_SAVELOADED:
                             reply = {comm_consts.KEY_REPLYTYPE: comm_consts.KEY_REPLYTYPE_VOICECLIP_SAVELOADED,
-                                     comm_consts.KEY_TIMINGS_FULL: is_timings_full()} # Sent when a save loads: the checks before any conversation are measured
+                                     comm_consts.KEY_TIMINGS_FULL: is_timings_full(), # Sent when a save loads: the checks before any conversation are measured
+                                     comm_consts.KEY_VOICE_CHECKS_ON: is_voice_checks_on()} # A save load starts MantellaSubtitles.dll's checks off again
                         case _:
                             reply = self.error_message(f"Request type '{request_type}' was not recognized")
                 except Exception:

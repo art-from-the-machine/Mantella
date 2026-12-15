@@ -28,7 +28,7 @@ class LogTopic(Enum):
                   "Your words as you speak, when you start and stop talking, and speech recognition loading.")
     VOICES = ("voices", "Voices", _GREEN + _DIM, LogDetail.SHORT, # dim, so the green spoken lines stand out
               "The voice service starting, and which voice each NPC uses.",
-              "Each line being voiced, how long it plays, and the voice effects used.")
+              "Each line being voiced, how long it plays, the voice effects used, and what the game does with each line's voice file, for when NPCs are silent.")
     VOICE_CLIPS = ("voice_clips", "Voice clips", _GREEN + _DIM, LogDetail.SHORT,
                    "Clips being gathered to clone a voice, and how many each voice has.",
                    "Each clip picked and what it says.")

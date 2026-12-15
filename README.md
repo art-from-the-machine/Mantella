@@ -1041,6 +1041,14 @@ In `Documents\My Games\Mantella\data\Skyrim`. Memories are in the `conversations
 
 You started the exe the wrong way. In the game, go to Esc → **System** → **Mod Configuration** → **Mantella** → **Advanced** → **Restart Mantella.exe**. See **How do I start Mantella.exe?** under [Installing and starting](#installing-and-starting).
 
+Still silent after that? Have Mantella check each line:
+
+1. On the settings page, open the **Other** tab → **Log** and set **Voices** to **Full**.
+2. Start a new conversation and let the NPC say two or three lines.
+3. Send us `logging.log` from `Documents\My Games\Mantella` and `MantellaSubtitles.log` from `Documents\My Games\Skyrim Special Edition\SKSE`.
+
+They show where each line was written, which voice file the game played, and how long the NPC talked.
+
 </details>
 
 <details>

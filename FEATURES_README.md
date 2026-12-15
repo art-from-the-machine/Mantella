@@ -2454,7 +2454,7 @@ Clicking in the window or selecting text in it doesn't stop Mantella: it keeps a
 | --- | --- | --- | --- |
 | Conversation | Conversations starting and ending, who joins or leaves, and every spoken line | Whose turn it is, and when a reply limit is reached | Short |
 | Microphone | The mic turning on and off, and what Mantella heard you say | Your words as you speak, when you start and stop talking, and speech recognition loading | Short |
-| Voices | The voice service starting, and which voice each NPC uses | Each line being voiced, how long it plays, and the voice effects used | Short |
+| Voices | The voice service starting, and which voice each NPC uses | Each line being voiced, how long it plays, the voice effects used, and what the game does with each line's voice file, for when NPCs are silent | Short |
 | Voice clips | Clips being gathered to clone a voice, and how many each voice has | Each clip picked and what it says | Short |
 | LLM requests and replies | Each NPC reply: the model and settings used, how long it took, retries, and switching to the fallback model | The whole request every turn (the prompt and the conversation history), and the whole reply | Prompt and replies |
 | LLM models and profiles | Which LLM was picked from your model list, which model profile was used, and profiles you add, change or delete | Every setting in each profile | Short |

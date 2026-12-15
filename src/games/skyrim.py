@@ -9,7 +9,7 @@ from src.config.config_loader import ConfigLoader
 from src.llm.sentence import Sentence
 from src.games.external_character_info import external_character_info
 from src.games.gameable import Gameable
-from src.games import new_npc_bios
+from src.games import new_npc_bios, voice_checks
 import src.utils as utils
 from src.config.definitions.tts_definitions import TTSEnum
 from src.bio_template_manager import BioTemplateManager, effective_tags, split_tags
@@ -55,6 +55,11 @@ class Skyrim(Gameable):
         self.__bio_templates_path = bio_templates_path
         self.__bio_template_manager = BioTemplateManager(bio_templates_path, config)
         self.__config = config
+        try:
+            voice_checks.log_voice_folder(config.mod_path, getattr(config, "mod_path_base", config.mod_path), self.MANTELLA_VOICE_FOLDER,
+                                          [self.DIALOGUELINE1_FILENAME, self.DIALOGUELINE2_FILENAME], getattr(config, "is_run_integrated", False))
+        except Exception:
+            log.exception("Voice checks: couldn't look at the folder NPC lines are written into")
 
         # Quest tag conditions, turned into the list of checks the game answers
         self.__check_list = CheckList(self.__bio_template_manager.get_outcome_codes(), build_ref_to_base_map(self.character_df))
@@ -363,6 +368,7 @@ class Skyrim(Gameable):
 
         audio_file = queue_output.voice_file
         if not os.path.exists(audio_file):
+            voice_checks.note_no_voice_file(queue_output.speaker.name, topicID, audio_file)
             return
         
         mod_folder = config.mod_path
@@ -381,18 +387,28 @@ class Skyrim(Gameable):
         filename = self.DIALOGUELINE1_FILENAME
         if topicID == 2:
             filename = self.DIALOGUELINE2_FILENAME
-        
-        if config.fast_response_mode and isFirstLine:
+        destination = os.path.join(voice_folder_path, f"{filename}.wav")
+        checking = voice_checks.is_voice_checks_on()
+        before = voice_checks.describe_file(destination) if checking else ""
+        if not config.save_audio_data_to_character_folder and not os.path.exists(destination):
+            voice_checks.note_voice_file_missing(destination)
+
+        is_muted = config.fast_response_mode and isFirstLine
+        if is_muted:
             self.play_audio_async(audio_file, volume=config.fast_response_mode_volume/100)
             self.send_muted_voiceline_to_game_folder(audio_file, filename, voice_folder_path)
         else:
-            shutil.copyfile(audio_file, os.path.join(voice_folder_path, f"{filename}.wav"))    
-        
+            shutil.copyfile(audio_file, destination)
+
+        lip = "none made for this line: the one already there stays"
         try:
             shutil.copyfile(audio_file.replace(".wav", ".lip"), os.path.join(voice_folder_path, f"{filename}.lip"))
+            lip = "copied"
         except Exception as e:
             # only warn on failure
             pass
+        if checking:
+            voice_checks.log_voice_file_written(speaker.name, topicID, audio_file, destination, before, is_muted, lip)
         
         try:
             #os.remove(audio_file)
