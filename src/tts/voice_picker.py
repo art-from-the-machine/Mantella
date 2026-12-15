@@ -67,14 +67,21 @@ class VoiceSpeaker:
 
     @staticmethod
     def from_character(character) -> "VoiceSpeaker":
+        # The player's Player Voice Model (Voice Player Input) is their voice type: the one the game gives the player (Male Even Toned
+        # for many races) has a clip from the NPCs who share it, so it spoke instead of the voice the player chose. Written without spaces,
+        # as the game's voice folders are named: "Male Commander" is MaleCommander
+        players_voice = file_value(getattr(character, "tts_voice_model", None)) if getattr(character, "is_player_character", False) else ""
+        players_voice = "".join(players_voice.split())
         return VoiceSpeaker(
             name=getattr(character, "name", ""),
             gender=getattr(character, "gender", None),
             race=getattr(character, "race", None),
-            voice_type=getattr(character, "in_game_voice_model", None) or getattr(character, "csv_in_game_voice_model", None),
+            voice_type=players_voice or getattr(character, "in_game_voice_model", None) or getattr(character, "csv_in_game_voice_model", None),
             plugin=getattr(character, "plugin", None),
             local_id=getattr(character, "local_id", None),
-            file_voice_type=file_value(getattr(character, "csv_in_game_voice_model", None)) or file_value(getattr(character, "tts_voice_model", None)),
+            # the player's own voice type stands in while their chosen voice has no clip, or when the game has no lines for that name
+            file_voice_type=(file_value(getattr(character, "in_game_voice_model", None)) if players_voice else
+                             file_value(getattr(character, "csv_in_game_voice_model", None)) or file_value(getattr(character, "tts_voice_model", None))),
             is_ghost=bool(getattr(character, "is_ghost", False)),
             voice_effect=effect_value(getattr(character, "voice_effect", "")),
         )

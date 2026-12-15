@@ -89,3 +89,27 @@ def test_an_empty_named_voice_cell_is_passed_over(tmp_path):
     p = VoicePicker(ClipStore(str(tmp_path)), lambda gender: "george", has_voice)
     guard = VoiceSpeaker("Redoran Guard", 0, "<Race: DarkElfRace (00013742)>", "DLC2MaleDarkElfCynical")
     assert p.pick(guard, named_voice=float("nan")).kind == BUILT_IN
+
+
+def test_the_player_speaks_with_their_player_voice_model(tmp_path):
+    """Voice Player Input with Male Commander: the player's in-game voice type (Male Even Toned) has a clip from the NPCs who share
+    it, and spoke instead of the voice the player chose"""
+    from types import SimpleNamespace
+    clip(tmp_path, "voice_types", "MaleEvenToned")
+    player = SimpleNamespace(name="Prisoner", gender=0, race="<Race: ImperialRace (00013744)>", in_game_voice_model="MaleEvenToned",
+                             csv_in_game_voice_model="", tts_voice_model="MaleCommander", plugin="Skyrim.esm", local_id="00000007",
+                             is_player_character=True)
+    speaker = VoiceSpeaker.from_character(player)
+    assert speaker.voice_type == "MaleCommander"
+    spaced = SimpleNamespace(**{**vars(player), "tts_voice_model": "Male Commander"})
+    assert VoiceSpeaker.from_character(spaced).voice_type == "MaleCommander" # the game's voice folder, which the clips are asked from
+    p = picker(tmp_path)
+    assert p.pick(speaker).kind == FILE_CLIP and p.pick(speaker).key == "maleeventoned" # Male Commander's clip hasn't come yet: their own
+    # voice type stands in, as before this fix, and the line can wait for the clip on its way
+    clip(tmp_path, "voice_types", "MaleCommander")
+    assert p.pick(speaker).kind == VOICE_TYPE_CLIP and p.pick(speaker).key == "malecommander"
+
+    no_choice = SimpleNamespace(**{**vars(player), "tts_voice_model": ""})
+    assert VoiceSpeaker.from_character(no_choice).voice_type == "MaleEvenToned"
+    npc = SimpleNamespace(**{**vars(player), "is_player_character": False})
+    assert VoiceSpeaker.from_character(npc).voice_type == "MaleEvenToned" # an NPC's voice model doesn't replace their voice type

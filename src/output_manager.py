@@ -548,8 +548,8 @@ class ChatManager:
         conversation (*one_on_one*), where the NPC is sure to speak: in a group, cloning everyone ahead would use up voice slots on NPCs
         who may never speak. An NPC whose own voice service hasn't started yet is left to their first line"""
         for character in characters:
-            if character.is_player_character:
-                continue
+            if character.is_player_character and not character.tts_voice_model:
+                continue # a player who isn't voiced, or speaks in their in-game voice type
             try:
                 service = self._parse_tts_service_str(getattr(character, 'tts_service', None) or "")
                 instance = self.__running_tts(service) if service is not None else self.__tts

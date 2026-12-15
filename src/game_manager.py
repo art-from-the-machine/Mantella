@@ -1826,7 +1826,8 @@ class GameStateManager:
         if self.__voices_readied[0] is not talk:
             self.__voices_readied = (talk, set())
         readied = self.__voices_readied[1]
-        joined = [a for a in actors if not a.is_player_character and a.ref_id + a.name not in readied]
+        # The player too when Voice Player Input gave them a voice, or their first line is said in a stand-in while their clips come
+        joined = [a for a in actors if (not a.is_player_character or a.tts_voice_model) and a.ref_id + a.name not in readied]
         if not joined:
             return
         readied.update(a.ref_id + a.name for a in joined)
@@ -1970,11 +1971,8 @@ class GameStateManager:
                 if is_generic_npc:
                     character_name = external_info.name
                     ingame_voice_model = external_info.ingame_voice_model
-            elif self.__talk and is_player_character and self.__config.voice_player_input:
-                if custom_values.__contains__(comm_consts.KEY_ACTOR_PC_VOICEMODEL):
-                    tts_voice_model = self.__get_player_voice_model(str(custom_values[comm_consts.KEY_ACTOR_PC_VOICEMODEL]))
-                else:
-                    tts_voice_model = self.__get_player_voice_model(None)
+            elif self.__talk and is_player_character and self.__voices_player(custom_values):
+                tts_voice_model = self.__get_player_voice_model(custom_values.get(comm_consts.KEY_ACTOR_PC_VOICEMODEL))
 
             return Character(base_id,
                             ref_id,
@@ -2013,11 +2011,16 @@ class GameStateManager:
                 "mantella_message": message
             }
     
+    def __voices_player(self, custom_values: dict[str, Any]) -> bool:
+        """Voice Player Input: the MCM's switch when the game sends it, else the web UI's, as the conversation decides it"""
+        game_value = custom_values.get(comm_consts.KEY_ACTOR_PC_VOICEPLAYERINPUT)
+        return bool(self.__config.voice_player_input if game_value is None else game_value)
+
     @utils.time_it
-    def __get_player_voice_model(self, game_value: str | None) -> str:
-        if game_value == None:
-            return self.__config.player_voice_model
-        return game_value
+    def __get_player_voice_model(self, game_value: Any) -> str:
+        """The MCM's Player Voice Model, else the web UI's: an empty MCM box no longer hides the web UI's"""
+        chosen = str(game_value or "").strip()
+        return chosen or str(self.__config.player_voice_model or "").strip()
     
     @utils.time_it
     def __convert_to_equipment_item_dictionary(self, input_dict: dict[str, Any]) -> dict[str, EquipmentItem]:
