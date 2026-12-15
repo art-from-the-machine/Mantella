@@ -694,15 +694,8 @@ For more information, see here: https://art-from-the-machine.github.io/Mantella/
         if '/' in llm:
             llm = llm.split('/')[-1]
 
-        if llm in token_limit_dict:
-            token_limit = token_limit_dict[llm]
-        else:
-            log.info(f"Could not find number of available tokens for {llm}. Defaulting to token count of {custom_token_count}. This number can be changed via the `Large Language Model`->`Custom Token Count` / `Vision`->`Custom Vision Model Token Count` settings in the Mantella UI")
-            try:
-                token_limit = custom_token_count
-            except ValueError:
-                log.error(f"Invalid custom_token_count value: {custom_token_count}. It should be a valid integer. Please update your configuration.")
-                token_limit = 4096  # Default to 4096 in case of an error.
+        # A model whose limit no service has told us uses the player's Custom Token Count, without saying so: it was said each time a client was made or swapped
+        token_limit = token_limit_dict.get(llm, custom_token_count)
         if token_limit <= 4096:
             if is_local:
                 llm = 'Local language model'
