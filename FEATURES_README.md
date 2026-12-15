@@ -2566,10 +2566,9 @@ Click **Undo last round** to roll back both sides of that beat, then speak again
 - There is no conversation if the game has not started, or if the thread is still empty — Reload will say so.
 - **Save JSON** with malformed JSON fails; check the status line / log and Reload to get a known-good copy.
 - Undo and delete buttons refresh the table so you can confirm what is left.
-- **Answer again** works whether you type or use the microphone:
-  - While the NPCs are talking, or the microphone is listening for you, they answer again right away.
-  - If the game is waiting for you to type, type `.` in the game and they answer again.
-  - With push-to-talk, press your push-to-talk key and they answer again.
+- **Answer again** works whether you type, use push-to-talk or use the microphone: the NPCs answer again right away, also when it's your turn.
+  - If you have the text box open in the game, what you were typing isn't sent. The game tells you so when you close the box.
+  - With an older version of the Mantella add-on, while it's your turn: type `.` in the game, or press your push-to-talk key, and they answer again.
   - While an NPC is saying goodbye to end the conversation, it does nothing.
 - The undo buttons stop the NPCs and give you the turn, in every kind of conversation, Shout included. A line an NPC is already saying in game still finishes, but nothing after it is said. In an [NPC Event](#npc-events) you only watch, there's no turn to give you: the NPCs go on with a new line. In Game Master Mode, **Save**, **Delete selected**, and **Save JSON** throw away NPC replies that were generated ahead but not played yet. You get the turn after the reply that is playing.
 

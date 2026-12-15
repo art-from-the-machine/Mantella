@@ -35,6 +35,12 @@ class communication_constants:
     KEY_REQUESTTYPE_SHOW: str = PREFIX + "show"
     KEY_REPLYTYPE_SHOWRECEIVED: str = PREFIX + "show_received"
     KEY_SHOW_TAKEN: str = PREFIX + "show_taken" # False if the picture couldn't be taken
+    # Answer again in the conversation editor, while the player types or uses push to talk: nothing else reaches the game then, so the game
+    # sends this at the start of the player's turn and waits. Answer again answers it with KEY_REPLYTYPE_ANSWERAGAIN, and the game sends
+    # "." for the NPCs to answer again. Any other request from the game ends the wait, with KEY_REPLYTYPE_INTERRUPTRECEIVED
+    KEY_REQUESTTYPE_WAITFORANSWERAGAIN: str = PREFIX + "wait_for_answer_again"
+    KEY_REPLYTYPE_ANSWERAGAIN: str = PREFIX + "answer_again"
+    KEY_ANSWERAGAIN_WAITS: str = PREFIX + "answer_again_waits" # In the init reply: Mantella takes KEY_REQUESTTYPE_WAITFORANSWERAGAIN
 
     KEY_REQUESTTYPE_NPCINITIATIVE: str = PREFIX + "npc_initiative_check"
     KEY_REPLYTYPE_NPCINITIATIVE: str = PREFIX + "npc_initiative_result"

@@ -13,6 +13,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from src.config.config_loader import ConfigLoader
+from src.conversation.answer_again_wait import AnswerAgainWait
 from src.conversation.conversation import Conversation
 from src.game_manager import GameStateManager
 from src.http.communication_constants import communication_constants as comm_consts
@@ -288,6 +289,7 @@ def test_answer_again_while_the_npcs_talk_replaces_their_reply(undo_game: FakeGa
 
 
 def test_answer_again_during_the_players_typed_turn_waits_for_a_dot(undo_game: FakeGame, model: SlowModel):
+    """With an older add-on, which doesn't wait for Answer again during the player's turn"""
     model.reply = "Aye, I saw that too."
     undo_game.say("What news from the war?")
     assert undo_game.is_player_turn
@@ -302,6 +304,63 @@ def test_answer_again_during_the_players_typed_turn_waits_for_a_dot(undo_game: F
     talk = undo_game.manager._GameStateManager__talk
     player_lines = [m.text for m in talk._Conversation__messages.get_persistent_messages() if isinstance(m, UserMessage)]
     assert "." not in player_lines and "What news from the war?" in player_lines # The dot isn't added as a line
+
+
+def games_wait_for_answer_again(manager: GameStateManager) -> tuple[threading.Thread, dict[str, Any]]:
+    """The game's request that waits for Answer again at the start of the player's turn, awaited as the route does"""
+    async def wait():
+        return await manager.wait_for_answer_again()
+    thread, result = run(asyncio.run, wait())
+    assert wait_until(lambda: manager._GameStateManager__answer_again_wait._AnswerAgainWait__waiting is not None)
+    return thread, result
+
+
+def test_answer_again_during_the_players_typed_turn_answers_the_games_wait(undo_game: FakeGame, model: SlowModel):
+    model.reply = "Aye, I saw that too."
+    undo_game.say("What news from the war?")
+    assert undo_game.is_player_turn
+    thread, result = games_wait_for_answer_again(undo_game.manager)
+
+    model.reply = NEW_ANSWER
+    assert undo_game.manager.answer_again() == Conversation.ANSWERING_AGAIN # No "." needed
+    thread.join(QUICK)
+    assert result["reply"] is True
+
+    undo_game.say(".") # What the game sends once its wait is answered
+    assert undo_game.is_player_turn and undo_game.lines[-1][1] == NEW_ANSWER
+    assert "Aye, I saw that too." not in history(undo_game)
+
+
+def test_answer_again_with_push_to_talk_answers_the_games_wait(manager: GameStateManager, model: SlowModel):
+    game, _microphone = mic_game(manager, push_to_talk=True)
+    game.say("What news from the war?")
+    thread, result = games_wait_for_answer_again(manager)
+
+    model.reply = NEW_ANSWER
+    assert manager.answer_again() == Conversation.ANSWERING_AGAIN
+    thread.join(QUICK)
+    assert result["reply"] is True
+
+    game.say(".")
+    assert game.is_player_turn and game.lines[-1][1] == NEW_ANSWER
+
+
+def test_the_players_line_ends_the_games_wait_for_answer_again(game: FakeGame):
+    thread, result = games_wait_for_answer_again(game.manager)
+
+    game.manager.end_answer_again_wait() # The route does this as the player's line arrives
+    thread.join(QUICK)
+    assert result["reply"] is False
+    # The next Answer again in the player's turn reaches the game's next wait
+    assert game.manager.answer_again() == Conversation.ANSWERING_AGAIN
+
+
+def test_the_end_of_the_conversation_ends_the_games_wait_for_answer_again(game: FakeGame):
+    thread, result = games_wait_for_answer_again(game.manager)
+
+    game.manager.stop_conversation_now()
+    thread.join(QUICK)
+    assert result["reply"] is False
 
 
 def mic_game(manager: GameStateManager, push_to_talk: bool) -> tuple[FakeGame, FakeMicrophone]:
@@ -331,6 +390,7 @@ def test_answer_again_while_the_microphone_waits_ends_the_wait(manager: GameStat
 
 
 def test_answer_again_with_push_to_talk_waits_for_the_key(manager: GameStateManager, model: SlowModel):
+    """With an older add-on, which doesn't wait for Answer again during the player's turn"""
     game, _microphone = mic_game(manager, push_to_talk=True)
     game.say("What news from the war?")
 
@@ -507,6 +567,8 @@ class StuckManager:
         self.ended = threading.Event()
         self.ends = 0
         self.can_interrupt = True
+        self.answer_again_wait = AnswerAgainWait()
+        self.player_speaks_first = False
 
     @property
     def ends_requested(self) -> int:
@@ -525,10 +587,20 @@ class StuckManager:
 
     def stop_conversation_now(self):
         self.ends += 1
+        self.answer_again_wait.end()
 
     def end_requested_conversation(self, input_json: dict[str, Any] | None = None):
         self.end_request = input_json
         self.ended.set()
+
+    def wait_for_answer_again(self):
+        return self.answer_again_wait.wait()
+
+    def end_answer_again_wait(self):
+        self.answer_again_wait.end()
+
+    def player_input(self, input_json: dict[str, Any]) -> dict[str, Any]:
+        return {comm_consts.KEY_REPLYTYPE: comm_consts.KEY_REPLYTYPE_NPCTALK}
 
 
 @pytest.fixture
@@ -622,6 +694,78 @@ def test_an_interruption_with_nothing_to_interrupt_leaves_the_request_running(cl
     stuck.release.set()
     thread.join(5)
     assert result["reply"][comm_consts.KEY_REPLYTYPE] == comm_consts.KEY_REPLYTYPE_NPCTALK
+
+
+# The game's wait for Answer again, during the player's typed or push-to-talk turn
+
+def wait_in_background(client: TestClient, stuck: StuckManager) -> tuple[threading.Thread, dict[str, Any]]:
+    thread, result = run(post, client, comm_consts.KEY_REQUESTTYPE_WAITFORANSWERAGAIN)
+    assert wait_until(lambda: stuck.answer_again_wait._AnswerAgainWait__waiting is not None)
+    return thread, result
+
+
+def test_answer_again_answers_the_games_wait(client: TestClient, stuck: StuckManager):
+    thread, result = wait_in_background(client, stuck)
+
+    assert stuck.answer_again_wait.answer()
+    thread.join(QUICK)
+
+    assert result["reply"][comm_consts.KEY_REPLYTYPE] == comm_consts.KEY_REPLYTYPE_ANSWERAGAIN
+
+
+def test_the_wait_for_answer_again_holds_up_no_other_request(client: TestClient, stuck: StuckManager):
+    thread, result = wait_in_background(client, stuck)
+
+    # The player's line goes through, and the wait ends with a reply the game ignores
+    assert post(client, comm_consts.KEY_REQUESTTYPE_PLAYERINPUT)[comm_consts.KEY_REPLYTYPE] == comm_consts.KEY_REPLYTYPE_NPCTALK
+    thread.join(QUICK)
+
+    assert result["reply"][comm_consts.KEY_REPLYTYPE] == comm_consts.KEY_REPLYTYPE_INTERRUPTRECEIVED
+
+
+def test_the_end_ends_the_wait_for_answer_again(client: TestClient, stuck: StuckManager):
+    thread, result = wait_in_background(client, stuck)
+
+    assert post(client, comm_consts.KEY_REQUESTTYPE_ENDCONVERSATION)[comm_consts.KEY_REPLYTYPE] == comm_consts.KEY_REPLYTYPE_ENDCONVERSATION
+    thread.join(QUICK)
+
+    assert result["reply"][comm_consts.KEY_REPLYTYPE] == comm_consts.KEY_REPLYTYPE_INTERRUPTRECEIVED
+
+
+def test_answer_again_clicked_just_before_the_games_wait_arrives_answers_it(client: TestClient, stuck: StuckManager):
+    thread, _ = wait_in_background(client, stuck)
+    post(client, comm_consts.KEY_REQUESTTYPE_PLAYERINPUT) # An earlier turn
+    thread.join(QUICK)
+
+    assert stuck.answer_again_wait.answer() # The player's turn has only just begun: the game's wait is on its way
+    reply = post(client, comm_consts.KEY_REQUESTTYPE_WAITFORANSWERAGAIN)
+
+    assert reply[comm_consts.KEY_REPLYTYPE] == comm_consts.KEY_REPLYTYPE_ANSWERAGAIN
+
+
+def test_a_click_long_before_the_games_wait_is_forgotten(client: TestClient, stuck: StuckManager, monkeypatch: pytest.MonkeyPatch):
+    thread, _ = wait_in_background(client, stuck)
+    post(client, comm_consts.KEY_REQUESTTYPE_PLAYERINPUT)
+    thread.join(QUICK)
+    monkeypatch.setattr(AnswerAgainWait, "ANSWER_KEPT_SECONDS", 0.0)
+
+    stuck.answer_again_wait.answer()
+    time.sleep(0.05)
+    thread, result = wait_in_background(client, stuck)
+
+    assert "reply" not in result # Still waiting
+    stuck.answer_again_wait.end()
+    thread.join(QUICK)
+
+
+def test_without_the_games_wait_answer_again_isnt_heard():
+    """An older add-on never sends the wait: Answer again then waits for "." or the push-to-talk key"""
+    assert not AnswerAgainWait().answer()
+
+
+def test_the_game_is_told_mantella_takes_the_wait_for_answer_again(client: TestClient):
+    reply = post(client, comm_consts.KEY_REQUESTTYPE_INIT)
+    assert reply[comm_consts.KEY_ANSWERAGAIN_WAITS] is True
 
 
 def test_playback_timer_starts_when_game_confirms_continue(game: FakeGame, model: SlowModel):

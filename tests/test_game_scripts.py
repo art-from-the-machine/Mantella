@@ -909,3 +909,31 @@ def test_an_npc_line_clears_the_listening_note():
     start = next(i for i, line in enumerate(lines) if re.match(r"elseIf\s*\(\s*nextAction == mConsts\.KEY_REPLYTYPE_NPCTALK\s*\)$", line, re.IGNORECASE))
     end = next(i for i in range(start + 1, len(lines)) if lines[i].lower().startswith("elseif"))
     assert "ClearRepeatingMessage()" in lines[start + 1:end]
+
+
+def test_the_typed_turn_waits_for_answer_again_only_with_a_mantella_that_takes_it():
+    """While the player types or uses push to talk, the game sends one request that waits for Answer again in the conversation editor.
+    An older MantellaSoftware replies to it with an error, which ends the conversation, so it is sent only when the init reply says so"""
+    _scripts_or_skip()
+    give_turn = _function("MantellaConversation", "GivePlayerTheTurn")
+    assert give_turn.index("WaitForAnswerAgain()") == give_turn.index('ShowRepeatingMessage("Awaiting player input...")') + 1
+    assert "WaitForAnswerAgain()" in _function("MantellaConversation", "EndEarlyTurn")
+    wait = _function("MantellaConversation", "WaitForAnswerAgain")
+    assert "!Listener.AnswerAgainWaits()" in wait[0] and "_isEarlyTurn" in wait[0]
+    assert any("KEY_REQUESTTYPE_WAITFORANSWERAGAIN" in line for line in wait)
+    init = [line.strip() for line in _code("MantellaConversation") if "SetAnswerAgainWaits(" in line]
+    assert init and "KEY_ANSWERAGAIN_WAITS, false" in init[0]
+
+
+def test_answer_again_from_the_editor_sends_a_dot_only_during_the_players_turn():
+    """The reply to the wait makes the game send "." as if typed. Not if the player's line, an event or the end went out first.
+    A line still being typed in the text box then isn't sent"""
+    _scripts_or_skip()
+    answer = _function("MantellaConversation", "AnswerAgainFromEditor")
+    assert "!_does_accept_player_input" in answer[0]
+    assert answer.index("_does_accept_player_input = False") < answer.index('sendRequestForPlayerInput(".", updateContext=True)')
+    text_box = _function("MantellaConversation", "GetPlayerTextInput")
+    assert any("_does_accept_player_input)" in line and line.lower().startswith("if") for line in text_box)
+    replies = _function("MantellaConversation", "OnHttpReplyReceived")
+    at = next(i for i, line in enumerate(replies) if "mConsts.KEY_REPLYTYPE_ANSWERAGAIN" in line)
+    assert replies[at + 1] == "AnswerAgainFromEditor()"

@@ -19,6 +19,7 @@ from src.remember.personal_reflection import PersonalReflection
 from src.config.config_loader import ConfigLoader
 from src.llm.llm_client import LLMClient
 from src.conversation.conversation import Conversation
+from src.conversation.answer_again_wait import AnswerAgainWait
 from src.conversation.conversation_type import multi_npc_game_master
 from src.conversation.context import context as Context
 from src.character_manager import Character
@@ -190,6 +191,7 @@ class GameStateManager:
         # before it are done (see stop_conversation_now)
         self.__ends_requested: int = 0
         self.__ends_handled: int = 0
+        self.__answer_again_wait: AnswerAgainWait = AnswerAgainWait()
         self.__mic_input: bool = False
         self.__mic_ptt: bool = False # push-to-talk
         self.__stt_api_file: str = stt_api_file
@@ -1116,6 +1118,7 @@ class GameStateManager:
         so it is done right away. The conversation itself ends after it, in end_requested_conversation"""
         self.__ends_requested += 1
         self.__event_cancel_count += 1 # A Conversation, Nearby or Random Event being generated is not needed anymore
+        self.__answer_again_wait.end()
         talk = self.__talk # Can be set to None by a request that ends the conversation
         if talk:
             talk.stop_now()
@@ -1141,6 +1144,7 @@ class GameStateManager:
     def end_conversation(self, input_json: dict[str, Any]) -> dict[str, Any]:
         self.__first_line_timer().stop()
         self.__ends_handled = self.__ends_requested
+        self.__answer_again_wait.end()
         if(self.__talk):
             # The hour and the day the conversation ended, for when its memories happened
             end_context = input_json.get(comm_consts.KEY_CONTEXT)
@@ -1694,7 +1698,23 @@ class GameStateManager:
         """
         if not self.__talk:
             return None
-        return self.__talk.answer_again()
+        result = self.__talk.answer_again()
+        if result in (Conversation.ANSWER_AFTER_DOT, Conversation.ANSWER_AFTER_PUSH_TO_TALK) and self.__answer_again_wait.answer():
+            # The player types or uses push to talk, and the game waits for this (see wait_for_answer_again): it sends "." right away
+            return Conversation.ANSWERING_AGAIN
+        return result
+
+    def wait_for_answer_again(self):
+        """The game waits for Answer again, as the player's turn begins. Called in the server's event loop
+
+        Returns:
+            asyncio.Future: True once Answer again is clicked, False if the wait ends without it
+        """
+        return self.__answer_again_wait.wait()
+
+    def end_answer_again_wait(self):
+        """The game sent something else, or the conversation ended: the game's wait for Answer again is over"""
+        self.__answer_again_wait.end()
 
     def undo_last_user_message(self) -> bool | None:
         """Remove the last message if it is a real player UserMessage.

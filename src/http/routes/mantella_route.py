@@ -179,6 +179,8 @@ class mantella_route(routeable):
                 if self.__game and self.__game.interrupt_conversation(received_json):
                     self.__answer_waiting(self.INTERRUPTIBLE_REQUESTS, self.__game.player_turn_reply())
                 return {comm_consts.KEY_REPLYTYPE: comm_consts.KEY_REPLYTYPE_INTERRUPTRECEIVED}
+            if received_json and received_json.get(comm_consts.KEY_REQUESTTYPE) == comm_consts.KEY_REQUESTTYPE_WAITFORANSWERAGAIN:
+                return await self.__wait_for_answer_again(received_json)
             if received_json and received_json.get(comm_consts.KEY_REQUESTTYPE) == comm_consts.KEY_REQUESTTYPE_ENDCONVERSATION:
                 return await self.__end(received_json)
             if received_json and received_json.get(comm_consts.KEY_REQUESTTYPE) == comm_consts.KEY_REQUESTTYPE_SHOW:
@@ -196,6 +198,8 @@ class mantella_route(routeable):
             # Handled in a worker thread, so the server stays free to receive an interruption
             request_type = received_json.get(comm_consts.KEY_REQUESTTYPE) if received_json else None
             arrival = (self.__game, self.__game.ends_requested if self.__game else 0)
+            if request_type in self.ENDABLE_REQUESTS and self.__game:
+                self.__game.end_answer_again_wait() # The player's line, an event or a new conversation: the player's turn is over
             if request_type not in self.ENDABLE_REQUESTS:
                 return await self.__with_extras(await asyncio.to_thread(self.__process_request, received_json, arrival))
             worker = asyncio.ensure_future(asyncio.to_thread(self.__process_request, received_json, arrival))
@@ -265,6 +269,15 @@ class mantella_route(routeable):
                 self.__game.end_requested_conversation(received_json) # With the hour and the day the conversation ended
             except Exception:
                 conversation_log.exception("Ending the conversation failed")
+
+    async def __wait_for_answer_again(self, received_json: dict[str, Any]) -> dict[str, Any]:
+        """The player's turn began, and they type or use push to talk. Answered once Answer again is clicked in the conversation editor,
+        or, with a reply the game ignores, once the game sends anything else. Not queued with the other requests, which it would hold up"""
+        self._log_received(received_json)
+        game = self.__game
+        answered = bool(await game.wait_for_answer_again()) if game else False
+        reply_type = comm_consts.KEY_REPLYTYPE_ANSWERAGAIN if answered else comm_consts.KEY_REPLYTYPE_INTERRUPTRECEIVED
+        return await self.__with_extras({comm_consts.KEY_REPLYTYPE: reply_type})
 
     async def __with_extras(self, reply: dict[str, Any]) -> dict[str, Any]:
         """Puts the voice clip requests and voice notices on the reply the game gets, whatever it is"""
@@ -358,7 +371,8 @@ class mantella_route(routeable):
                                      comm_consts.KEY_PLAYERSPEAKSFIRST: self.__game.player_speaks_first,
                                      comm_consts.KEY_TIMINGS_FULL: is_timings_full(),
                                      comm_consts.KEY_VOICE_CHECKS_ON: is_voice_checks_on(),
-                                     comm_consts.KEY_STARTTAKESLINE: True}
+                                     comm_consts.KEY_STARTTAKESLINE: True,
+                                     comm_consts.KEY_ANSWERAGAIN_WAITS: True}
                         case comm_consts.KEY_REQUESTTYPE_LISTENBEFORESTART:
                             ends_before = arrival[1] if arrival and arrival[0] is self.__game else None
                             reply = self.__game.listen_before_start(received_json, ends_before)
