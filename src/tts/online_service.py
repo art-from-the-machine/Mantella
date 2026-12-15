@@ -78,6 +78,11 @@ _failed: dict[tuple[str, str, str], str] = {}
 _failed_lock = threading.Lock()
 
 
+class AskedTwiceLate(requests.Timeout):
+    """A line not answered in time was asked for once more (ONCE_MORE_WHEN_LATE), and that didn't work either: no answer in time, or
+    the connection cut. Counted as one late line, so only this line goes to the Backup Voice Service"""
+
+
 class PlanFull(CloneRefused):
     """The plan holds no more voices. Deleting the voice's old copy first may make room"""
 
@@ -232,6 +237,7 @@ class OnlineService(ClipVoiceService):
     WAIT_PER_CHARACTER = 0.04 # a longer line takes the service longer to make
     LONGEST_LINE_WAIT = 30.0
     LATE_LIMIT = 2 # lines in a row not answered in time before speaking is off for a while: one slow line can happen
+    ONCE_MORE_WHEN_LATE = False # a line not answered in time is asked for once more before the Backup Voice Service speaks it (HeyGen)
 
     def __init__(self, config: ConfigLoader, info: VoiceServiceInfo) -> None:
         super().__init__(config, info)
@@ -394,14 +400,22 @@ class OnlineService(ClipVoiceService):
 
     def __speak_once_more_if_cut(self, text: str, voice_id: str, out_path: str, pick: VoicePick | None) -> None:
         """A service sometimes cuts one request off midway while the next one works: the line is sent once more before the Backup
-        Voice Service takes over. Not after no answer in time: the NPC would wait that long again"""
+        Voice Service takes over. After no answer in time only with ONCE_MORE_WHEN_LATE (a short wait, set by the player): otherwise
+        the NPC would wait that long again"""
         try:
             self.speak_with(text, voice_id, out_path, pick)
-        except requests.ConnectionError as e:
-            if isinstance(e, requests.Timeout):
+        except (requests.ConnectionError, requests.Timeout) as e:
+            if not isinstance(e, requests.Timeout):
+                log.debug(f"{self.NAME} cut the connection, so the line is sent once more: {e}")
+                self.speak_with(text, voice_id, out_path, pick)
+                return
+            if not self.ONCE_MORE_WHEN_LATE:
                 raise
-            log.debug(f"{self.NAME} cut the connection, so the line is sent once more: {e}")
-            self.speak_with(text, voice_id, out_path, pick)
+            log.info(f"{self.NAME} didn't answer in {self.line_wait(text):g} seconds, so the line is asked for once more: {e}")
+            try:
+                self.speak_with(text, voice_id, out_path, pick)
+            except (requests.ConnectionError, requests.Timeout) as again:
+                raise AskedTwiceLate(str(again)) from again
 
     def _unreachable(self, error: Exception) -> str:
         """No connection, or LATE_LIMIT lines in a row not answered in time: every line goes to the Backup Voice Service for a
@@ -411,7 +425,8 @@ class OnlineService(ClipVoiceService):
         if isinstance(error, requests.Timeout):
             self._late += 1
             if self._late < self.LATE_LIMIT:
-                return f"{self.NAME} didn't answer in time (it is slow or not answering)." # who speaks instead is added by the caller
+                tries = ", twice" if isinstance(error, AskedTwiceLate) else ""
+                return f"{self.NAME} didn't answer in time{tries} (it is slow or not answering)." # who speaks instead is added by the caller
             return self._pause_speaking(f"{self.NAME} didn't answer in time {self.LATE_LIMIT} lines in a row (it is slow or not answering).")
         return self._pause_speaking(f"Mantella lost the connection to {self.NAME} (is the internet down?).")
 

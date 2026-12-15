@@ -4005,6 +4005,9 @@ ElevenLabs, Inworld, HeyGen, Qwen, Boson AI and Iodine all work the same way:
 | The service rejects one voice's clips | That voice only gets a built-in voice | When you pick other clips, or restart Mantella |
 | The service won't speak at all (no credit left, key refused) | The Backup Voice Service for every line | 5 minutes later |
 | The service is slow (about 12 seconds for a short line, up to 30 for a long one) | The Backup Voice Service for that line. After 2 slow lines in a row, for every line | The next line, or 5 minutes later |
+| HeyGen doesn't send back a line within **Seconds to wait for a line** (8 at first) | HeyGen is asked for the line once more. If it still doesn't answer in time, the Backup Voice Service speaks that line. After 2 such lines in a row, for every line | The next line, or 5 minutes later |
+
+HeyGen usually sends back a line in about 2 seconds, however long it is, but now and then it leaves one unanswered while the next comes back at once. So it doesn't use the wait above: set how long NPCs wait for it under **Settings for** → **HeyGen** → **Seconds to wait for a line** (3 to 30).
 
 **How voices sound.** Under **Settings for** the service → **Settings for** the model:
 

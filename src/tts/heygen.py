@@ -14,7 +14,8 @@ from typing import Any
 
 import requests
 
-from src.tts.model_catalog import HEYGEN_MODELS
+from src.config.definitions.tts_definitions import HEYGEN_DEFAULT_WAIT_SECONDS, HEYGEN_WAIT_SECONDS
+from src.tts.model_catalog import HEYGEN_MODELS, live_value
 from src.tts.online_service import (BadKey, CantSpeak, CloneFailed, CloneRefused, OnlineCloneService, PlanFull, VoiceGone, clone_in_background,
                                     download, joined_clips, says_plan_full)
 from src.tts.online_voices import key_fingerprint
@@ -107,6 +108,15 @@ class HeyGen(OnlineCloneService):
     MODELS = MODELS
     _male_voice: str | None = None
     _voice_limits: dict[str, int] = {} # by account (key fingerprint): how many voices it holds, as HeyGen said when it was full
+    ONCE_MORE_WHEN_LATE = True # HeyGen sometimes leaves one line unanswered while the next is answered in about 2 seconds
+
+    def line_wait(self, text: str) -> float:
+        """The player's Seconds to wait for a line, for every line: HeyGen takes about as long for a long line as for a short one"""
+        try:
+            seconds = float(live_value(self._config, HEYGEN_WAIT_SECONDS, HEYGEN_DEFAULT_WAIT_SECONDS))
+        except (TypeError, ValueError):
+            return float(HEYGEN_DEFAULT_WAIT_SECONDS)
+        return seconds if seconds > 0 else float(HEYGEN_DEFAULT_WAIT_SECONDS)
 
     def built_in_voice(self, gender: int | None) -> str:
         return FEMALE_VOICE if gender == 1 else MALE_VOICE

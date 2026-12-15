@@ -53,6 +53,8 @@ POCKET_TTS_CLIP_SECONDS = "pocket_tts_clip_seconds" # how many seconds of a voic
 POCKET_TTS_TEMPERATURE = "pocket_tts_temperature" # how much Pocket TTS varies the way a line is said
 POCKET_TTS_DEFAULT_CLIP_SECONDS = 25
 POCKET_TTS_DEFAULT_TEMPERATURE = 0.6
+HEYGEN_WAIT_SECONDS = "heygen_wait_seconds" # how long a line waits for HeyGen's answer, on each of its two tries
+HEYGEN_DEFAULT_WAIT_SECONDS = 8
 KYUTAI_TEMPERATURE = 0.3 # Kyutai's own, in the model config of every language: the program is started with its language at this one
 SERVICE_VOLUMES = {POCKET_TTS_GROUP: "pocket_tts_volume", ELEVENLABS_GROUP: "elevenlabs_volume", INWORLD_GROUP: "inworld_volume",
                    HEYGEN_GROUP: "heygen_volume", QWEN_GROUP: "qwen_volume", BOSON_GROUP: "boson_volume", IODINE_GROUP: "iodine_volume",
@@ -162,6 +164,13 @@ After a change, Pocket TTS starts again before the next line, which takes a few 
                                 tags=[ConfigValueTag.slider]).in_folded_part(POCKET_TTS_GROUP)
 
     @staticmethod
+    def get_heygen_wait_config_value() -> ConfigValue:
+        """HeyGen.line_wait: the same wait for every line, and a line not answered in time is asked for once more (ONCE_MORE_WHEN_LATE)"""
+        description = """How long an NPC waits for HeyGen to send back a line, 3 to 30 seconds, 8 by default. A line usually comes back in about 2 seconds.
+If HeyGen doesn't answer in time, the line is asked for once more. If it still doesn't answer in time, your Backup Voice Service speaks the line."""
+        return ConfigValueInt(HEYGEN_WAIT_SECONDS, "Seconds to wait for a line", description, HEYGEN_DEFAULT_WAIT_SECONDS, 3, 30).in_folded_part(HEYGEN_GROUP)
+
+    @staticmethod
     def get_service_model_config_value(group: str, description: str) -> ConfigValue:
         """An online service's Model setting: the models on Mantella's list (src/tts/model_catalog.py), and any model typed in"""
         from src.tts.model_catalog import ServiceModels
@@ -266,6 +275,7 @@ After a change, Pocket TTS starts again before the next line, which takes a few 
             TTSDefinitions.get_style_config_value(HEYGEN_EXPRESSIVENESS, HEYGEN_GROUP, "How much NPCs' voices rise and fall: 0 is the flattest, 1 the liveliest. HeyGen ignores it on a line with an audio tag."),
             TTSDefinitions.get_audio_tags_config_value(heygen, HEYGEN_GROUP, "NPCs laugh, sigh and gasp, and speak angrily, sadly or in a whisper, where it fits the line."),
             TTSDefinitions.get_speed_config_value(HEYGEN_GROUP),
+            TTSDefinitions.get_heygen_wait_config_value(),
             TTSDefinitions.get_extra_request_config_value(HEYGEN_GROUP),
             TTSDefinitions.get_model_settings_config_value(HEYGEN_GROUP),
             TTSDefinitions.get_model_list_config_value(HEYGEN_GROUP),

@@ -860,3 +860,83 @@ def test_iodine_counts_only_cloned_voices_as_full(monkeypatch, fake):
     assert Iodine.plan_is_full("secret") is True # vc_old fills it; mia and zander are Iodine's own
     monkeypatch.setattr("src.tts.iodine.VOICE_LIMIT", 2)
     assert Iodine.plan_is_full("secret") is False
+
+
+def heygen_late_lines(monkeypatch, how_many: int, then: list | None = None) -> list[float]:
+    """HeyGen leaves the next *how_many* lines sent unanswered, then fails the ones after with *then*'s errors, in order; returns how
+    long each line sent was waited for"""
+    import requests
+    real_post = requests.post
+    waits: list[float] = []
+    errors = [requests.ReadTimeout("read timed out")] * how_many + list(then or [])
+
+    def post(url, *args, **kwargs):
+        if not url.endswith("/v3/models/audio/tts"):
+            return real_post(url, *args, **kwargs)
+        waits.append(kwargs["timeout"])
+        if len(waits) <= len(errors):
+            raise errors[len(waits) - 1]
+        return real_post(url, *args, **kwargs)
+    monkeypatch.setattr(requests, "post", post)
+    return waits
+
+
+def test_heygen_waits_8_seconds_for_any_line_by_default(monkeypatch, voice_config):
+    from src.config.definitions.tts_definitions import TTSDefinitions
+    assert TTSDefinitions.get_heygen_wait_config_value().value == 8
+    service = make(monkeypatch, voice_config, HeyGen)
+    assert service.line_wait("Hello.") == service.line_wait("word " * 200) == 8
+    voice_config.heygen_wait_seconds = 15 # changed on the page: the next line waits that long
+    assert service.line_wait("Hello.") == 15
+
+
+def test_heygen_asks_once_more_for_a_line_not_answered_in_time(monkeypatch, voice_config, tmp_path, fake):
+    service = make(monkeypatch, voice_config, HeyGen, heygen_wait_seconds=8)
+    pick = VoicePick(VOICE_TYPE_CLIP, "malenord", clip(tmp_path))
+    service.voice_into("Hello.", pick, str(tmp_path / "one.wav")) # cloned
+    waits = heygen_late_lines(monkeypatch, 1)
+    service.voice_into("Hello.", pick, str(tmp_path / "two.wav")) # answered the second time: the backup service doesn't speak
+    assert waits == [8, 8] and online_service.problem("HeyGen") == "" and service.why_not == ""
+
+
+def test_heygen_lets_the_backup_speak_a_line_not_answered_in_time_twice(monkeypatch, voice_config, tmp_path, fake):
+    service = make(monkeypatch, voice_config, HeyGen)
+    pick = VoicePick(VOICE_TYPE_CLIP, "malenord", clip(tmp_path))
+    service.voice_into("Hello.", pick, str(tmp_path / "one.wav"))
+    waits = heygen_late_lines(monkeypatch, 2)
+    with pytest.raises(VoiceServiceFailure, match="didn't answer in time, twice"):
+        service.voice_into("Hello.", pick, str(tmp_path / "two.wav"))
+    assert len(waits) == 2 # asked twice, not once more by the usual second try
+    assert online_service.problem("HeyGen") == "" and service.why_not == "" # one such line doesn't turn HeyGen off
+    service.voice_into("Hello.", pick, str(tmp_path / "three.wav")) # the next line goes to HeyGen again
+    assert len(waits) == 3
+
+
+def test_heygen_cut_off_after_a_late_line_lets_the_backup_speak_only_that_line(monkeypatch, voice_config, tmp_path, fake):
+    """No answer in time, then the second try's connection cut: one late line, not a lost connection that turns HeyGen off for 5 minutes"""
+    import requests
+    service = make(monkeypatch, voice_config, HeyGen)
+    pick = VoicePick(VOICE_TYPE_CLIP, "malenord", clip(tmp_path))
+    service.voice_into("Hello.", pick, str(tmp_path / "one.wav"))
+    waits = heygen_late_lines(monkeypatch, 1, then=[requests.ConnectionError("Connection aborted.")])
+    with pytest.raises(VoiceServiceFailure, match="didn't answer in time, twice"):
+        service.voice_into("Hello.", pick, str(tmp_path / "two.wav"))
+    assert len(waits) == 2 and online_service.problem("HeyGen") == "" and service.why_not == ""
+    service.voice_into("Hello.", pick, str(tmp_path / "three.wav")) # the next line goes to HeyGen again
+    assert len(waits) == 3
+
+
+def test_heygen_not_answering_a_new_voice_in_time_says_so_without_twice(monkeypatch, voice_config, tmp_path, fake):
+    """Making a voice is asked for once: the warning doesn't say twice"""
+    import requests
+    service = make(monkeypatch, voice_config, HeyGen)
+    real_post = requests.post
+
+    def post(url, *args, **kwargs):
+        if url.endswith("/v3/models/audio/voices"):
+            raise requests.ReadTimeout("read timed out")
+        return real_post(url, *args, **kwargs)
+    monkeypatch.setattr(requests, "post", post)
+    with pytest.raises(VoiceServiceFailure) as failed:
+        service.voice_into("Hello.", VoicePick(VOICE_TYPE_CLIP, "malenord", clip(tmp_path)), str(tmp_path / "one.wav"))
+    assert "didn't answer in time (" in str(failed.value) and "twice" not in str(failed.value)

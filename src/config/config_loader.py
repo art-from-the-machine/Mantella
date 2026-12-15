@@ -654,6 +654,7 @@ Summary LLM parameter list must follow the Python dictionary format: https://www
             self.inworld_audio_tags = self.__definitions.get_bool_value("inworld_audio_tags")
             self.inworld_directions = self.__definitions.get_bool_value("inworld_directions")
             self.heygen_audio_tags = self.__definitions.get_bool_value("heygen_audio_tags")
+            self.heygen_wait_seconds = self.__definitions.get_int_value("heygen_wait_seconds")
             self.qwen_workspace_id = self.__definitions.get_string_value("qwen_workspace_id").strip()
             self.qwen_audio_tags = self.__definitions.get_bool_value("qwen_audio_tags")
             self.qwen_directions = self.__definitions.get_bool_value("qwen_directions")
