@@ -13,11 +13,14 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from src.config.config_loader import ConfigLoader
+from src.conversation.conversation import Conversation
 from src.game_manager import GameStateManager
 from src.http.communication_constants import communication_constants as comm_consts
 from src.http.routes.mantella_route import mantella_route
+from src.llm.messages import AssistantMessage, UserMessage
 from src.llm.sentence import Sentence
-from tests.test_conversation_events_flow import HULDA, FakeGame, FakeMicrophone, FakeModel, manager  # noqa: F401 (the manager fixture)
+from tests.test_conversation_events_flow import HULDA, MIKAEL, PLAYER, YSOLDA,FakeGame, FakeMicrophone, FakeModel, manager, shout_state  # noqa: F401 (the manager fixture)
+from tests.test_game_master_decisions import wait_until
 
 QUICK = 2.0 # Seconds: the hotkeys must act well before the model answers, which is never in these tests unless released
 
@@ -30,12 +33,17 @@ class SlowModel(FakeModel):
         self.hold = False
         self.asked = threading.Event()
         self.answer = threading.Event()
+        self.reply = "" # What the NPCs say instead of the usual line, when set
 
     async def streaming_call(self, messages, is_multi_npc: bool, response_started_at: float | None = None, **kwargs):
         if self.hold:
             self.asked.set()
             while not self.answer.is_set():
                 await asyncio.sleep(0.01)
+        if self.reply:
+            self.npc_requests.append(str(messages.get_openai_messages()))
+            yield self.reply
+            return
         async for content in super().streaming_call(messages, is_multi_npc, response_started_at):
             yield content
 
@@ -115,6 +123,329 @@ def test_after_an_interruption_the_player_speaks_and_the_npc_answers(game: FakeG
     assert game.lines[-1][0] == HULDA.name
     talk = game.manager._GameStateManager__talk
     assert "Interrupting..." in str(talk._Conversation__messages.get_openai_messages())
+
+
+# The undo buttons of the conversation editor stop the NPCs like the interrupt hotkey, in every kind of conversation
+
+UNDO_CASES = { # Game Master Mode, who the player talks to, Shout
+    "one on one": (False, [HULDA], False),
+    "group": (False, [HULDA, MIKAEL], False),
+    "group in game master mode": (True, [HULDA, MIKAEL], False),
+    "shout": (True, [HULDA], True),
+}
+
+
+@pytest.fixture(params=list(UNDO_CASES))
+def undo_game(request, manager: GameStateManager, default_config: ConfigLoader, model: SlowModel):
+    game_master_mode, npcs, shout = UNDO_CASES[request.param]
+    default_config.multi_npc_game_master_mode = game_master_mode
+    game = FakeGame(manager, [YSOLDA])
+    game.start(*npcs) # Until the player's turn
+    if shout:
+        game.set_shout(True)
+    yield game
+    model.answer.set()
+
+
+def history(game: FakeGame) -> str:
+    return str(game.manager._GameStateManager__talk._Conversation__messages.get_openai_messages())
+
+
+def test_undo_while_the_npcs_wait_for_the_model_gives_the_player_the_turn(undo_game: FakeGame, model: SlowModel):
+    model.hold = True
+    thread, _ = run(undo_game.say, "What news from the war?")
+    assert model.asked.wait(5)
+    lines_before = len(undo_game.lines)
+
+    assert undo_game.manager.undo_last_conversation_round()
+    thread.join(QUICK)
+
+    assert not thread.is_alive() and undo_game.is_player_turn
+    assert len(undo_game.lines) == lines_before
+    assert "What news from the war?" not in history(undo_game)
+    assert not model.answer.is_set() # The model never answered
+
+    # The player's next line gets an answer, and isn't sent as an interruption
+    model.hold = False
+    model.answer.set()
+    undo_game.say("Sorry, go on.")
+    assert len(undo_game.lines) > lines_before
+    assert "Interrupting..." not in history(undo_game)
+
+
+def test_undo_npc_reply_while_the_npcs_wait_for_the_model_gives_the_player_the_turn(undo_game: FakeGame, model: SlowModel):
+    """Shout used to start the NPCs again, as whoever the player's line was aimed at still had to answer it"""
+    model.hold = True
+    thread, _ = run(undo_game.say, "What news from the war?")
+    assert model.asked.wait(5)
+    lines_before = len(undo_game.lines)
+    asked_before = len(model.npc_requests)
+    state = shout_state(undo_game.manager)
+    if state: # As with Who must speak before your turn: Hulda still has to answer the player's line
+        talk = undo_game.manager._GameStateManager__talk
+        hulda = next(npc for npc in talk.context.npcs_in_conversation.get_all_characters() if npc.name == HULDA.name)
+        state.add_still_to_answer([(hulda.ref_id, hulda.name)], "", True)
+
+    undo_game.manager.undo_last_npc_reply()
+    thread.join(QUICK)
+
+    assert not thread.is_alive() and undo_game.is_player_turn
+    assert len(undo_game.lines) == lines_before
+    assert "What news from the war?" in history(undo_game)
+    assert len(model.npc_requests) == asked_before # Nobody was asked to answer it again
+
+
+def test_undo_npc_reply_throws_away_the_line_waiting_to_be_said(undo_game: FakeGame, model: SlowModel):
+    model.reply = "Aye, I saw that too. The war goes badly for us."
+    talk = undo_game.manager._GameStateManager__talk
+    first_line_said = threading.Event()
+    def long_first_line():
+        talk.last_sentence_audio_length = 10 # The next line waits for this one to be said
+        first_line_said.set()
+    undo_game.at_line[len(undo_game.lines) + 1] = long_first_line
+
+    thread, _ = run(undo_game.say, "What news from the war?")
+    assert first_line_said.wait(5)
+    time.sleep(0.3) # The continue request holds the second line until the first has been said
+    assert thread.is_alive()
+
+    assert undo_game.manager.undo_last_npc_reply()
+    thread.join(QUICK)
+
+    assert not thread.is_alive() and undo_game.is_player_turn
+    assert undo_game.lines[-1][1] == "Aye, I saw that too."
+    assert "The war goes badly" not in history(undo_game) # Not said, so not added back after the undo
+    assert "What news from the war?" in history(undo_game)
+
+
+def test_undo_in_shout_forgets_who_still_had_to_answer(manager: GameStateManager, default_config: ConfigLoader):
+    default_config.multi_npc_game_master_mode = True
+    game = FakeGame(manager, [YSOLDA])
+    game.start(HULDA)
+    game.set_shout(True)
+    game.say("Ysolda, what do you think?")
+    state = shout_state(manager)
+    state.add_still_to_answer([(str(YSOLDA.ref_id), YSOLDA.name)], "", True)
+
+    manager.undo_last_npc_reply()
+
+    assert not state.still_to_answer
+
+
+def test_undo_while_the_microphone_waits_for_the_player_works_right_away(manager: GameStateManager, model: SlowModel):
+    """The undo buttons used to wait until the player spoke, then undid the line just spoken"""
+    microphone = FakeMicrophone()
+    manager._GameStateManager__stt = microphone
+    manager._GameStateManager__mic_input = True
+    game = FakeGame(manager)
+    game.start(HULDA)
+    manager._GameStateManager__talk.set_mic_setup(microphone, True, False)
+    game.say("Hello there.")
+    lines_before = len(game.lines)
+    thread, result = run(manager.player_input, player_line(""))
+    assert microphone.waiting.wait(5)
+
+    undo_thread, undo_result = run(manager.undo_last_conversation_round)
+    undo_thread.join(QUICK)
+    assert not undo_thread.is_alive() and undo_result["reply"] is True
+    assert "Hello there." not in history(game)
+
+    microphone.speak("What news from the war?")
+    thread.join(QUICK)
+    game.handle(result["reply"])
+    assert "What news from the war?" in history(game)
+    assert len(game.lines) > lines_before # The NPC answers the line spoken after the undo
+
+
+# Answer again in the conversation editor: the last NPC reply is removed and the NPCs answer again, in every kind of conversation
+
+NEW_ANSWER = "Let me think again."
+
+
+def test_answer_again_while_the_npcs_talk_replaces_their_reply(undo_game: FakeGame, model: SlowModel):
+    model.reply = "Aye, I saw that too. The war goes badly for us."
+    talk = undo_game.manager._GameStateManager__talk
+    first_line_said = threading.Event()
+    def long_first_line():
+        talk.last_sentence_audio_length = 10 # The next line waits for this one to be said
+        model.reply = NEW_ANSWER
+        first_line_said.set()
+    undo_game.at_line[len(undo_game.lines) + 1] = long_first_line
+
+    thread, _ = run(undo_game.say, "What news from the war?")
+    assert first_line_said.wait(5)
+    time.sleep(0.3) # The continue request holds the second line until the first has been said
+
+    assert undo_game.manager.answer_again() == Conversation.ANSWERING_AGAIN
+    talk.last_sentence_audio_length = 0 # The first line has been said
+    thread.join(QUICK)
+
+    assert not thread.is_alive() and undo_game.is_player_turn
+    assert undo_game.lines[-1][1] == NEW_ANSWER
+    assert "The war goes badly" not in history(undo_game) # Thrown away unsaid
+    assert "What news from the war?" in history(undo_game) and NEW_ANSWER in history(undo_game)
+    assert "Interrupting..." not in history(undo_game)
+
+
+def test_answer_again_during_the_players_typed_turn_waits_for_a_dot(undo_game: FakeGame, model: SlowModel):
+    model.reply = "Aye, I saw that too."
+    undo_game.say("What news from the war?")
+    assert undo_game.is_player_turn
+
+    model.reply = NEW_ANSWER
+    assert undo_game.manager.answer_again() == Conversation.ANSWER_AFTER_DOT
+    assert "Aye, I saw that too." not in history(undo_game)
+
+    undo_game.say(".")
+    assert undo_game.is_player_turn
+    assert undo_game.lines[-1][1] == NEW_ANSWER
+    talk = undo_game.manager._GameStateManager__talk
+    player_lines = [m.text for m in talk._Conversation__messages.get_persistent_messages() if isinstance(m, UserMessage)]
+    assert "." not in player_lines and "What news from the war?" in player_lines # The dot isn't added as a line
+
+
+def mic_game(manager: GameStateManager, push_to_talk: bool) -> tuple[FakeGame, FakeMicrophone]:
+    microphone = FakeMicrophone()
+    manager._GameStateManager__stt = microphone
+    manager._GameStateManager__mic_input = True
+    game = FakeGame(manager)
+    game.start(HULDA)
+    manager._GameStateManager__talk.set_mic_setup(microphone, True, push_to_talk)
+    return game, microphone
+
+
+def test_answer_again_while_the_microphone_waits_ends_the_wait(manager: GameStateManager, model: SlowModel):
+    game, microphone = mic_game(manager, push_to_talk=False)
+    game.say("What news from the war?")
+    thread, result = run(manager.player_input, player_line(""))
+    assert microphone.waiting.wait(5)
+
+    model.reply = NEW_ANSWER
+    assert manager.answer_again() == Conversation.ANSWERING_AGAIN
+    thread.join(QUICK)
+
+    assert result["reply"][comm_consts.KEY_REPLYTYPE] == comm_consts.KEY_REPLYTYPE_NPCTALK
+    game.handle(result["reply"])
+    assert game.is_player_turn and game.lines[-1][1] == NEW_ANSWER
+    assert "What news from the war?" in history(game)
+
+
+def test_answer_again_with_push_to_talk_waits_for_the_key(manager: GameStateManager, model: SlowModel):
+    game, _microphone = mic_game(manager, push_to_talk=True)
+    game.say("What news from the war?")
+
+    model.reply = NEW_ANSWER
+    assert manager.answer_again() == Conversation.ANSWER_AFTER_PUSH_TO_TALK
+
+    reply = manager.player_input(player_line("")) # The key was pressed: no waiting for the player's voice
+    assert reply[comm_consts.KEY_REPLYTYPE] == comm_consts.KEY_REPLYTYPE_NPCTALK
+    game.handle(reply)
+    assert game.is_player_turn and game.lines[-1][1] == NEW_ANSWER
+
+
+def npc_turns_since_the_player(game: FakeGame) -> str:
+    """The NPC turns after the player's last line, as in the conversation's history"""
+    talk = game.manager._GameStateManager__talk
+    last = talk._Conversation__messages.get_persistent_messages()[-1]
+    return last.get_formatted_content() if isinstance(last, AssistantMessage) else ""
+
+
+def test_answer_again_in_game_master_mode_has_only_the_npc_whose_reply_was_removed_answer_again(manager: GameStateManager,
+                                                                                               default_config: ConfigLoader, model: SlowModel):
+    """Answer again used to start the NPCs' turn over: Hulda answered a second time, and Mikael, whose reply was removed, never did"""
+    default_config.multi_npc_game_master_mode = True
+    game = FakeGame(manager)
+    game.start(HULDA, MIKAEL)
+    model.picks = [HULDA.name, MIKAEL.name, PLAYER.name]
+    model.reply = "Aye, I saw that too."
+    game.say("What news from the war?")
+    assert npc_turns_since_the_player(game) == f"{HULDA.name}: Aye, I saw that too. {MIKAEL.name}: Aye, I saw that too."
+
+    model.reply = NEW_ANSWER
+    assert manager.answer_again() == Conversation.ANSWER_AFTER_DOT
+    game.say(".")
+
+    assert npc_turns_since_the_player(game) == f"{HULDA.name}: Aye, I saw that too. {MIKAEL.name}: {NEW_ANSWER}"
+
+
+def test_answer_again_while_the_last_line_of_a_reply_is_said_counts_neither_that_reply_nor_the_next(manager: GameStateManager,
+                                                                                                   default_config: ConfigLoader, model: SlowModel):
+    """Clicked while Hulda's last line was being said and Mikael's reply was ready, Hulda's removed reply still counted, and so did Mikael's,
+    of which nothing was said: Most Replies per Person and Max NPC Turns per Player Turn were reached a reply too early"""
+    default_config.multi_npc_game_master_mode = True
+    game = FakeGame(manager)
+    game.start(HULDA, MIKAEL)
+    model.picks = [HULDA.name, MIKAEL.name, PLAYER.name]
+    model.reply = "Aye, I saw that too."
+    talk = manager._GameStateManager__talk
+    turns = talk._Conversation__game_master_turns
+    hulda_said = threading.Event()
+    def long_line():
+        talk.last_sentence_audio_length = 10 # Mikael's first line waits for Hulda's to be said
+        hulda_said.set()
+    game.at_line[len(game.lines) + 1] = long_line
+
+    thread, _ = run(game.say, "What news from the war?")
+    assert hulda_said.wait(5)
+    assert wait_until(lambda: sum(turns._GameMasterTurns__replies_by_npc.values()) == 2) # Mikael's reply is ready and counted
+    time.sleep(0.3) # The continue request holds Mikael's first line until Hulda's has been said
+
+    assert manager.answer_again() == Conversation.ANSWERING_AGAIN
+    assert not any(turns._GameMasterTurns__replies_by_npc.values()) # Hulda's reply was removed, and nothing of Mikael's was said
+    assert turns._GameMasterTurns__npc_turns_since_player == 0
+    talk.last_sentence_audio_length = 0
+    thread.join(QUICK)
+    assert not thread.is_alive()
+
+
+def test_answer_again_before_the_players_first_line_replaces_the_npcs_opening(manager: GameStateManager, default_config: ConfigLoader,
+                                                                              model: SlowModel):
+    """With Automatic Greeting, the NPC's answer to the greeting used to stay, and a second one was added after it"""
+    default_config.multi_npc_game_master_mode = False
+    default_config.automatic_greeting = True
+    model.reply = "Aye, I saw that too."
+    game = FakeGame(manager)
+    game.start(HULDA)
+    assert [line for _, line in game.lines] == ["Aye, I saw that too."]
+
+    model.reply = NEW_ANSWER
+    assert manager.answer_again() == Conversation.ANSWER_AFTER_DOT
+    game.say(".")
+
+    assert "Aye, I saw that too." not in history(game) and NEW_ANSWER in history(game)
+    assert manager.undo_last_npc_reply() # Undo NPC reply can remove it too
+    assert NEW_ANSWER not in history(game)
+
+
+def test_answer_again_after_an_event_keeps_the_events_talk_settings(manager: GameStateManager, default_config: ConfigLoader, model: SlowModel):
+    default_config.multi_npc_game_master_mode = True
+    game = FakeGame(manager)
+    game.start(HULDA, MIKAEL)
+    game.pick_event("conversation")
+    assert game.is_player_turn
+    turns = manager._GameStateManager__talk._Conversation__game_master_turns
+    assert turns._GameMasterTurns__event_kind == "conversation"
+
+    assert manager.answer_again() == Conversation.ANSWER_AFTER_DOT
+    game.say(".")
+
+    assert turns._GameMasterTurns__event_kind == "conversation" # The NPCs answered the event again, not a line of the player's
+
+
+def test_the_editor_buttons_leave_the_goodbye_alone(manager: GameStateManager, model: SlowModel):
+    game = FakeGame(manager)
+    game.start(HULDA)
+    game.say("What news from the war?")
+    talk = manager._GameStateManager__talk
+    talk.initiate_end_sequence() # The goodbye that ends the conversation is being said
+
+    assert manager.answer_again() == Conversation.ENDING
+    manager.undo_last_npc_reply() # Still removes the reply from what the NPCs remember
+
+    reply = manager.continue_conversation(game.continue_request())
+    assert reply[comm_consts.KEY_REPLYTYPE] == comm_consts.KEY_REPLYTYPE_NPCTALK
+    actions = reply[comm_consts.KEY_REPLYTYPE_NPCTALK][comm_consts.KEY_ACTOR_ACTIONS]
+    assert any(action.get("identifier") == comm_consts.ACTION_ENDCONVERSATION for action in actions)
 
 
 def test_ending_stops_the_wait_for_the_players_voice(manager: GameStateManager, model: SlowModel):

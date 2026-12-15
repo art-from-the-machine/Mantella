@@ -167,6 +167,7 @@ class StartUI(routeable):
             live_save_btn = gr.Button("Save", variant="primary")
         with gr.Row():
             live_undo_npc_reply_btn = gr.Button("Undo NPC reply", variant="secondary")
+            live_answer_again_btn = gr.Button("Answer again", variant="secondary")
             live_undo_btn = gr.Button("Undo last round", variant="secondary")
             live_remove_last_user_btn = gr.Button("Remove last user message", variant="secondary")
         live_conversation_info = gr.Markdown(value="", visible=True)
@@ -268,6 +269,28 @@ class StartUI(routeable):
                 log.error(f"Live conversation undo NPC reply failed: {e}", exc_info=True)
                 return "", f" Undo NPC reply failed: {e}"
 
+        def on_live_answer_again():
+            try:
+                from src.ui import settings_ui_constructor as sui
+                from src.conversation.conversation import Conversation
+                gm = getattr(sui, '_game_manager_ref', None)
+                if not gm:
+                    return "", " No game manager. Start the game first."
+                result = gm.answer_again()
+                if result is None:
+                    return "", " No active conversation."
+                json_str = gm.get_conversation_as_json() or ""
+                if result == Conversation.ENDING:
+                    return json_str, " The conversation is ending, so nobody answers again."
+                if result == Conversation.ANSWER_AFTER_DOT:
+                    return json_str, " It's your turn in the game: type . there and the NPCs answer again."
+                if result == Conversation.ANSWER_AFTER_PUSH_TO_TALK:
+                    return json_str, " It's your turn in the game: press your push-to-talk key and the NPCs answer again."
+                return json_str, " The NPCs answer again."
+            except Exception as e:
+                log.error(f"Live conversation answer again failed: {e}", exc_info=True)
+                return "", f" Answer again failed: {e}"
+
         def on_live_remove_last_user_message():
             try:
                 from src.ui import settings_ui_constructor as sui
@@ -293,6 +316,7 @@ class StartUI(routeable):
         live_save_json_btn.click(on_live_save_json, inputs=[live_conversation_editor], outputs=live_outputs)
         live_undo_btn.click(with_rows(on_live_undo), inputs=[], outputs=live_outputs)
         live_undo_npc_reply_btn.click(with_rows(on_live_undo_npc_reply), inputs=[], outputs=live_outputs)
+        live_answer_again_btn.click(with_rows(on_live_answer_again), inputs=[], outputs=live_outputs)
         live_remove_last_user_btn.click(with_rows(on_live_remove_last_user_message), inputs=[], outputs=live_outputs)
 
     def __generate_bio_editor_page(self):

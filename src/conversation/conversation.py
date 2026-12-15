@@ -53,6 +53,14 @@ class conversation_continue_type(Enum):
 
 class Conversation:
     DIRECTOR_CONTINUE_TEXT: str = "The scene continues."
+    # The conversation editor's buttons that stop the NPCs (see __stop_npcs_for_editor)
+    UNDO: str = "undo"
+    ANSWER_AGAIN: str = "answer again"
+    # What Answer again does (see answer_again)
+    ANSWERING_AGAIN: str = "answering again" # The NPCs answer again now
+    ANSWER_AFTER_DOT: str = "after a dot" # The game waits for the player to type: their "." lets the NPCs answer again
+    ANSWER_AFTER_PUSH_TO_TALK: str = "after push to talk" # The game waits for the push-to-talk key: pressing it lets the NPCs answer again
+    ENDING: str = "ending" # The goodbye that ends the conversation is being said: nothing changes
     __shout_count: int = 0 # Each time Shout is switched on gets its own marker token
     __announce_private: bool = False # Shout was switched off: says who is left, once the game's updated list of people has arrived
     __event_count: int = 0 # Each Conversation, Nearby or Random Event gets its own marker, so someone who joins right after it is known to react to it
@@ -79,6 +87,8 @@ class Conversation:
         self.__allow_interruption: bool = context_for_conversation.config.allow_interruption # allow mic interruption
         self.__is_player_interrupting = False
         self.__is_interrupt_requested: bool = False # Set by the interrupt hotkey, from the thread of another request
+        self.__editor_request: str = "" # UNDO or ANSWER_AGAIN: the interruption is from a button of the conversation editor, not the player in game
+        self.__is_players_turn: bool = False # The game was told it is the player's turn, and the player hasn't sent anything since
         self.__awaiting_action_answer: bool = False # An action the NPC picked answers back (Advanced Actions): the game sends its answer next
         self.__action_asker: Character | None = None # The NPC whose action answers back
         self.__is_ending: bool = False
@@ -412,6 +422,8 @@ class Conversation:
             self.__stop_generation()
             self.__sentences.clear()
             self.__is_interrupt_requested = False # Sent when the event was picked, to stop the NPCs before it. Not meant for the reaction
+            self.__editor_request = ""
+            self.__is_players_turn = False
         if kind in ("nearby", "random"):
             if not isinstance(self.__context.shout, ShoutState):
                 # Before the narration, so Newcomers Remember's Since Shout starts at the event
@@ -497,6 +509,7 @@ class Conversation:
             self.__start_generating_npc_sentences()
             return comm_consts.KEY_REPLYTYPE_NPCTALK, None
         else:
+            self.__is_players_turn = True
             return comm_consts.KEY_REPLYTYPE_PLAYERTALK, None
 
     def mark_playback_started(self) -> None:
@@ -512,6 +525,11 @@ class Conversation:
         Returns:
             tuple[str, sentence | None]: Returns a tuple consisting of a reply type and an optional sentence
         """
+        reply = self.__continue_conversation()
+        self.__is_players_turn = reply[0] == comm_consts.KEY_REPLYTYPE_PLAYERTALK # Answer again needs to know (see answer_again)
+        return reply
+
+    def __continue_conversation(self) -> tuple[str, Sentence | None]:
         if self.has_already_ended or self.__is_stopping:
             return comm_consts.KEY_REPLYTYPE_ENDCONVERSATION, None
         if isinstance(self.__conversation_type, radiant) and self.__conversation_type.prompt_unusable:
@@ -532,8 +550,9 @@ class Conversation:
             self.__sentences.clear()
             self.__is_player_interrupting = True
             return comm_consts.KEY_REQUESTTYPE_TTS, None
-        if self.__interrupt_for_player():
-            return comm_consts.KEY_REPLYTYPE_PLAYERTALK, None
+        reply_type = self.__interrupt_for_player()
+        if reply_type:
+            return reply_type, None
         
         # restart mic listening as soon as NPC's first sentence is processed
         # Not while the player is not in the conversation (radiant, or a bystander of an NPC Event): what they say would interrupt a conversation they are not part of
@@ -550,8 +569,10 @@ class Conversation:
         if self.__is_stopping: # The game ended the conversation while this waited
             return comm_consts.KEY_REPLYTYPE_ENDCONVERSATION, None
         # The hotkey stopped the wait before the LLM answered
-        if next_sentence is None and self.__interrupt_for_player():
-            return comm_consts.KEY_REPLYTYPE_PLAYERTALK, None
+        if next_sentence is None:
+            reply_type = self.__interrupt_for_player()
+            if reply_type:
+                return reply_type, None
 
         if next_sentence and has_action(next_sentence.actions, LISTEN): # Not sent to the game
             next_sentence.content.actions = [a for a in next_sentence.actions if a.get('identifier') != LISTEN]
@@ -581,12 +602,14 @@ class Conversation:
                     self.__sentences.clear()
                     self.__is_player_interrupting = True
                     return comm_consts.KEY_REQUESTTYPE_TTS, None
-                if self.__interrupt_for_player():
-                    return comm_consts.KEY_REPLYTYPE_PLAYERTALK, None
+                reply_type = self.__interrupt_for_player()
+                if reply_type:
+                    return reply_type, None
                 time.sleep(0.01)
             # The hotkey may have been pressed while waiting for this sentence to be generated
-            if self.__interrupt_for_player():
-                return comm_consts.KEY_REPLYTYPE_PLAYERTALK, None
+            reply_type = self.__interrupt_for_player()
+            if reply_type:
+                return reply_type, None
             self.last_sentence_audio_length = next_sentence.voice_line_duration + self.__context.config.wait_time_buffer
             self.last_sentence_start_time = time.time()
             # The game answers a narrated line only once it has been read out, so its timer is not started again then
@@ -604,8 +627,9 @@ class Conversation:
                 has_next_reply = self.__game_master_turns.play_next_reply(self.__context.config.llm_response_timeout, has_player_interrupted)
                 if self.__is_stopping:
                     return comm_consts.KEY_REPLYTYPE_ENDCONVERSATION, None
-                if self.__interrupt_for_player(): # The interrupt hotkey: the NPCs stop now
-                    return comm_consts.KEY_REPLYTYPE_PLAYERTALK, None
+                reply_type = self.__interrupt_for_player() # The interrupt hotkey: the NPCs stop now
+                if reply_type:
+                    return reply_type, None
                 if has_player_interrupted():
                     # The next continue request handles the interruption (the player spoke into the mic)
                     return comm_consts.KEY_REPLYTYPE_NPCTALK, None
@@ -722,53 +746,69 @@ class Conversation:
 
         with self.__generation_start_lock: #This lock makes sure no new generation by the LLM is started while we clear this
             self.__cancel_game_master_turn() # Before stopping, so a running Game Master turn sees it was discarded
+            self.__stop_generation() # Stop generation of additional sentences right now
+            self.__sentences.clear() # Clear any remaining sentences from the list
+
+        # If the player's input does not already exist, parse mic input if mic is enabled.
+        # Not while holding the lock above: the conversation editor's undo buttons need it, and are used while the player has the turn.
+        # No NPC reply can start meanwhile, as the game sends no other request until this one is answered
+        if self.__mic_input and len(player_text) == 0:
+            player_text = None
+            if not self.__stt.is_listening and self.__allow_mic_input:
+                mic_names = self.__get_mic_names()
+                self.__stt.start_listening(mic_names.hint, mic_names.names)
+
+            # Start tracking how long it has taken to receive a player response
+            input_wait_start_time = time.time()
+            with self.__speech_wait_lock:
+                # An event picked just before, Answer again clicked just before, or the conversation ended: no wait
+                self.__is_waiting_for_speech = not self.__is_event_picked and not self.__is_stopping and self.__editor_request != self.ANSWER_AGAIN
+                if self.__is_waiting_for_speech:
+                    self.__stt.reset_cancel_wait()
+            try:
+                # Empty only if stop_waiting_for_player stopped the wait
+                player_text = self.__stt.get_latest_transcription() if self.__is_waiting_for_speech else ""
+            finally:
+                with self.__speech_wait_lock:
+                    self.__is_waiting_for_speech = False
+                    self.__is_event_picked = False
+            if not player_text:
+                self.__stt.stop_listening()
+                if self.__take_answer_again():
+                    # Answer again in the conversation editor ended the wait: the NPCs answer the player's last line again
+                    self.__start_answering_again()
+                    return "", False, None
+                # The player picked an event instead of speaking. It is still their turn
+                return None, False, None
+            # Stop listening once input has been detected to give the NPC a chance to speak
+            # This also needs to apply when interruptions are allowed,
+            # otherwise the player could constantly speak over the NPC and never hear a response
+            self.__stt.stop_listening()
+
+            if details_follow or time.time() - input_wait_start_time >= self.__events_refresh_time:
+                # The game sent no events, or too much time has passed: the game sends the text again with its events
+                events_need_updating = True
+                log.debug('Updating game events...')
+                return player_text, events_need_updating, None
+            if isinstance(self.__context.shout, ShoutState) and not self.__context.shout.timer.is_running:
+                # Timings log at Full: the wait for an answer starts now that the player has stopped speaking, before the Game Master is asked
+                self.__context.shout.timer.player_line_arrived()
+
+        if player_text.strip() == "." and self.__take_answer_again():
+            # Answer again was clicked while the game waited for the player to type: their "." lets the NPCs answer their last line
+            # again, in every kind of conversation. Nothing is added for it
+            self.__start_answering_again()
+            return "", False, None
+
+        with self.__generation_start_lock:
+            # Only now: Answer again (with the microphone, or the "." above) keeps who has spoken since the player's line, and who still has to
             self.__game_master_turns.on_player_input()
             if isinstance(self.__conversation_type, shout) and isinstance(self.__context.shout, ShoutState):
                 self.__context.shout.clear_pick() # A pick from the turn thrown away is not added
-            self.__stop_generation() # Stop generation of additional sentences right now
-            self.__sentences.clear() # Clear any remaining sentences from the list
             self.__context.npc_initiative = False # Once the player answers, the NPC Initiative Prompt gives way to the normal prompt
-
-            # If the player's input does not already exist, parse mic input if mic is enabled
-            if self.__mic_input and len(player_text) == 0:
-                player_text = None
-                if not self.__stt.is_listening and self.__allow_mic_input:
-                    mic_names = self.__get_mic_names()
-                    self.__stt.start_listening(mic_names.hint, mic_names.names)
-                
-                # Start tracking how long it has taken to receive a player response
-                input_wait_start_time = time.time()
-                with self.__speech_wait_lock:
-                    # An event picked just before, or the conversation ended: no wait
-                    self.__is_waiting_for_speech = not self.__is_event_picked and not self.__is_stopping
-                    if self.__is_waiting_for_speech:
-                        self.__stt.reset_cancel_wait()
-                try:
-                    # Empty only if stop_waiting_for_player stopped the wait
-                    player_text = self.__stt.get_latest_transcription() if self.__is_waiting_for_speech else ""
-                finally:
-                    with self.__speech_wait_lock:
-                        self.__is_waiting_for_speech = False
-                        self.__is_event_picked = False
-                if not player_text:
-                    # The player picked an event instead of speaking. It is still their turn
-                    self.__stt.stop_listening()
-                    return None, False, None
-                # Stop listening once input has been detected to give the NPC a chance to speak
-                # This also needs to apply when interruptions are allowed,
-                # otherwise the player could constantly speak over the NPC and never hear a response
-                self.__stt.stop_listening()
-
-                if details_follow or time.time() - input_wait_start_time >= self.__events_refresh_time:
-                    # The game sent no events, or too much time has passed: the game sends the text again with its events
-                    events_need_updating = True
-                    log.debug('Updating game events...')
-                    return player_text, events_need_updating, None
-                if isinstance(self.__context.shout, ShoutState) and not self.__context.shout.timer.is_running:
-                    # Timings log at Full: the wait for an answer starts now that the player has stopped speaking, before the Game Master is asked
-                    self.__context.shout.timer.player_line_arrived()
-            
             self.__is_interrupt_requested = False # Pressing the interrupt hotkey during the player's turn has nothing to interrupt
+            self.__editor_request = "" # Nor has an editor button clicked during the player's turn
+            self.__is_players_turn = False
             is_director = self.__conversation_type.is_director_mode()
             self.__was_directed = self.__was_directed or is_director # Also when only "." was sent: the player was still not part of it
             # Director mode and Game Master Mode: "." lets the NPCs keep talking without new player input
@@ -1053,6 +1093,8 @@ class Conversation:
                 last_message.thoughts_in_place = isinstance(self.__conversation_type, multi_npc_game_master)
                 self.__messages.add_message(last_message)
             last_message.add_sentence(next_sentence)
+            if isinstance(self.__conversation_type, multi_npc_game_master):
+                self.__game_master_turns.line_said(next_sentence.content) # Its reply counts from now on, even if it is thrown away
 
     @utils.time_it
     def initiate_end_sequence(self):
@@ -1121,6 +1163,7 @@ class Conversation:
         Called while a continue request may still be running, which picks the interruption up"""
         if self.__context.npcs_in_conversation.contains_player_character() or self.__context.npc_event:
             self.__is_interrupt_requested = True
+            self.__editor_request = ""
 
     def interrupt_now(self) -> bool:
         """Interrupt hotkey. The NPCs stop and the player gets the turn, like when the player interrupts with the mic.
@@ -1136,7 +1179,9 @@ class Conversation:
         if not (self.__context.npcs_in_conversation.contains_player_character() or self.__context.npc_event):
             return False
         self.__is_interrupt_requested = True
+        self.__editor_request = ""
         self.__is_player_interrupting = True # Also when the request still running never gets to stop the NPCs (it waits for a Game Master turn)
+        self.__is_players_turn = True # The game is told right away
         return True
 
     def stop_now(self):
@@ -1147,21 +1192,91 @@ class Conversation:
             if self.__is_waiting_for_speech and self.__stt:
                 self.__stt.cancel_wait()
 
-    def __interrupt_for_player(self) -> bool:
-        """Stops the NPCs' response if the interrupt hotkey was pressed
+    def __interrupt_for_player(self) -> str | None:
+        """Stops the NPCs' response if the interrupt hotkey was pressed, or a button of the conversation editor was clicked
 
         Returns:
-            bool: True if the response was stopped and the player gets the turn
+            str | None: the reply type for the game: the player's turn, or after Answer again an NPC turn without a line yet (the NPCs'
+                new answer is being written, and the game asks for it with its next request). None if nothing was asked for
         """
         if not self.__is_interrupt_requested or self.__is_ending:
-            return False
+            return None
         self.__is_interrupt_requested = False
-        log.info("Player interrupted. The player gets the turn.")
+        editor_request, self.__editor_request = self.__editor_request, ""
         self.__cancel_game_master_turn()
         self.__stop_generation()
         self.__sentences.clear()
-        self.__is_player_interrupting = True
-        return True
+        if editor_request == self.ANSWER_AGAIN:
+            self.__start_answering_again()
+            return comm_consts.KEY_REPLYTYPE_NPCTALK
+        log.info("Undone in the conversation editor. The player gets the turn." if editor_request == self.UNDO
+                 else "Player interrupted. The player gets the turn.")
+        if not editor_request: # The player didn't interrupt anyone in game after an undo, so their next line isn't sent with "Interrupting..."
+            self.__is_player_interrupting = True
+        return comm_consts.KEY_REPLYTYPE_PLAYERTALK
+
+    def __stop_npcs_for_editor(self, editor_request: str):
+        """The undo buttons and Answer again of the conversation editor: the NPCs stop, in every kind of conversation. A continue request
+        still running, or the next one, gives the player the turn (UNDO) or has the NPCs answer again (ANSWER_AGAIN), and a line it
+        already holds is thrown away unspoken. Only the line the game is saying already is finished. Without the player in the
+        conversation (two NPCs talking, an NPC Event the player only watches) there is no turn to give: the NPCs go on with a new line.
+        Not while the goodbye that ends the conversation is being said: it carries the action that ends it in game.
+        Call while holding the generation start lock"""
+        if self.__is_ending or self.__has_already_ended:
+            return
+        self.__cancel_game_master_turn()
+        if isinstance(self.__context.shout, ShoutState):
+            # Whoever was about to join, or to answer, after the reply thrown away doesn't. After an undo, nobody still has to answer the
+            # player's line either. After Answer again, who still had to answer it still does
+            self.__context.shout.clear_pick(keep_still_to_answer=editor_request == self.ANSWER_AGAIN)
+        self.__stop_generation()
+        self.__sentences.clear()
+        if self.__context.npcs_in_conversation.contains_player_character():
+            self.__editor_request = editor_request
+            self.__is_interrupt_requested = True
+
+    def __take_answer_again(self) -> bool:
+        """Answer again was clicked and not acted on yet. It is acted on now"""
+        with self.__generation_start_lock:
+            if self.__editor_request != self.ANSWER_AGAIN:
+                return False
+            self.__editor_request = ""
+            self.__is_interrupt_requested = False
+            self.__is_players_turn = False
+            return True
+
+    def __start_answering_again(self):
+        """Answer again: the NPCs answer the player's last line again (or the event, or whatever came last). In Game Master Mode the NPC
+        whose reply was removed answers again (see GameMasterTurns.answer_again)"""
+        log.info("Answer again in the conversation editor. The NPCs answer again.")
+        self.__is_players_turn = False
+        self.__start_generating_npc_sentences()
+
+    def answer_again(self) -> str:
+        """Answer again in the conversation editor: removes the last NPC reply, like Undo NPC reply, and the NPCs answer again instead
+        of the player getting the turn. While the NPCs talk, the continue request picks it up. While the open microphone waits for the
+        player, the wait ends. While the game waits for the player to type, or to press the push-to-talk key, it can't be reached:
+        the NPCs answer once the player types "." or presses the key
+
+        Returns:
+            str: ANSWERING_AGAIN, ANSWER_AFTER_DOT, ANSWER_AFTER_PUSH_TO_TALK, or ENDING while the conversation ends (nothing changes)
+        """
+        with self.__generation_start_lock:
+            if self.__is_ending or self.__has_already_ended:
+                return self.ENDING
+            if isinstance(self.__conversation_type, multi_npc_game_master):
+                # Before the turn is thrown away, which tells whether the reply being removed was counted yet
+                self.__game_master_turns.answer_again(self.__last_npc_sentence())
+            self.__stop_npcs_for_editor(self.ANSWER_AGAIN)
+            self.__remove_last_npc_reply()
+            is_waiting = self.__editor_request == self.ANSWER_AGAIN and self.__is_players_turn
+        with self.__speech_wait_lock:
+            if self.__is_waiting_for_speech and self.__stt:
+                self.__stt.cancel_wait() # The request waiting for the player's voice answers that the NPCs answer again
+                return self.ANSWERING_AGAIN
+        if not is_waiting or (self.__mic_input and not self.__mic_ptt):
+            return self.ANSWERING_AGAIN # The open microphone starts its wait without waiting: see process_player_input
+        return self.ANSWER_AFTER_PUSH_TO_TALK if self.__mic_input else self.ANSWER_AFTER_DOT
 
     def __cancel_game_master_turn(self):
         """Game Master Mode only. Throws away the running NPC turn, so nothing more is generated for it"""
@@ -1429,13 +1544,11 @@ class Conversation:
         """Removes the last real player turn and everything after it from the live conversation.
 
         A round starts at the last UserMessage with is_system_generated_message == False
-        (system greetings / radiant prompts / goodbye flags are skipped). Stops any in-flight
-        generation and clears the sentence queue. Returns True if a round was removed.
+        (system greetings / radiant prompts / goodbye flags are skipped). The NPCs stop and the
+        player gets the turn (see __stop_npcs_for_editor). Returns True if a round was removed.
         """
         with self.__generation_start_lock:
-            self.__cancel_game_master_turn()
-            self.__stop_generation()
-            self.__sentences.clear()
+            self.__stop_npcs_for_editor(self.UNDO)
 
             persistent = self.__messages.get_persistent_messages()
             cut_index = None
@@ -1454,44 +1567,60 @@ class Conversation:
         """Removes everything after the last real player turn, keeping the user message.
         Game Master Mode: removes only the last NPC turn, as one player turn can be followed by many NPC turns.
 
-        Stops any in-flight generation and clears the sentence queue. Returns True if
+        The NPCs stop and the player gets the turn (see __stop_npcs_for_editor). Returns True if
         anything was removed.
         """
         with self.__generation_start_lock:
-            self.__cancel_game_master_turn()
-            self.__stop_generation()
-            self.__sentences.clear()
+            self.__stop_npcs_for_editor(self.UNDO)
+            return self.__remove_last_npc_reply()
 
-            persistent = self.__messages.get_persistent_messages()
-            if isinstance(self.__conversation_type, multi_npc_game_master) and persistent and isinstance(persistent[-1], AssistantMessage):
-                last = persistent[-1]
-                if last.remove_last_speaker_turn():
-                    if not last.has_sentences():
-                        persistent.pop()
-                    self.__messages.replace_persistent_messages(persistent)
-                    return True
-            cut_index = None
-            for i in range(len(persistent) - 1, -1, -1):
-                msg = persistent[i]
-                if isinstance(msg, UserMessage) and not msg.is_system_generated_message:
-                    cut_index = i
-                    break
-            if cut_index is None or cut_index >= len(persistent) - 1:
-                return False
-            self.__messages.replace_persistent_messages(persistent[: cut_index + 1])
-            return True
+    def __remove_last_npc_reply(self) -> bool:
+        """Undo NPC reply and Answer again: removes everything after the last real player turn, or in Game Master Mode the last NPC turn.
+        Call while holding the generation start lock
+
+        Returns:
+            bool: True if anything was removed
+        """
+        persistent = self.__messages.get_persistent_messages()
+        if isinstance(self.__conversation_type, multi_npc_game_master) and persistent and isinstance(persistent[-1], AssistantMessage):
+            last = persistent[-1]
+            if last.remove_last_speaker_turn():
+                if not last.has_sentences():
+                    persistent.pop()
+                self.__messages.replace_persistent_messages(persistent)
+                return True
+        cut_index = None
+        for i in range(len(persistent) - 1, -1, -1):
+            msg = persistent[i]
+            if isinstance(msg, UserMessage) and not msg.is_system_generated_message:
+                cut_index = i
+                break
+        if cut_index is None and self.__context.npcs_in_conversation.contains_player_character():
+            # The player hasn't spoken yet: the NPC's answer to the opening (Automatic Greeting, or what an NPC who walked up says first)
+            # is removed. Not in a conversation between NPCs, whose prompts follow how many messages there are
+            cut_index = next((i for i in range(len(persistent) - 1, -1, -1) if isinstance(persistent[i], UserMessage)), None)
+        if cut_index is None or cut_index >= len(persistent) - 1:
+            return False
+        self.__messages.replace_persistent_messages(persistent[: cut_index + 1])
+        return True
+
+    def __last_npc_sentence(self) -> SentenceContent | None:
+        """Game Master Mode: the last sentence of the NPC turn Undo NPC reply would remove. None if it would remove no single NPC's turn.
+        The history's own sentence, not a copy, so the reply it came from can be found"""
+        last = self.__messages.get_last_message() if len(self.__messages) > 0 else None
+        if isinstance(last, AssistantMessage) and last.has_sentences():
+            return last.last_sentence()
+        return None
 
     @utils.time_it
     def undo_last_user_message(self) -> bool:
         """Removes the last message only if it is a real player UserMessage.
 
-        Stops any in-flight generation and clears the sentence queue. Returns True if
+        The NPCs stop and the player gets the turn (see __stop_npcs_for_editor). Returns True if
         the last message was a player turn and was removed.
         """
         with self.__generation_start_lock:
-            self.__cancel_game_master_turn()
-            self.__stop_generation()
-            self.__sentences.clear()
+            self.__stop_npcs_for_editor(self.UNDO)
 
             persistent = self.__messages.get_persistent_messages()
             if not persistent:

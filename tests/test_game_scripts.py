@@ -900,3 +900,12 @@ def test_the_day_is_sent_with_the_hour_and_with_the_end():
     assert ended.index("SKSE_HTTP.sendLocalhostHttpRequest(handle, repository.HttpPort, mConsts.HTTP_ROUTE_MAIN)") > sent
     assert _function("MantellaConversation", "EndAfterSaveLoad")[0] == "EndConversation(false)"
 
+
+def test_an_npc_line_clears_the_listening_note():
+    """Answer again in the conversation editor answers the request that listened for the player's voice with an NPC line. The note
+    "Listening..." (repeated every 10 seconds) must stop then, as the NPCs have the turn"""
+    _scripts_or_skip()
+    lines = [line.strip() for line in _code("MantellaConversation")]
+    start = next(i for i, line in enumerate(lines) if re.match(r"elseIf\s*\(\s*nextAction == mConsts\.KEY_REPLYTYPE_NPCTALK\s*\)$", line, re.IGNORECASE))
+    end = next(i for i in range(start + 1, len(lines)) if lines[i].lower().startswith("elseif"))
+    assert "ClearRepeatingMessage()" in lines[start + 1:end]

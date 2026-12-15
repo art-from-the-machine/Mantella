@@ -305,14 +305,19 @@ class ShoutState(Bystanders, TurnAnswers):
         self.answer_again = False # Someone the line was aimed at has joined, so they answer
         return True
 
-    def clear_pick(self):
-        """Forgets the pending picks, a pending retry and who still has to answer, e.g. when the player speaks again and the turn is thrown away"""
+    def clear_pick(self, keep_still_to_answer: bool = False):
+        """Forgets the pending picks, a pending retry and who still has to answer, e.g. when the player speaks again and the turn is thrown away
+
+        Args:
+            keep_still_to_answer (bool): Answer again in the conversation editor: who still has to answer the player's line still does
+        """
         self.pending_add = None
         self.pending_others = []
         self.answering_pick = False
         self.answer_again = False
         self.answer_first_ref_id = ""
-        self.still_to_answer.clear()
+        if not keep_still_to_answer:
+            self.still_to_answer.clear()
 
     def is_past_limit_allowed(self, after_event: bool, is_direction: bool = False) -> bool:
         """The reaction to a Nearby or Random Event, or to a direction (Director Mode): the people it is about join even past Most People in Conversation"""

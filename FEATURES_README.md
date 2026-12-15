@@ -2536,6 +2536,7 @@ When a model returns garbage, a duplicated line, or you misspoke, you do not hav
 | **Save JSON**                | Under **Raw JSON (advanced)**: apply hand-edited JSON (for changes beyond text)             |
 | **Undo last round**          | Remove the last **player** turn **and everything after it** (player line + NPC reply)       |
 | **Undo NPC reply**           | Keep the last player line; drop only the NPC response. In [Game Master Mode](#game-master-mode), only the last NPC's turn is dropped |
+| **Answer again**             | Drop the NPC response like **Undo NPC reply**, and have them answer your last line again instead of giving you the turn. In [Game Master Mode](#game-master-mode), the NPC whose turn was dropped answers again |
 | **Remove last user message** | Drop the last message only if it is from the player (the most recent message must be yours) |
 
 
@@ -2553,7 +2554,7 @@ The **Conversation** tab in the Mantella UI (was Live Conversation). The talk se
 
 1. Open **Conversation**.
 2. Click **Reload**.
-3. Either click **Undo NPC reply** (keeps your last line so they can answer again), or fix the text in the table and click **Save**.
+3. Click **Answer again** to have them answer your last line again. Or click **Undo NPC reply** to drop their answer and say something new, or fix the text in the table and click **Save**.
 4. Continue in-game. The next request uses the cleaned history.
 
 **Example: you regret the last exchange**
@@ -2565,7 +2566,12 @@ Click **Undo last round** to roll back both sides of that beat, then speak again
 - There is no conversation if the game has not started, or if the thread is still empty — Reload will say so.
 - **Save JSON** with malformed JSON fails; check the status line / log and Reload to get a known-good copy.
 - Undo and delete buttons refresh the table so you can confirm what is left.
-- The undo buttons stop any reply that is still being generated or played. In Game Master Mode, **Save**, **Delete selected**, and **Save JSON** throw away NPC replies that were generated ahead but not played yet. You get the turn after the reply that is playing.
+- **Answer again** works whether you type or use the microphone:
+  - While the NPCs are talking, or the microphone is listening for you, they answer again right away.
+  - If the game is waiting for you to type, type `.` in the game and they answer again.
+  - With push-to-talk, press your push-to-talk key and they answer again.
+  - While an NPC is saying goodbye to end the conversation, it does nothing.
+- The undo buttons stop the NPCs and give you the turn, in every kind of conversation, Shout included. A line an NPC is already saying in game still finishes, but nothing after it is said. In an [NPC Event](#npc-events) you only watch, there's no turn to give you: the NPCs go on with a new line. In Game Master Mode, **Save**, **Delete selected**, and **Save JSON** throw away NPC replies that were generated ahead but not played yet. You get the turn after the reply that is playing.
 
 ## bios_and_summaries Prompt Variable
 

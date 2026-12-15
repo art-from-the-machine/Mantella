@@ -1004,6 +1004,10 @@ class GameStateManager:
             return {comm_consts.KEY_REPLYTYPE: comm_consts.KEY_REPLYTYPE_PLAYERTALK}
         if update_events:
             return {comm_consts.KEY_REPLYTYPE: comm_consts.KEY_REQUESTTYPE_TTS, comm_consts.KEY_TRANSCRIBE: updated_player_text}
+        if not updated_player_text.strip():
+            # Nothing was said: Answer again in the conversation editor ended the wait for the player's voice, or took the "." they typed.
+            # The NPCs' new answer is being written, and the game asks for it with its next request
+            return {comm_consts.KEY_REPLYTYPE: comm_consts.KEY_REPLYTYPE_NPCTALK}
 
         cleaned_player_text = utils.clean_text(updated_player_text)
         npcs_in_conversation = self.__talk.context.npcs_in_conversation
@@ -1682,6 +1686,15 @@ class GameStateManager:
         if not self.__talk:
             return None
         return self.__talk.undo_last_npc_reply()
+
+    def answer_again(self) -> str | None:
+        """Answer again in the conversation editor: the last NPC reply is removed and the NPCs answer again.
+
+        Returns None if there is no active conversation, otherwise what happens (see Conversation.answer_again).
+        """
+        if not self.__talk:
+            return None
+        return self.__talk.answer_again()
 
     def undo_last_user_message(self) -> bool | None:
         """Remove the last message if it is a real player UserMessage.

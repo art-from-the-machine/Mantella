@@ -226,6 +226,14 @@ class AssistantMessage(Message):
         """The name of whoever said the last sentence. Empty without sentences"""
         return self.__sentences[-1].speaker.name if self.__sentences else ""
 
+    def last_speaker_ref_id(self) -> str:
+        """The ref id of whoever said the last sentence. Empty without sentences"""
+        return self.__sentences[-1].speaker.ref_id if self.__sentences else ""
+
+    def last_sentence(self) -> SentenceContent | None:
+        """The last sentence said. None without sentences"""
+        return self.__sentences[-1] if self.__sentences else None
+
     def get_formatted_content(self, include_thoughts: bool = True) -> str:
         return self.__format_sentences(self.__sentences, include_thoughts)
 

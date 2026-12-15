@@ -927,6 +927,8 @@ class ReplyQueue:
         self.sentences: list[Sentence] = [] # The sentences the conversation adds to its history when they are played
         self.next_reply: ReplyQueue | None = None # The reply that follows this one. None if the player gets the turn
         self.next_ready: threading.Event = threading.Event() # Set once next_reply is decided
+        self.counted_for: str = "" # The ref id of the NPC whose replies it counts as one of, once it is fully generated
+        self.is_heard: bool = False # One of its sentences is in the conversation's history: it has started being said in game
 
     @property
     def is_released(self) -> bool:
@@ -1009,6 +1011,7 @@ class GameMasterTurns:
         self.__action_answer_arrived: threading.Event = threading.Event()
         self.__action_sent: threading.Event = threading.Event() # The action that answers back has reached the game (action_sent)
         self.__action_turn_id: int | None = None # The turn whose reply sent that action
+        self.__redo_ref_id: str = "" # Answer again: the NPC whose reply was removed speaks first in the next turn
 
     def on_player_input(self, event_kind: str = ""):
         """The player spoke, or an event happened: the NPCs' replies are counted from here
@@ -1025,7 +1028,61 @@ class GameMasterTurns:
             self.__answers_without_shout = TurnAnswers()
             self.__order = AnswerOrder()
             self.__past_limit, self.__rounds_done, self.__free_picks_left = False, 0, 0
+            self.__redo_ref_id = ""
             self.__discard_turn()
+
+    def answer_again(self, undone: SentenceContent | None):
+        """Answer again (conversation editor): the NPC whose reply was removed answers again, first in the next turn. Call before the
+        turn is cancelled. Only the removed reply stops counting: who else has spoken since the player's line, and who is still due
+        to, stay as they were, so the others don't speak again. A reply after it that hasn't started being said doesn't count either,
+        e.g. the next NPC's, ready while the last line of the removed one was still being said
+
+        Args:
+            undone (SentenceContent | None): the last sentence of the reply that was removed. None if no single NPC's reply was removed
+        """
+        undone_ref_id = undone.speaker.ref_id if undone else ""
+        with self.__lock:
+            # The reply the removed sentences came from. It counts only once it is fully generated
+            source = next((reply for reply in self.__replies if undone is not None and any(s.content is undone for s in reply.sentences)), None)
+            if source:
+                if source.counted_for:
+                    self.__uncount(source.counted_for)
+                source.counted_for = "" # Not taken back again when the turn is thrown away
+            elif undone_ref_id:
+                self.__uncount(undone_ref_id) # Its turn is gone already: it was said, so it was counted
+            self.__said_nothing_before = False
+            self.__redo_ref_id = undone_ref_id
+            self.__discard_turn()
+
+    def line_said(self, sentence: SentenceContent):
+        """A sentence of the running turn went into the conversation's history: its reply has started being said in game"""
+        with self.__lock:
+            for reply in reversed(self.__replies):
+                if any(s.content is sentence for s in reply.sentences):
+                    reply.is_heard = True
+                    return
+
+    def __uncount(self, ref_id: str):
+        """A reply of this NPC no longer counts. Call while holding the lock"""
+        count = self.__replies_by_npc.get(ref_id, 0)
+        if count <= 0:
+            return
+        self.__replies_by_npc[ref_id] = count - 1
+        self.__npc_turns_since_player = max(0, self.__npc_turns_since_player - 1)
+
+    def __uncount_unplayed(self, reply: "ReplyQueue"):
+        """A reply thrown away before it started being said doesn't count, also when it was released already. Call while holding the lock"""
+        if reply.counted_for and not reply.is_heard:
+            self.__uncount(reply.counted_for)
+        reply.counted_for = ""
+
+    def __take_redo_speaker(self) -> Character | None:
+        """Answer again: the NPC whose reply was removed, if they are still in the conversation"""
+        with self.__lock:
+            ref_id, self.__redo_ref_id = self.__redo_ref_id, ""
+        if not ref_id:
+            return None
+        return next((npc for npc in self.__context.get_characters_excluding_player().get_all_characters() if npc.ref_id == ref_id), None)
 
     def nobody_left_to_speak(self, conversation_type: Any) -> bool:
         """Every NPC in the conversation has reached Most Replies per Person, e.g. a watched NPC Event has nobody left to go on with"""
@@ -1160,6 +1217,7 @@ class GameMasterTurns:
         for reply in self.__replies:
             if reply is not playing:
                 reply.discard()
+                self.__uncount_unplayed(reply)
         self.__replies = [playing]
         playing.next_reply = None
         playing.next_ready.set()
@@ -1170,6 +1228,7 @@ class GameMasterTurns:
         self.__turn_id += 1
         for reply in self.__replies:
             reply.discard()
+            self.__uncount_unplayed(reply)
         self.__replies = []
         self.__playing = None
 
@@ -1256,7 +1315,7 @@ class GameMasterTurns:
                 if not speaker:
                     # The first speaker of the turn, after the player has spoken or an event happened
                     self.__add_everyone(turn_id, conversation_type)
-                    first: Character | EventPerson | None = self.__take_forced_speaker()
+                    first: Character | EventPerson | None = self.__take_redo_speaker() or self.__take_forced_speaker()
                     joins: list[EventPerson] = []
                     if not first:
                         first, joins = self.__choose_first_speaker(turn_id, conversation_type, get_output_manager(), history, allow_player_first)
@@ -1614,6 +1673,7 @@ class GameMasterTurns:
             if counted:
                 self.__npc_turns_since_player += 1
                 self.__replies_by_npc[speaker.ref_id] = self.__replies_by_npc.get(speaker.ref_id, 0) + 1
+                reply.counted_for = speaker.ref_id
                 if event and is_bystander_scene:
                     event.npc_lines += 1
             else:
