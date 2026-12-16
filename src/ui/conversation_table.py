@@ -13,7 +13,8 @@ DELETE_BUTTON_ELEM_ID = "live-delete-selected"
 
 # Fixes for Gradio 4.28's table, for the live conversation table only:
 # - It starts editing a selected cell on any one-character key, even with Ctrl held, and clears it first.
-#   So Ctrl+C would wipe the cell. Copy the selected cell's text instead.
+#   So Ctrl+C, Ctrl+V or Ctrl+A would wipe the cell. Keep Ctrl/Cmd keys from it; Ctrl+C copies text selected in the
+#   table, or else the selected cell's text.
 # - It edits a cell in a one-line <input> laid over it, so long text no longer wraps. Edit in a textarea laid over
 #   the input instead. Each change is passed on to the input, so Gradio saves the value as usual.
 # - Clicking a row's # selects it for deletion. The selection is kept here, not in the table, as a trip to the server
@@ -36,25 +37,30 @@ TABLE_JS = r"""
   }
 
   document.addEventListener("keydown", function (event) {
-    if (!(event.ctrlKey || event.metaKey) || (event.key || "").toLowerCase() !== "c") {
+    const key = event.key || "";
+    if (!(event.ctrlKey || event.metaKey) || key.length !== 1) {
       return;
     }
     const target = event.target;
     if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) {
-      return; // The cell is being edited: the browser copies the selected text
+      return; // The cell is being edited: the browser handles the key
     }
     if (!inTable(target)) {
       return;
     }
-    if (window.getSelection && window.getSelection().toString()) {
-      return; // Text selected with the mouse: the browser copies it
+    event.stopPropagation(); // Gradio would empty the cell. The browser still handles the key
+    if (key.toLowerCase() !== "c") {
+      return;
+    }
+    const selection = window.getSelection ? window.getSelection() : null;
+    if (selection && selection.toString() && inTable(selection.anchorNode)) {
+      return; // Text selected with the mouse in the table: the browser copies it
     }
     const cell = document.getElementById(TABLE_ID).querySelector("td.focus");
     if (!cell) {
       return;
     }
     event.preventDefault();
-    event.stopPropagation();
     navigator.clipboard.writeText((cell.innerText || "").trim());
   }, true);
 
