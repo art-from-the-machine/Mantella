@@ -707,7 +707,7 @@ class LLMDefinitions:
     @staticmethod
     def get_npc_event_max_participants_config_value() -> ConfigValue:
         description = """The most NPCs the event generator may put in a scene when it starts. Others nearby can still be drawn in later, as long as
-                        Most People in Conversation (in the Shout section) allows it."""
+                        Most People in Conversation (in the Shout section) allows it, or someone in the scene calls them by name."""
         return ConfigValueInt("npc_event_max_participants", "Max Participants", description, 3, 2, 10, tags=[ConfigValueTag.share_row])
 
     @staticmethod

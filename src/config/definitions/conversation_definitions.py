@@ -431,7 +431,7 @@ The same number applies when an NPC speaks to the whole group.
     @staticmethod
     def get_shout_max_people_config_value() -> ConfigValue:
         description = """Nobody new joins once the conversation has this many people, you included (not while you direct).
-The people a Nearby or Random Event or a direction is about still join."""
+Still joining: people called by name ("Camilla, over here!"), and the people a Nearby or Random Event or a direction is about."""
         return ConfigValueInt("shout_max_people", "Most People in Conversation", description, 6, 2, 10, tags=[ConfigValueTag.share_row])
 
     @staticmethod
@@ -441,7 +441,7 @@ the people in the conversation first, then the nearest people around, who join t
 With "Anyone you talk to" ticked, they must speak at least once before your turn.
 Who of them replies first is set by "When you talk to someone". After that, the Game Master picks, and anyone in the conversation can speak in between.
 People you call by name are always included and take places first: with 5, "Hulda, Mikael, hello guys" means Hulda, Mikael and three others.
-Someone nearby only joins if Most People in Conversation has room for them.
+Someone nearby only joins if Most People in Conversation has room for them, or is called by name.
 The same number applies when an NPC speaks to the group.
 "Everyone in the conversation" includes everyone in the conversation anyway. If nobody has to answer, this number only limits how many people nearby join at once."""
         return ConfigValueInt("shout_max_answering", "People Who Must Answer a Group Line", description, DEFAULT_MAX_ANSWERING, 1, 10, tags=[ConfigValueTag.share_row])

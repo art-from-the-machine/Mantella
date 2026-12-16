@@ -126,6 +126,7 @@ EVENT_NOT_PART_CRITERIA = "skyrim_shout_decision_event_not_part_criteria"
 GROUP_ANSWER_NOTE = "skyrim_shout_group_answer_note"
 REJECTED_STATUS_CODES = (400, 404, 422) # The service does not take the request as it is
 NAME_WORDS_IGNORED = ("the", "of", "and")
+NEAR_MISS_LETTERS = 5 # A name word this long also matches a word one letter off (see called_by_name). Shorter ones would match common words
 services_without_yes_no_questions: set[str] = set() # Decisions API urls that rejected the yes/no questions. They are left out until Mantella restarts
 
 
@@ -148,22 +149,78 @@ def is_named_in(name: str, line: str) -> bool:
     return any(part in words for part in re.findall(r"[^\W_]+", name.lower()) if len(part) > 2 and part not in NAME_WORDS_IGNORED)
 
 
-def cap_answering(flagged: list[Any], line: str, max_answering: int, free_places: int, nearby_first: bool = False) -> list[Any]:
+def name_words(name: str, own_name_only: bool = True) -> list[str]:
+    """The words of a person's name, as a line would say them, in order and each once: longer than 2 letters, without 'the', 'of' and 'and'
+
+    Args:
+        own_name_only (bool): only the part before the comma, without their job, e.g. 'Njordunn the Fox' of 'Njordunn the Fox, Whiterun Guard'
+    """
+    words = name.split(",")[0] if own_name_only else name
+    return list(dict.fromkeys(part for part in re.findall(r"[^\W_]+", words.lower()) if len(part) > 2 and part not in NAME_WORDS_IGNORED))
+
+
+def is_one_letter_off(word: str, other: str) -> bool:
+    """The two words differ by one letter: one changed, added or left out, e.g. 'camila' and 'camilla'"""
+    if abs(len(word) - len(other)) > 1 or word == other:
+        return False
+    if len(word) == len(other):
+        return sum(a != b for a, b in zip(word, other)) == 1
+    shorter, longer = (word, other) if len(word) < len(other) else (other, word)
+    return any(longer[:i] + longer[i + 1:] == shorter for i in range(len(longer)))
+
+
+def called_by_name(people: list[EventPerson], line: str, other_names: list[str]) -> list[EventPerson]:
+    """The people the line calls by their own name, e.g. 'Camilla' or 'Camilla Valerius' for Camilla Valerius. A word of a name only counts if
+    nobody else around has it in their name, so 'Gray-Mane' calls no Gray-Mane, and 'guard' no guard while another guard is around. Their job
+    (after the comma) never calls them, and neither does 'everyone' or 'hey guys'. A first name of NEAR_MISS_LETTERS letters or more also
+    matches a word one letter off, as speech to text may spell a name wrong ('Camila'). Only the first name: other parts are often common
+    words, and 'found' must not call Yrsa The Red Hound
+
+    Args:
+        people (list[EventPerson]): the people nearby who could be called
+        line (str): what was said
+        other_names (list[str]): everyone else around: the people in the conversation, the player
+    """
+    words = set(re.findall(r"[^\W_]+", line.lower()))
+    everyone = [person.name for person in people] + other_names
+    counts: dict[str, int] = {}
+    for name in everyone:
+        for word in name_words(name, own_name_only=False):
+            counts[word] = counts.get(word, 0) + 1
+    called = []
+    for person in people:
+        own = name_words(person.name)
+        first = own[0] if own else ""
+        unique = [word for word in own if counts.get(word, 0) == 1]
+        if any(word in words or (word == first and len(word) >= NEAR_MISS_LETTERS and any(is_one_letter_off(word, said) for said in words))
+               for word in unique):
+            called.append(person)
+    return called
+
+
+def cap_answering(flagged: list[Any], line: str, max_answering: int, free_places: int, nearby_first: bool = False,
+                  called: list[EventPerson] | None = None) -> list[Any]:
     """Who of the people a line was aimed at answers it. People the line names always do. Of the others (a line to a group, like 'hello guys'),
-    as many as People Who Must Answer a Group Line leaves room for. Of the people nearby, only as many as Most People in Conversation lets in
+    as many as People Who Must Answer a Group Line leaves room for. Of the people nearby, those the line called by name (called) join even past
+    Most People in Conversation; of the others, only as many as it still lets in
 
     Args:
         flagged (list[Any]): the people the line was aimed at: those in the conversation first, then those nearby, nearest first
         free_places (int): how many more people Most People in Conversation lets in
         nearby_first (bool): after a Nearby or Random Event, the people nearby keep their places in the group before those in the conversation,
             as the event is about them. The order of the result does not change
+        called (list[EventPerson] | None): the people nearby the line called by name (see called_by_name)
     """
-    named = [person for person in flagged if is_named_in(person.name, line)]
+    called = called or []
+    named = [person for person in flagged if is_named_in(person.name, line) or any(person is c for c in called)]
     group = [person for person in flagged if not any(person is n for n in named)]
     if nearby_first:
         group = [person for person in group if isinstance(person, EventPerson)] + [person for person in group if not isinstance(person, EventPerson)]
     kept = named + group[:max(0, max_answering - len(named))]
-    nearby = [person for person in kept if isinstance(person, EventPerson)][:max(0, free_places)] # Named people first
+    kept_nearby = [person for person in kept if isinstance(person, EventPerson)]
+    kept_called = [person for person in kept_nearby if any(person is c for c in called)]
+    others = [person for person in kept_nearby if not any(person is c for c in called)][:max(0, free_places - len(kept_called))] # Named people first
+    nearby = kept_called + others
     return [person for person in flagged if any(person is k for k in kept) and (not isinstance(person, EventPerson) or any(person is n for n in nearby))]
 
 
@@ -468,6 +525,7 @@ class GameMaster:
         self.__free_places: int = 0
         self.__usual_free_places: int = 0 # What Most People in Conversation lets in without the exception for an event
         self.__is_past_limit_allowed: bool = False # Reacting to a Nearby or Random Event: its people join past Most People in Conversation
+        self.__called: list[EventPerson] = [] # Shout: the people nearby the latest line calls by name. They join past Most People in Conversation
 
     def choose_next_speaker(self, live_messages: message_thread, history: list[Message], allow_player: bool, allow_nearby: bool = False,
                             always_ask: bool = False, after_event: bool = False, just_replied: Character | None = None) -> Character | EventPerson | None:
@@ -493,6 +551,7 @@ class GameMaster:
         self.aimed_at, self.scores, self.line_speaker, self.is_line_protected = [], {}, "", False
         self.__is_direction = False
         self.__is_past_limit_allowed = False
+        self.__called = []
         self.__lone_npc_spoke_last = None
         self.__left_out = None
         if not self.__client:
@@ -519,19 +578,26 @@ class GameMaster:
             noticed_player = event.noticed_player(config, participant_names) if event else None
             if noticed_player:
                 nearby = nearby + [noticed_player] # Outside Shout's limits: the scene can always draw in the player watching it
+            if shout_state and not shout_state.pending_add and not after_event and not self.__is_direction:
+                # Called by name, they may join even past Most People in Conversation, but only if the line was spoken to them (not a mention).
+                # They are not offered as the next speaker: a line that only mentions them must not bring them in
+                self.__called = called_by_name(shout_state.nearby_people(config, participant_names), latest_line(history, after_event)[1],
+                                               participant_names)
+        joinable = nearby + [person for person in self.__called if not any(person is n for n in nearby)] # Who could join after this line
         is_said_to_room = isinstance(self.__conversation_type, shout) and shout_state is not None and not npcs
         if is_said_to_room and not nearby:
             log.info("Game Master: nobody nearby can answer")
             return None
-        if (isinstance(self.__conversation_type, shout) or is_director) and not nearby and len(npcs) == 1 and not always_ask:
+        if (isinstance(self.__conversation_type, shout) or is_director) and not joinable and len(npcs) == 1 and not always_ask:
             # One NPC and nobody nearby offered: like a one-on-one conversation, the NPC answers and then the player speaks.
             # Director Mode: the NPC answers the direction once (the first speaker falls back to them), then the player directs again
             return None if allow_player or is_director or not pickable else npcs[0]
         if just_replied is not None:
-            pickable, ends_run = self.__without_who_just_replied(just_replied, pickable, allow_player, is_director, nearby)
+            pickable, ends_run = self.__without_who_just_replied(just_replied, pickable, allow_player, is_director, joinable)
             if ends_run:
                 return None
-        if npcs and not pickable and not nearby:
+        if npcs and not pickable and not nearby and (not joinable or not allow_player):
+            # Someone called by name is asked about, never offered: without the player to give the turn to, there would be nobody to choose
             log.info(f"Game Master: everyone has reached Most Replies per Person ({self.__rules.most_replies}), so nobody else speaks")
             return None
         if is_director and len(npcs) == 1 and latest_line(history, after_event)[0] == npcs[0].name:
@@ -554,7 +620,7 @@ class GameMaster:
         wind_down = wind_down_text(event, config, self.__context.get_character_names_as_text(False))
         if wind_down:
             prompt += "\n\n" + wind_down
-        candidates = self.__aimed_at_candidates(shout_state, history, after_event, npcs, pickable, nearby, player_name)
+        candidates = self.__aimed_at_candidates(shout_state, history, after_event, npcs, pickable, joinable, player_name)
         if config.game_master_use_decision_model:
             return self.__choose_with_decision_model(prompt, history, allow_player, pickable, player_name, nearby, is_said_to_room, after_event, candidates)
 
@@ -601,6 +667,11 @@ class GameMaster:
         # Only the next speaker and nobody in "also": the line was aimed at nobody in particular. The next speaker can be the player, who is not listed
         flagged = None if not candidates else [person for person in candidates if any(person is l for l in listed)] if also else []
         if decision and (person := match_nearby(decision[0], nearby)):
+            return self.__with_aimed_at(self.__request_join(person, decision[1]), flagged, listed)
+        if decision and (person := match_nearby(decision[0], self.__called)):
+            # Not offered as the next speaker, but the line called them by name and the Game Master has them answer it: it was spoken to them
+            if flagged is not None and not any(person is f for f in flagged):
+                flagged = flagged + [person]
             return self.__with_aimed_at(self.__request_join(person, decision[1]), flagged, listed)
         if is_said_to_room:
             return self.__nobody_answers(decision[0] if decision else "", decision[1] if decision else "", reply)
@@ -672,6 +743,8 @@ class GameMaster:
         if len(candidates) == 1 and not self.is_line_protected and self.__rules.uses_who_a_line_is_for(False):
             # Only one person could be meant, but whether the NPC spoke to them decides if they have to answer, or answer first, e.g. with two NPCs
             return candidates
+        if len(candidates) == 1 and any(candidates[0] is person for person in self.__called):
+            return candidates # Called by name: whether the line was spoken to them is the only way they can join
         return candidates if len(candidates) > 1 else []
 
     def __also_rule(self, candidates: list[Character | EventPerson], after_event: bool) -> str:
@@ -740,21 +813,27 @@ class GameMaster:
         return speaker
 
     def __log_past_limit(self, speaker: Character | EventPerson | None):
-        """Logs when the people a Nearby or Random Event is about join past Most People in Conversation. Only then, not each time it is allowed"""
-        if not self.__is_past_limit_allowed:
-            return
+        """Logs when the people a Nearby or Random Event is about, or the people a line called by name, join past Most People in Conversation.
+        Only then, not each time it is allowed"""
         joining = [person for person in self.aimed_at if isinstance(person, EventPerson)]
         if isinstance(speaker, EventPerson) and not any(person is speaker for person in joining):
             joining.append(speaker)
-        if len(joining) > self.__usual_free_places:
-            shout_state = cast(ShoutState, self.__context.shout)
+        if len(joining) <= self.__usual_free_places:
+            return
+        shout_state = cast(ShoutState, self.__context.shout)
+        if self.__is_past_limit_allowed:
             log.info(f"Game Master: {', '.join(person.name for person in joining)} join past Most People in Conversation "
                             f"({shout_state.max_people}), as the {'direction' if self.__is_direction else 'event'} is about them")
+            return
+        called = [person for person in joining if any(person is c for c in self.__called)]
+        if called:
+            log.info(f"Game Master: {', '.join(person.name for person in called)} join past Most People in Conversation "
+                     f"({shout_state.max_people}), as the latest line called them by name")
 
     def __apply_aimed_at(self, usual: Character | EventPerson | None, flagged: list[Character | EventPerson] | None,
                          listed: list[Character | EventPerson] | None = None) -> Character | EventPerson | None:
         """Shout and every group conversation: finds out who the latest line was aimed at (aimed_at), capped by People Who Must Answer a Group Line
-        and, for people nearby, Most People in Conversation. The Game Master's own choice is returned unchanged: what follows from who it was
+        and, for people nearby the line didn't call by name, Most People in Conversation. The Game Master's own choice is returned unchanged: what follows from who it was
         aimed at (who has to speak, who answers first, who joins) is up to the talk settings (see GameMasterTurns)
 
         Args:
@@ -769,9 +848,9 @@ class GameMaster:
         nearby_first = self.__is_past_limit_allowed
         is_shouting = isinstance(self.__context.shout, ShoutState)
         free_places = self.__free_places if is_shouting else len(flagged) # Without Shout, nobody joins: everyone flagged is in the conversation
-        aimed = cap_answering(flagged, self.__line[1], rules.max_answering, free_places, nearby_first)
+        aimed = cap_answering(flagged, self.__line[1], rules.max_answering, free_places, nearby_first, self.__called)
         if len(aimed) < len(flagged):
-            capped = cap_answering(flagged, self.__line[1], rules.max_answering, len(flagged), nearby_first) # Without the room limit
+            capped = cap_answering(flagged, self.__line[1], rules.max_answering, len(flagged), nearby_first, self.__called) # Without the room limit
             too_many = [person.name for person in flagged if not any(person is c for c in capped)]
             no_room = [person.name for person in capped if not any(person is a for a in aimed)]
             if too_many:

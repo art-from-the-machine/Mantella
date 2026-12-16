@@ -968,6 +968,85 @@ def test_joining_past_most_people_is_logged_only_when_it_happens(caplog):
     assert "join past Most People in Conversation" not in caplog.text
 
 
+# People called by name join past Most People in Conversation
+
+def test_only_a_persons_own_name_calls_them():
+    from src.conversation.game_master import called_by_name
+    camilla = EventPerson("Camilla Valerius", 201, "000201")
+    fralia = EventPerson("Fralia Gray-Mane", 202, "000202")
+    njordunn = EventPerson("Njordunn the Fox, Whiterun Guard", 203, "000203")
+    ria = EventPerson("Ria", 204, "000204")
+    yrsa = EventPerson("Yrsa The Red Hound", 205, "000205")
+    others = ["Hulda", "Olfina Gray-Mane", "Agvar, Whiterun Guard", "Dragonborn"] # In the conversation
+    def called(line: str) -> list[str]:
+        return [person.name for person in called_by_name([camilla, fralia, njordunn, ria, yrsa], line, others)]
+    assert called("Hey, Camilla, get over here!") == ["Camilla Valerius"]
+    assert called("Valerius! Fralia! Njordunn! Ria!") == ["Camilla Valerius", "Fralia Gray-Mane", "Njordunn the Fox, Whiterun Guard", "Ria"]
+    assert called("Hey guys, everyone, over here!") == []
+    assert called("Guard, come here!") == [] # Their job, not their name
+    assert called("Gray-Mane, a word!") == [] # Olfina is a Gray-Mane too
+    assert called("Camila, come here!") == ["Camilla Valerius"] # Speech to text spelled it one letter off
+    assert called("Rio, come here!") == [] # Too short a name to take a misspelling for it
+    assert called("Found it, everyone!") == [] # One letter off 'Hound', but only a first name may be misspelled
+    assert called("Hound, over here!") == ["Yrsa The Red Hound"]
+
+
+def full_conversation_line(history, yes: list[float], max_people: int = 3) -> tuple[GameMaster, dict]:
+    """Hulda and Mikael fill Most People in Conversation (3, the player included), unless max_people leaves room. Ysolda and the guard are nearby.
+    A decision model keeps Mikael as the next speaker and answers who the latest line was spoken to with yes. The Game Master, and the questions it asked"""
+    gm = game_master(shout_state(max_people=max_people), [HULDA_NPC, npc("Mikael")], decision_client(), decision_config())
+    response = decision_response("Mikael", {"Mikael": 0.9}, yes)
+    with patch("src.conversation.game_master.post_decision_with_retry", return_value=response) as post:
+        gm.choose_next_speaker(MagicMock(), history, True, allow_nearby=True)
+    return gm, post.call_args.args[2]["questions"]
+
+
+def test_someone_an_npc_calls_by_name_joins_a_full_conversation(caplog):
+    caplog.set_level(logging.DEBUG)
+    gm, questions = full_conversation_line([npc_reply(config(), HULDA_NPC, "Ysolda, come over here and hear this!")], [0.0, 0.95])
+    assert [q["instructions"] for name, q in questions.items() if name != "next_speaker"] == [
+        "Was Hulda's latest line addressed to Mikael?", "Was Hulda's latest line addressed to Ysolda?"]
+    assert "Ysolda" not in questions["next_speaker"]["criteria"] # Never the next speaker: a line that only mentions her must not bring her in
+    assert gm.aimed_at == [YSOLDA]
+    assert "Game Master: Ysolda join past Most People in Conversation (3), as the latest line called them by name" in caplog.text
+
+
+def test_someone_a_line_only_mentions_stays_out_of_a_full_conversation():
+    gm, _questions = full_conversation_line([npc_reply(config(), HULDA_NPC, "Ysolda? She's over by the market.")], [0.0, 0.1])
+    assert gm.aimed_at == []
+
+
+def test_a_line_to_everyone_brings_nobody_into_a_full_conversation():
+    _gm, questions = full_conversation_line(player_line("Hey guys, everyone, over here!"), [0.9, 0.9])
+    assert [q["instructions"] for name, q in questions.items() if name != "next_speaker"] == [
+        "Was Dragonborn's latest line addressed to Hulda?", "Was Dragonborn's latest line addressed to Mikael?"]
+
+
+def test_a_game_master_llm_that_picks_someone_called_by_name_brings_them_into_a_full_conversation():
+    """They are not offered as the next speaker, but a Game Master LLM may still name them as next, with nobody in "also" """
+    client = llm_client('{"next": "Ysolda", "also": [], "reason": "she was called"}')
+    gm = game_master(shout_state(max_people=3), [HULDA_NPC, npc("Mikael")], client)
+    first = gm.choose_next_speaker(MagicMock(), [npc_reply(config(), HULDA_NPC, "Ysolda, come over here and hear this!")], True, allow_nearby=True)
+    assert first is YSOLDA and gm.aimed_at == [YSOLDA]
+    assert "Choose one of: Hulda, Mikael, Dragonborn." in client.request_call.call_args.args[0].get_last_message().text
+
+
+def test_everyone_called_by_name_joins_even_when_there_is_room_for_fewer():
+    gm, _questions = full_conversation_line(player_line("Ysolda, guard, over here!"), [0.0, 0.0, 0.9, 0.9], max_people=4) # Room for one
+    assert gm.aimed_at == [YSOLDA, GUARD]
+
+
+def test_a_name_called_once_everyone_has_reached_most_replies_asks_nothing_without_the_player(caplog):
+    """E.g. a watched NPC Event: the person called is only asked about, never offered, so there would be nobody to choose"""
+    caplog.set_level(logging.INFO)
+    gm = game_master(shout_state(max_people=3), [HULDA_NPC, npc("Mikael")], decision_client(), decision_config())
+    gm._GameMaster__unavailable = {HULDA_NPC.ref_id, npc("Mikael").ref_id}
+    with patch("src.conversation.game_master.post_decision_with_retry") as post:
+        speaker = gm.choose_next_speaker(MagicMock(), [npc_reply(config(), HULDA_NPC, "Ysolda, come over here and hear this!")], False, allow_nearby=True)
+    assert speaker is None and not post.called
+    assert "everyone has reached Most Replies per Person" in caplog.text
+
+
 def direction(text: str) -> list[UserMessage]:
     """A direction the player typed in Director Mode"""
     message = UserMessage(config(), text, PLAYER.name, False)
