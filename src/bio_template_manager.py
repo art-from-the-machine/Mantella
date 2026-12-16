@@ -397,7 +397,8 @@ class BioTemplateManager:
             if is_quest_tag and self._outcome_goes_to_bio(tag, tag_outcomes):
                 outcome_text = self._get_auto_outcome_text(tag, tag_outcomes)
                 if outcome_text:
-                    parts.append(outcome_text)
+                    # A list item, as it is in the memory timeline with Dynamic
+                    parts.append(f"- {outcome_text}")
             if template and template.strip():
                 # Separate static text from dynamic events
                 static_text, _ = _split_static_and_dynamic(template)

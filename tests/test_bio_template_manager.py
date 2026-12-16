@@ -154,7 +154,7 @@ class TestQuestOutcomes:
         manager = quest_manager_factory()
         assert manager.get_outcome_codes() == {"battle": {1: "getstagedone CWObj 100=1"}}
         outcomes = {"battle": (1, 500)}
-        assert manager.expand_bio_with_tags("Base bio.", "battle", outcomes) == "Base bio.\n\n## Additional info\nWon.\nHand-written."
+        assert manager.expand_bio_with_tags("Base bio.", "battle", outcomes) == "Base bio.\n\n## Additional info\n- Won.\nHand-written."
         assert manager.extract_dynamic_events("battle", outcomes) == []
 
     def test_static_puts_outcome_on_its_own_line_before_a_description_of_several_lines(self, tmp_path, quest_manager_factory):
@@ -162,7 +162,7 @@ class TestQuestOutcomes:
         manager = quest_manager_factory()
         bio = manager.expand_bio_with_tags("Base bio.", "battle", {"battle": (1, 500)})
         # The test file is written with Windows line ends, which the description keeps
-        assert bio.replace("\r\n", "\n") == "Base bio.\n\n## Additional info\nWon.\nKnows:\n- The walls are old."
+        assert bio.replace("\r\n", "\n") == "Base bio.\n\n## Additional info\n- Won.\nKnows:\n- The walls are old."
 
     def test_description_is_used_alone_while_no_outcome_is_true(self, tmp_path, quest_manager_factory):
         _write_csv(tmp_path / "base", "q.csv", QUEST_HEADER + "battle,Hand-written.,Won.,getstagedone CWObj 100=1,,,\n")
@@ -187,7 +187,7 @@ class TestQuestOutcomes:
         _write_csv(tmp_path / "base", "q.csv", QUEST_HEADER + "battle,,Won for {player_name}.,getstagedone CWObj 100=1,,,\n")
         manager = quest_manager_factory()
         outcomes = {"battle": (1, 500)}
-        assert manager.expand_bio_with_tags("Base bio.", "battle", outcomes) == "Base bio.\n\n## Additional info\nWon for {player_name}."
+        assert manager.expand_bio_with_tags("Base bio.", "battle", outcomes) == "Base bio.\n\n## Additional info\n- Won for {player_name}."
         assert manager.extract_dynamic_events("battle", outcomes) == []
 
     def test_dynamic_adds_dated_event_only(self, tmp_path, quest_manager_factory):
@@ -206,7 +206,7 @@ class TestQuestOutcomes:
                    + "letter,,Delivered.,getstagedone FreeformRiverwood01 240=1,,,\n")
         manager = quest_manager_factory(AutoQuestTagOutcomesEnum.DYNAMIC)
         outcomes = {"battle": (1, 0), "letter": (1, 500)}
-        assert manager.expand_bio_with_tags("Base bio.", "battle,letter", outcomes) == "Base bio.\n\n## Additional info\nWon."
+        assert manager.expand_bio_with_tags("Base bio.", "battle,letter", outcomes) == "Base bio.\n\n## Additional info\n- Won."
         assert manager.extract_dynamic_events("battle,letter", outcomes) == [(500, "Delivered.")]
 
     def test_off_adds_nothing(self, tmp_path, quest_manager_factory):
@@ -245,21 +245,21 @@ class TestOutcomeMode:
     def test_dynamic_tag_while_the_setting_is_static(self, tmp_path, quest_manager_factory):
         self._two_tags(tmp_path, "dynamic")
         manager = quest_manager_factory()
-        assert manager.expand_bio_with_tags("Base bio.", "battle,letter", self.OUTCOMES) == "Base bio.\n\n## Additional info\nDelivered."
+        assert manager.expand_bio_with_tags("Base bio.", "battle,letter", self.OUTCOMES) == "Base bio.\n\n## Additional info\n- Delivered."
         assert manager.extract_dynamic_events("battle,letter", self.OUTCOMES) == [(500, "Won.")]
 
     def test_static_tag_while_the_setting_is_dynamic(self, tmp_path, quest_manager_factory):
         from src.config.definitions.llm_definitions import AutoQuestTagOutcomesEnum
         self._two_tags(tmp_path, "Static ")
         manager = quest_manager_factory(AutoQuestTagOutcomesEnum.DYNAMIC)
-        assert manager.expand_bio_with_tags("Base bio.", "battle,letter", self.OUTCOMES) == "Base bio.\n\n## Additional info\nWon."
+        assert manager.expand_bio_with_tags("Base bio.", "battle,letter", self.OUTCOMES) == "Base bio.\n\n## Additional info\n- Won."
         assert manager.extract_dynamic_events("battle,letter", self.OUTCOMES) == [(600, "Delivered.")]
 
     def test_dynamic_tag_still_puts_an_outcome_true_before_tracking_in_the_bio(self, tmp_path, quest_manager_factory):
         self._two_tags(tmp_path, "dynamic")
         manager = quest_manager_factory()
         outcomes = {"battle": (1, 0)}
-        assert manager.expand_bio_with_tags("Base bio.", "battle", outcomes) == "Base bio.\n\n## Additional info\nWon."
+        assert manager.expand_bio_with_tags("Base bio.", "battle", outcomes) == "Base bio.\n\n## Additional info\n- Won."
         assert manager.extract_dynamic_events("battle", outcomes) == []
 
     def test_off_tag_is_not_checked_and_only_its_description_is_used(self, tmp_path, quest_manager_factory):
