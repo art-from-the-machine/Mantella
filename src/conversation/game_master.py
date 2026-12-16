@@ -1008,6 +1008,8 @@ class ReplyQueue:
         self.next_ready: threading.Event = threading.Event() # Set once next_reply is decided
         self.counted_for: str = "" # The ref id of the NPC whose replies it counts as one of, once it is fully generated
         self.is_heard: bool = False # One of its sentences is in the conversation's history: it has started being said in game
+        self.speaker_ref_id: str = "" # Who speaks it, once its generation has started
+        self.answered: AnswerDue | None = None # The line its speaker had to answer and no longer has to. Given back if the reply is removed
 
     @property
     def is_released(self) -> bool:
@@ -1091,6 +1093,9 @@ class GameMasterTurns:
         self.__action_sent: threading.Event = threading.Event() # The action that answers back has reached the game (action_sent)
         self.__action_turn_id: int | None = None # The turn whose reply sent that action
         self.__redo_ref_id: str = "" # Answer again: the NPC whose reply was removed speaks first in the next turn
+        self.__asks_again: bool = False # Answer again: the Game Master is asked again who the latest line was spoken to (see back_at_line)
+        self.__said: list[tuple[str, AnswerDue | None]] = [] # Each reply said since the player's last line: who said it and the line they answered
+        self.__parked: dict[str, AnswerDue] = {} # Who still had to answer when Undo NPC reply gave the player the turn. Answer again brings them back
 
     def on_player_input(self, event_kind: str = ""):
         """The player spoke, or an event happened: the NPCs' replies are counted from here
@@ -1108,17 +1113,35 @@ class GameMasterTurns:
             self.__order = AnswerOrder()
             self.__past_limit, self.__rounds_done, self.__free_picks_left = False, 0, 0
             self.__redo_ref_id = ""
+            self.__asks_again = False
+            self.__said, self.__parked = [], {}
             self.__discard_turn()
 
     def answer_again(self, undone: SentenceContent | None):
         """Answer again (conversation editor): the NPC whose reply was removed answers again, first in the next turn. Call before the
         turn is cancelled. Only the removed reply stops counting: who else has spoken since the player's line, and who is still due
         to, stay as they were, so the others don't speak again. A reply after it that hasn't started being said doesn't count either,
-        e.g. the next NPC's, ready while the last line of the removed one was still being said
+        e.g. the next NPC's, ready while the last line of the removed one was still being said. Who still had to answer when Undo NPC
+        reply gave the player the turn still has to
 
         Args:
             undone (SentenceContent | None): the last sentence of the reply that was removed. None if no single NPC's reply was removed
         """
+        self.__remove_reply(undone, answers_again=True)
+
+    def undo_reply(self, undone: SentenceContent | None):
+        """Undo NPC reply (conversation editor): the removed reply stops counting, like with Answer again, and the player gets the turn.
+        Nobody has to answer while it is theirs: who still has to is kept for Answer again, until the player speaks. Call before the
+        turn is cancelled
+
+        Args:
+            undone (SentenceContent | None): the last sentence of the reply that was removed. None if no single NPC's reply was removed
+        """
+        self.__remove_reply(undone, answers_again=False)
+
+    def __remove_reply(self, undone: SentenceContent | None, answers_again: bool):
+        """Undo NPC reply and Answer again: the removed reply, and the replies after it that haven't started being said, stop counting,
+        and whoever said them has to answer again the line they had answered"""
         undone_ref_id = undone.speaker.ref_id if undone else ""
         with self.__lock:
             # The reply the removed sentences came from. It counts only once it is fully generated
@@ -1129,16 +1152,67 @@ class GameMasterTurns:
                 source.counted_for = "" # Not taken back again when the turn is thrown away
             elif undone_ref_id:
                 self.__uncount(undone_ref_id) # Its turn is gone already: it was said, so it was counted
+            answers = self.__answers()
+            if undone_ref_id:
+                self.__give_back_answer(answers, undone_ref_id)
+            for reply in self.__replies:
+                if not reply.is_heard and reply.answered:
+                    answers.still_to_answer.setdefault(reply.speaker_ref_id, reply.answered)
+            if answers_again:
+                for ref_id, due in self.__parked.items():
+                    answers.still_to_answer.setdefault(ref_id, due)
+                self.__parked = {}
+            else:
+                for ref_id, due in answers.still_to_answer.items():
+                    self.__parked.setdefault(ref_id, due)
+                answers.still_to_answer.clear()
             self.__said_nothing_before = False
-            self.__redo_ref_id = undone_ref_id
+            self.__redo_ref_id = undone_ref_id if answers_again else ""
             self.__discard_turn()
+
+    def __give_back_answer(self, answers: TurnAnswers, ref_id: str):
+        """Their latest reply said since the player's last line was removed: they have to answer again the line it answered, if any.
+        Call while holding the lock"""
+        index = next((i for i in range(len(self.__said) - 1, -1, -1) if self.__said[i][0] == ref_id), None)
+        if index is None:
+            return
+        _ref_id, due = self.__said.pop(index)
+        if due:
+            answers.still_to_answer.setdefault(ref_id, due)
+
+    def back_at_line(self):
+        """Undo NPC reply or Answer again left no NPC reply after the latest line (the player's, or an event): the NPCs' turn starts over
+        as if it had just been said, and the Game Master is asked again who it was spoken to, so everyone it was spoken to answers it
+        again. After Answer again, the NPC whose reply was removed still answers first"""
+        with self.__lock:
+            self.__npc_turns_since_player = 0
+            self.__said_nothing_before = False
+            self.__replies_by_npc = {}
+            self.__everyone_added = set()
+            self.__order = AnswerOrder()
+            self.__past_limit, self.__rounds_done, self.__free_picks_left = False, 0, 0
+            self.__said, self.__parked = [], {}
+            answers = self.__answers()
+            answers.still_to_answer.clear()
+            answers.analysed_line = None
+            self.__asks_again = True
+
+    def player_line_removed(self):
+        """Undo last round or Undo player message removed the player's line: nobody has to answer it, also after Answer again, and the
+        Game Master isn't asked about the line before it as if the NPCs' turn started over (see back_at_line)"""
+        with self.__lock:
+            self.__said, self.__parked = [], {}
+            self.__asks_again = False
+            self.__answers().still_to_answer.clear()
 
     def line_said(self, sentence: SentenceContent):
         """A sentence of the running turn went into the conversation's history: its reply has started being said in game"""
         with self.__lock:
             for reply in reversed(self.__replies):
                 if any(s.content is sentence for s in reply.sentences):
-                    reply.is_heard = True
+                    if not reply.is_heard:
+                        reply.is_heard = True
+                        self.__said.append((reply.speaker_ref_id, reply.answered))
                     return
 
     def __uncount(self, ref_id: str):
@@ -1155,13 +1229,15 @@ class GameMasterTurns:
             self.__uncount(reply.counted_for)
         reply.counted_for = ""
 
-    def __take_redo_speaker(self) -> Character | None:
-        """Answer again: the NPC whose reply was removed, if they are still in the conversation"""
+    def __take_redo_speaker(self) -> tuple[Character | None, bool]:
+        """Answer again: the NPC whose reply was removed, if they are still in the conversation, and whether the Game Master is asked
+        again who the latest line was spoken to (see back_at_line)"""
         with self.__lock:
             ref_id, self.__redo_ref_id = self.__redo_ref_id, ""
+            asks_again, self.__asks_again = self.__asks_again, False
         if not ref_id:
-            return None
-        return next((npc for npc in self.__context.get_characters_excluding_player().get_all_characters() if npc.ref_id == ref_id), None)
+            return None, asks_again
+        return next((npc for npc in self.__context.get_characters_excluding_player().get_all_characters() if npc.ref_id == ref_id), None), asks_again
 
     def nobody_left_to_speak(self, conversation_type: Any) -> bool:
         """Every NPC in the conversation has reached Most Replies per Person, e.g. a watched NPC Event has nobody left to go on with"""
@@ -1394,10 +1470,19 @@ class GameMasterTurns:
                 if not speaker:
                     # The first speaker of the turn, after the player has spoken or an event happened
                     self.__add_everyone(turn_id, conversation_type)
-                    first: Character | EventPerson | None = self.__take_redo_speaker() or self.__take_forced_speaker()
+                    redo, asks_again = self.__take_redo_speaker()
+                    if asks_again:
+                        with self.__lock:
+                            # Back at a Conversation Wheel event: the Game Master is asked about the event, as when it happened
+                            allow_player_first = allow_player_first or bool(self.__event_kind)
+                    first: Character | EventPerson | None = None
                     joins: list[EventPerson] = []
-                    if not first:
-                        first, joins = self.__choose_first_speaker(turn_id, conversation_type, get_output_manager(), history, allow_player_first)
+                    if redo and asks_again:
+                        first, joins = self.__choose_first_speaker(turn_id, conversation_type, get_output_manager(), history, allow_player_first, redo)
+                    else:
+                        first = redo or self.__take_forced_speaker()
+                        if not first:
+                            first, joins = self.__choose_first_speaker(turn_id, conversation_type, get_output_manager(), history, allow_player_first)
                     if isinstance(first, EventPerson) or joins:
                         # Shout: people nearby answer the player. The game adds them first, all in one step, then the first of them speaks
                         if self.__request_add(turn_id, first, joins, is_answer=True):
@@ -1616,13 +1701,15 @@ class GameMasterTurns:
         return fill_prompt_variables(note, {"name": speaker.name, "names": ", ".join(due.others), "speaker": due.speaker}).strip()
 
     def __choose_first_speaker(self, turn_id: int, conversation_type: multi_npc_game_master, output_manager, history: list[Message],
-                               allow_player: bool = False) -> tuple[Character | EventPerson | None, list[EventPerson]]:
+                               allow_player: bool = False, answering_again: Character | None = None) -> tuple[Character | EventPerson | None, list[EventPerson]]:
         """Who speaks first in the turn, and the people nearby the latest line was aimed at, who have to be added first.
         If the Game Master gives no valid choice, the NPC who joined last
 
         Args:
             allow_player (bool): the Game Master may give the player the turn right away (not in director mode). None then.
                 Only set after a Conversation, Nearby or Random Event, so the Game Master is asked who reacts to it first
+            answering_again (Character | None): Answer again: the NPC whose reply was removed. They speak first whoever the Game Master
+                picks: it is only asked who the latest line was spoken to
         """
         with self.__lock:
             rules = self.__rules(conversation_type)
@@ -1640,11 +1727,16 @@ class GameMasterTurns:
             shout_state.timer.game_master_picked()
         else:
             speaker = game_master.choose_next_speaker(live_messages, history, allow_player=allow_player, after_event=after_event)
+        if answering_again:
+            speaker = answering_again
         with self.__lock:
             if turn_id != self.__turn_id:
                 return None, []
             speaker, joins = self.__apply_decision(game_master, speaker, rules)
             unavailable = self.__unavailable(rules)
+        if answering_again:
+            log.info(f"Game Master: {answering_again.name} answers again first, as Answer again was clicked")
+            return answering_again, joins
         if speaker:
             return speaker, joins
         if allow_player and game_master.picked_player:
@@ -1685,6 +1777,7 @@ class GameMasterTurns:
             if turn_id != self.__turn_id:
                 return None, None
             due = self.__answers().take_still_to_answer(speaker.ref_id) # They speak now, so they no longer have to answer
+            reply.speaker_ref_id, reply.answered = speaker.ref_id, due
             self.__order.spoke(speaker.ref_id)
             group_answer_note = self.__group_answer_note(speaker, due)
         if group_answer_note:

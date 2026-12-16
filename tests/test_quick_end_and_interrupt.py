@@ -428,6 +428,135 @@ def test_answer_again_in_game_master_mode_has_only_the_npc_whose_reply_was_remov
     assert npc_turns_since_the_player(game) == f"{HULDA.name}: Aye, I saw that too. {MIKAEL.name}: {NEW_ANSWER}"
 
 
+def shout_group_answered(manager: GameStateManager, default_config: ConfigLoader, model: SlowModel) -> tuple[FakeGame, list[str]]:
+    """Shout with Hulda, Mikael and Ysolda: the player's line is spoken to all three, so each answers it before the player's turn.
+    Returns the game and who answered, in order"""
+    default_config.multi_npc_game_master_mode = True
+    game = FakeGame(manager)
+    game.start(HULDA, MIKAEL, YSOLDA)
+    game.set_shout(True)
+    model.reply = "Aye, I saw that too."
+    model.picks, model.also = [HULDA.name, PLAYER.name, PLAYER.name, PLAYER.name], [[MIKAEL.name, YSOLDA.name]]
+    since = len(game.lines)
+    game.say("Good evening, everyone.")
+    answered = game.speakers(since)
+    assert answered[0] == HULDA.name and sorted(answered) == sorted([HULDA.name, MIKAEL.name, YSOLDA.name]) and game.is_player_turn
+    return game, answered
+
+
+def test_answer_again_after_undoing_every_reply_asks_again_who_the_players_line_was_spoken_to(manager: GameStateManager,
+                                                                                              default_config: ConfigLoader, model: SlowModel):
+    """After Undo NPC reply then Answer again, only the NPC whose reply was removed answered: the undo had forgotten who still had to answer
+    the player's line, and the Game Master wasn't asked about it again"""
+    game, _answered = shout_group_answered(manager, default_config, model)
+    assert manager.undo_last_npc_reply() and manager.undo_last_npc_reply() # Only Hulda's reply is left
+    assert npc_turns_since_the_player(game) == f"{HULDA.name}: Aye, I saw that too."
+
+    # Asked again, the Game Master picks Mikael to speak first and finds the line spoken to Mikael only this time
+    model.picks, model.also = [MIKAEL.name, PLAYER.name, PLAYER.name], [[MIKAEL.name]]
+    model.reply = NEW_ANSWER
+    since = len(game.lines)
+    assert manager.answer_again() == Conversation.ANSWER_AFTER_DOT
+    game.say(".")
+
+    assert game.speakers(since) == [HULDA.name, MIKAEL.name] # Hulda answers again first, then who the line was spoken to
+    assert npc_turns_since_the_player(game) == f"{HULDA.name}: {NEW_ANSWER} {MIKAEL.name}: {NEW_ANSWER}"
+    assert game.is_player_turn
+
+
+def test_answer_again_after_an_undo_has_who_still_had_to_answer_answer(manager: GameStateManager, default_config: ConfigLoader, model: SlowModel):
+    """The undo forgot who still had to answer the player's line, also the NPC whose reply it removed"""
+    game, answered = shout_group_answered(manager, default_config, model)
+    second, third = answered[1], answered[2]
+    turns = manager._GameStateManager__talk._Conversation__game_master_turns
+    assert manager.undo_last_npc_reply() # Removes the third reply, which no longer counts
+    assert sum(turns._GameMasterTurns__replies_by_npc.values()) == 2
+
+    model.picks, model.also = [PLAYER.name, PLAYER.name], []
+    model.reply = NEW_ANSWER
+    since = len(game.lines)
+    assert manager.answer_again() == Conversation.ANSWER_AFTER_DOT # Removes the second reply
+    game.say(".")
+
+    assert game.speakers(since) == [second, third]
+    assert npc_turns_since_the_player(game) == f"{HULDA.name}: Aye, I saw that too. {second}: {NEW_ANSWER} {third}: {NEW_ANSWER}"
+
+
+def test_answer_again_after_undoing_every_reaction_to_an_event_asks_again_who_is_part_of_it(manager: GameStateManager,
+                                                                                           default_config: ConfigLoader, model: SlowModel):
+    """The Game Master was asked as if the NPCs answered a line of the player's: it skipped the event, and nobody it was about had to react"""
+    default_config.multi_npc_game_master_mode = True
+    game = FakeGame(manager)
+    game.start(HULDA, MIKAEL, YSOLDA)
+    game.set_shout(True)
+    model.reply = "Aye, I saw that too."
+    model.after_event, model.picks, model.also = HULDA.name, [PLAYER.name, PLAYER.name, PLAYER.name], [[MIKAEL.name, YSOLDA.name]]
+    since = len(game.lines)
+    game.pick_event("conversation")
+    assert sorted(game.speakers(since)) == sorted([HULDA.name, MIKAEL.name, YSOLDA.name]) and game.is_player_turn
+    assert manager.undo_last_npc_reply() and manager.undo_last_npc_reply() # Only Hulda's reaction is left
+
+    # Asked again, the event is about Mikael only this time
+    model.after_event, model.picks, model.also = MIKAEL.name, [PLAYER.name, PLAYER.name], [[MIKAEL.name]]
+    model.reply = NEW_ANSWER
+    since, asked_before = len(game.lines), len(model.game_master_requests)
+    assert manager.answer_again() == Conversation.ANSWER_AFTER_DOT
+    game.say(".")
+
+    assert "for whom this is true: that person did it" in model.game_master_requests[asked_before] # Asked who is part of the event
+    assert game.speakers(since) == [HULDA.name, MIKAEL.name]
+
+
+def test_undo_of_what_an_npc_said_after_the_games_answer_to_an_action_leaves_their_turn_going(manager: GameStateManager,
+                                                                                              default_config: ConfigLoader, model: SlowModel):
+    """Advanced Actions: the game's answer to an action comes in the middle of an NPC's reply. Ending with it after the undo, the
+    conversation was taken as back at the player's line: every reply since it stopped counting, and the Game Master would be asked again"""
+    game, answered = shout_group_answered(manager, default_config, model)
+    talk = manager._GameStateManager__talk
+    turns = talk._Conversation__game_master_turns
+    messages = talk._Conversation__messages
+    persistent = messages.get_persistent_messages()
+    replies = persistent[-1]
+    # The third NPC looked something up: the game's answer, then what they said after it
+    after_answer = AssistantMessage(default_config)
+    after_answer.thoughts_in_place = True
+    for sentence in [s for s in replies._AssistantMessage__sentences if s.speaker.name == answered[2]]:
+        after_answer._AssistantMessage__sentences.append(sentence)
+    replies.remove_last_speaker_turn()
+    action_answer = UserMessage(default_config, "", PLAYER.name, True)
+    action_answer.is_director_message = True
+    messages.replace_persistent_messages(persistent[:-1] + [replies, action_answer, after_answer])
+
+    assert manager.undo_last_npc_reply()
+
+    assert not turns._GameMasterTurns__asks_again
+    assert sum(turns._GameMasterTurns__replies_by_npc.values()) == 2 # Only the removed reply stopped counting
+
+
+def test_undo_last_round_after_undoing_every_reply_doesnt_ask_about_the_line_before(manager: GameStateManager, default_config: ConfigLoader,
+                                                                                   model: SlowModel):
+    _game, _answered = shout_group_answered(manager, default_config, model)
+    turns = manager._GameStateManager__talk._Conversation__game_master_turns
+    assert manager.undo_last_npc_reply() and manager.undo_last_npc_reply() and manager.undo_last_npc_reply()
+    assert turns._GameMasterTurns__asks_again # Back at the player's line
+
+    assert manager.undo_last_conversation_round()
+
+    assert not turns._GameMasterTurns__asks_again
+
+
+def test_after_an_undo_the_players_next_line_forgets_who_still_had_to_answer(manager: GameStateManager, default_config: ConfigLoader,
+                                                                              model: SlowModel):
+    game, _answered = shout_group_answered(manager, default_config, model)
+    assert manager.undo_last_npc_reply()
+
+    model.picks, model.also = [HULDA.name, PLAYER.name], [[]]
+    since = len(game.lines)
+    game.say("Hulda, a mead please.")
+
+    assert game.speakers(since) == [HULDA.name]
+
+
 def test_answer_again_while_the_last_line_of_a_reply_is_said_counts_neither_that_reply_nor_the_next(manager: GameStateManager,
                                                                                                    default_config: ConfigLoader, model: SlowModel):
     """Clicked while Hulda's last line was being said and Mikael's reply was ready, Hulda's removed reply still counted, and so did Mikael's,

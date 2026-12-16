@@ -2570,6 +2570,8 @@ Click **Undo last round** to roll back both sides of that beat, then speak again
   - If you have the text box open in the game, what you were typing isn't sent. The game tells you so when you close the box.
   - With an older version of the Mantella add-on, while it's your turn: type `.` in the game, or press your push-to-talk key, and they answer again.
   - While an NPC is saying goodbye to end the conversation, it does nothing.
+  - In Game Master Mode, the people who still had to answer you still do, after the NPC who answers again. That includes anyone whose answer you removed with **Undo NPC reply** just before, until you say something new.
+  - If no NPC answer is left after your line, it's as if you had just said it: the Game Master works out again who you spoke to, and each of them answers you. The same goes for an event you picked on the [Conversation Wheel](#talk-nearby-and-random-events): everyone it's about reacts again.
 - The undo buttons stop the NPCs and give you the turn, in every kind of conversation, Shout included. A line an NPC is already saying in game still finishes, but nothing after it is said. In an [NPC Event](#npc-events) you only watch, there's no turn to give you: the NPCs go on with a new line. In Game Master Mode, **Save**, **Delete selected**, and **Save JSON** throw away NPC replies that were generated ahead but not played yet. You get the turn after the reply that is playing.
 
 ## bios_and_summaries Prompt Variable

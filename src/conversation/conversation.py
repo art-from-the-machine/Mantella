@@ -1227,7 +1227,8 @@ class Conversation:
         self.__cancel_game_master_turn()
         if isinstance(self.__context.shout, ShoutState):
             # Whoever was about to join, or to answer, after the reply thrown away doesn't. After an undo, nobody still has to answer the
-            # player's line either. After Answer again, who still had to answer it still does
+            # player's line either (Game Master Mode keeps who still had to for Answer again, see GameMasterTurns.undo_reply). After Answer
+            # again, who still had to answer it still does
             self.__context.shout.clear_pick(keep_still_to_answer=editor_request == self.ANSWER_AGAIN)
         self.__stop_generation()
         self.__sentences.clear()
@@ -1269,6 +1270,7 @@ class Conversation:
                 self.__game_master_turns.answer_again(self.__last_npc_sentence())
             self.__stop_npcs_for_editor(self.ANSWER_AGAIN)
             self.__remove_last_npc_reply()
+            self.__start_over_if_back_at_line()
             is_waiting = self.__editor_request == self.ANSWER_AGAIN and self.__is_players_turn
         with self.__speech_wait_lock:
             if self.__is_waiting_for_speech and self.__stt:
@@ -1560,6 +1562,7 @@ class Conversation:
             if cut_index is None:
                 return False
             self.__messages.replace_persistent_messages(persistent[:cut_index])
+            self.__forget_answers_to_removed_line()
             return True
 
     @utils.time_it
@@ -1571,8 +1574,13 @@ class Conversation:
         anything was removed.
         """
         with self.__generation_start_lock:
+            if isinstance(self.__conversation_type, multi_npc_game_master):
+                # Before the turn is thrown away, which tells whether the reply being removed was counted yet
+                self.__game_master_turns.undo_reply(self.__last_npc_sentence())
             self.__stop_npcs_for_editor(self.UNDO)
-            return self.__remove_last_npc_reply()
+            removed = self.__remove_last_npc_reply()
+            self.__start_over_if_back_at_line()
+            return removed
 
     def __remove_last_npc_reply(self) -> bool:
         """Undo NPC reply and Answer again: removes everything after the last real player turn, or in Game Master Mode the last NPC turn.
@@ -1604,6 +1612,19 @@ class Conversation:
         self.__messages.replace_persistent_messages(persistent[: cut_index + 1])
         return True
 
+    def __start_over_if_back_at_line(self):
+        """Undo NPC reply and Answer again, Game Master Mode: no NPC reply is left after the latest line (the player's, or an event), so the
+        NPCs' turn starts over from it (see GameMasterTurns.back_at_line). The game's answer to an action (Advanced Actions) is no such
+        line: it comes in the middle of an NPC's reply. Call while holding the generation start lock"""
+        if not isinstance(self.__conversation_type, multi_npc_game_master):
+            return
+        for message in reversed(self.__messages.get_persistent_messages()):
+            if isinstance(message, AssistantMessage):
+                return # An NPC reply is left after the latest line
+            if isinstance(message, UserMessage) and not message.is_system_generated_message:
+                self.__game_master_turns.back_at_line()
+                return
+
     def __last_npc_sentence(self) -> SentenceContent | None:
         """Game Master Mode: the last sentence of the NPC turn Undo NPC reply would remove. None if it would remove no single NPC's turn.
         The history's own sentence, not a copy, so the reply it came from can be found"""
@@ -1629,7 +1650,13 @@ class Conversation:
             if not isinstance(last, UserMessage) or last.is_system_generated_message:
                 return False
             self.__messages.replace_persistent_messages(persistent[:-1])
+            self.__forget_answers_to_removed_line()
             return True
+
+    def __forget_answers_to_removed_line(self):
+        """Undo last round and Undo player message removed the player's line, Game Master Mode: nobody has to answer it"""
+        if isinstance(self.__conversation_type, multi_npc_game_master):
+            self.__game_master_turns.player_line_removed()
 
     @utils.time_it
     def __save_conversation_log_for_characters(self, characters_to_save_for: list[Character], messages: message_thread | None = None):
