@@ -108,7 +108,7 @@ class ClientBase(AIClient):
     KEPT_CONNECTION_IDLE_SECONDS = 120.0 # With keep_connection: how long an unused connection is kept open on Mantella's side
 
     def __init__(self, api_url: str, llm: str, llm_params: dict[str, Any] | None, custom_token_count: int, secret_key_files: list[str], response_timeout: float = DEFAULT_RESPONSE_TIMEOUT_SECONDS,
-                 player2_feature: str = player2.CONVERSATION, keep_connection: bool = False) -> None:
+                 player2_feature: str = player2.CONVERSATION, keep_connection: bool = False, fail_fast: bool = False) -> None:
         '''
         Args:
             api_url (str): The API endpoint URL or a known service name (e.g., 'OpenAI', 'OpenRouter')
@@ -120,10 +120,13 @@ class ClientBase(AIClient):
             player2_feature (str): With Player2, the Mantella feature the requests are for (player2.FEATURES), where the player can pick a model in the Player2 app
             keep_connection (bool): request_call keeps its connection to the service between requests, so a request doesn't first connect
                 again (see warm_up). Off: each request makes its own connection and closes it
+            fail_fast (bool): request_call gives up on the first failure: the request isn't sent again, and a rate limit doesn't wait
+                5 seconds. For a feature with its own short time limit, whose next request shouldn't wait behind a failing one
         '''
         super().__init__()
         self._player2_feature = player2_feature
         self._keep_connection: bool = keep_connection
+        self._fail_fast: bool = fail_fast
         self._kept_http_client: httpx.Client | None = None # With keep_connection: made on first use
         self._kept_lock: Lock = Lock()
         self._last_used_at: float = 0.0 # When the kept connection was last used, by a request or warm_up
@@ -250,8 +253,9 @@ class ClientBase(AIClient):
         headers = self._header
         if self._sonnet_cache_connector and self._sonnet_cache_connector.is_applicable(self._base_url, self._model_name):
             headers = self._sonnet_cache_connector.augment_headers(headers)
-        return OpenAI(api_key=self._api_key, base_url=self._base_url, default_headers=headers, timeout=self._http_timeout(),
-                      http_client=self._kept_connection())
+        client = OpenAI(api_key=self._api_key, base_url=self._base_url, default_headers=headers, timeout=self._http_timeout(),
+                        http_client=self._kept_connection())
+        return client.with_options(max_retries=0) if self._fail_fast else client
 
     def _kept_connection(self) -> httpx.Client | None:
         """With keep_connection: the connections kept between requests, made on first use. None otherwise: the OpenAI client makes its own"""
@@ -334,8 +338,11 @@ class ClientBase(AIClient):
                     raise FirstTokenTimeout(f"LLM did not respond within {self._response_timeout} seconds")
                 raise
             except RateLimitError:
-                topic_log.warning('Could not connect to LLM API, retrying in 5 seconds...')
-                time.sleep(5)
+                if self._fail_fast:
+                    topic_log.warning(f'{self.model_name} is rate limited')
+                else:
+                    topic_log.warning('Could not connect to LLM API, retrying in 5 seconds...')
+                    time.sleep(5)
             finally:
                 if self._keep_connection:
                     self._last_used_at = time.time() # The connection stays open for the next request

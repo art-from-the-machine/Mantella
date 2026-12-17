@@ -1063,9 +1063,10 @@ class GameStateManager:
             topicInfoID: int = int(input_json.get(comm_consts.KEY_CONTINUECONVERSATION_TOPICINFOFILE,1))
             self.__game.prepare_sentence_for_game(player_spoken_sentence, self.__talk.context, self.__config, topicInfoID, self.__first_line)
             self.__first_line = False
-            return self.__with_player_line({comm_consts.KEY_REPLYTYPE: comm_consts.KEY_REPLYTYPE_NPCTALK,
-                                            comm_consts.KEY_REPLYTYPE_NPCTALK: self.sentence_to_json(player_spoken_sentence, topicInfoID)},
-                                           updated_player_text)
+            # Voice Player Input: the voiced line shows the same words as its own subtitle, so Show What You Said doesn't show them too.
+            # Its timed subtitle would also take the voiced line's subtitle away early, as they have the same speaker and words
+            return {comm_consts.KEY_REPLYTYPE: comm_consts.KEY_REPLYTYPE_NPCTALK,
+                    comm_consts.KEY_REPLYTYPE_NPCTALK: self.sentence_to_json(player_spoken_sentence, topicInfoID)}
         else:
             return self.__with_player_line({comm_consts.KEY_REPLYTYPE: comm_consts.KEY_REPLYTYPE_NPCTALK}, updated_player_text)
 
@@ -1594,14 +1595,14 @@ class GameStateManager:
     @staticmethod
     def create_proofread_client(config: ConfigLoader, api_file: str, log_prefix: str = "") -> "ClientBase | None":
         """Client for Proofread What You Said. None while it is off. It keeps its connection between lines, and gives up after Give Up
-        After, or the LLM Response Timeout when that is shorter"""
+        After, or the LLM Response Timeout when that is shorter. A failed request isn't sent again: the player's words are used instead"""
         if not config.proofread or not config.proofread_llm:
             return None
         try:
             return GameStateManager.__create_memory_task_client(
                 "Proofreading", config.proofread_llm_api, config.proofread_llm, config.proofread_llm_params,
                 config.proofread_custom_token_count, config.apply_profile_proofread, config, api_file, log_prefix, player2.PROOFREAD,
-                response_timeout=min(config.llm_response_timeout, config.proofread_timeout), keep_connection=True)
+                response_timeout=min(config.llm_response_timeout, config.proofread_timeout), keep_connection=True, fail_fast=True)
         except Exception as e:
             models_and_profiles_log.error(f"{log_prefix}Could not create the Proofreading LLM client. Your words are sent as you said them: {e}")
             return None
@@ -1610,11 +1611,13 @@ class GameStateManager:
     def __create_memory_task_client(task_name: str, llm_api: str, llm: str, llm_params: dict[str, Any] | None,
                                     custom_token_count: int, apply_profile: bool, config: ConfigLoader,
                                     api_file: str, log_prefix: str, player2_feature: str,
-                                    response_timeout: float | None = None, keep_connection: bool = False) -> "ClientBase":
+                                    response_timeout: float | None = None, keep_connection: bool = False,
+                                    fail_fast: bool = False) -> "ClientBase":
         """
         Args:
             response_timeout (float | None): seconds to wait for the LLM. None: the LLM Response Timeout
             keep_connection (bool): the client keeps its connection between requests (ClientBase, keep_connection)
+            fail_fast (bool): a failed request isn't sent again (ClientBase, fail_fast)
         """
         from src.llm.client_base import ClientBase
         from src.llm.key_file_resolver import key_file_resolver
@@ -1645,6 +1648,7 @@ class GameStateManager:
             response_timeout=config.llm_response_timeout if response_timeout is None else response_timeout,
             player2_feature=player2_feature,
             keep_connection=keep_connection,
+            fail_fast=fail_fast,
         )
 
     def refresh_summary_client_from_ui_config(self) -> None:

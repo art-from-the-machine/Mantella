@@ -503,3 +503,29 @@ def test_hot_swap_closes_the_kept_connection():
     assert client.hot_swap_settings("http://127.0.0.1:5001/v1", "other-model", {"max_tokens": 10}, 4096, ["missing.txt"])
     connection.close.assert_called_once()
     assert client._kept_http_client is None
+
+
+# fail_fast: Proofread What You Said gives up on the first failure, so the next line doesn't wait behind a failing request
+
+def test_fail_fast_sends_a_request_once():
+    client = ClientBase("http://127.0.0.1:5001/v1", "local-model", {"max_tokens": 10}, 4096, ["missing.txt"], fail_fast=True)
+    assert client.generate_sync_client().max_retries == 0
+
+
+def test_without_fail_fast_the_retries_are_unchanged():
+    client = _local_client(keep_connection=False)
+    assert client.generate_sync_client().max_retries > 0
+
+
+@pytest.mark.parametrize("fail_fast, waits", [(True, False), (False, True)])
+def test_a_rate_limit_waits_only_without_fail_fast(fail_fast, waits):
+    import httpx
+    from unittest.mock import MagicMock
+    from openai import RateLimitError
+    client = ClientBase("http://127.0.0.1:5001/v1", "local-model", {"max_tokens": 10}, 4096, ["missing.txt"], fail_fast=fail_fast)
+    sync_client = MagicMock()
+    response = httpx.Response(429, request=httpx.Request("POST", "http://127.0.0.1:5001/v1/chat/completions"))
+    sync_client.chat.completions.create.side_effect = RateLimitError("rate limited", response=response, body=None)
+    with patch.object(client, "generate_sync_client", return_value=sync_client), patch("src.llm.client_base.time.sleep") as sleep:
+        assert client.request_call(_message()) is None
+    assert sleep.called is waits

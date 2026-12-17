@@ -991,6 +991,17 @@ def test_a_typed_line_comes_back_on_its_reply(game: FakeGame, model: FakeModel):
     assert game.player_lines == ["Hello, Hulda."]
 
 
+def test_a_voiced_typed_line_shows_only_as_the_voiced_line(game: FakeGame, model: FakeModel, monkeypatch):
+    """Voice Player Input: the reply carries the voiced line, whose own subtitle shows the same words"""
+    monkeypatch.setattr(sys.modules[__name__], "PLAYER", Person(PLAYER.name, PLAYER.base_id, PLAYER.ref_id, is_player=True, voices_player_input=True))
+    game.start(HULDA)
+    model.picks = [HULDA.name]
+    game.say("Hello, Hulda.")
+
+    assert game.player_lines == []
+    assert (PLAYER.name, "Hello, Hulda.") in game.lines
+
+
 def test_letting_the_npcs_go_on_shows_nothing(game: FakeGame, model: FakeModel):
     """Game Master Mode: "." lets the NPCs keep talking. It isn't a line the player said"""
     game.start(HULDA)
@@ -1028,13 +1039,14 @@ def test_a_line_said_to_the_room_comes_back_once_on_the_start_reply(game: FakeGa
     assert game.player_lines == ["Anyone know the way to Riverwood?"]
 
 
-def test_a_voiced_line_said_to_the_room_comes_back_once(game: FakeGame, model: FakeModel, monkeypatch):
-    """Voice Player Input: the voiced line goes to the game's first continue request, the player's line stays on the start reply"""
+def test_a_voiced_line_said_to_the_room_shows_only_as_the_voiced_line(game: FakeGame, model: FakeModel, monkeypatch):
+    """Voice Player Input: the voiced line goes to the game's first continue request and shows the words as its own subtitle, so
+    Show What You Said doesn't show them too"""
     monkeypatch.setattr(sys.modules[__name__], "PLAYER", Person(PLAYER.name, PLAYER.base_id, PLAYER.ref_id, is_player=True, voices_player_input=True))
     model.picks = [YSOLDA.name]
     game.say_to_room("Anyone know the way to Riverwood?")
 
-    assert game.player_lines == ["Anyone know the way to Riverwood?"]
+    assert game.player_lines == []
     assert game.lines[0] == (PLAYER.name, "Anyone know the way to Riverwood?")
 
 

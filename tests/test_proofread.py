@@ -296,6 +296,33 @@ def test_a_dropped_job_is_not_taken(config, context):
     assert len(client.requests) == 2 # Asked again
 
 
+def test_a_line_given_up_on_behind_a_slow_request_sends_nothing(config, context):
+    """The service is slow: the next line gives up while the earlier request still runs, so it isn't sent later for nothing"""
+    config.proofread_timeout = 0.2
+    client = FakeClient("Lydia, wait.", "Lydia, come.", delay=1)
+    proofreader = LlmLineProofreader(client, config)
+    messages = thread_with(config)
+
+    assert proofreader.proofread("lydias wait", True, situation(context, messages)) == "lydias wait"
+    assert proofreader.proofread("lydias come", True, situation(context, messages)) == "lydias come"
+    time.sleep(1.5) # The first request is done, and the second line's turn has come
+
+    assert len(client.requests) == 1
+
+
+def test_a_replaced_heard_line_waiting_for_its_turn_sends_nothing(config, context):
+    """Words heard but never echoed back, still waiting behind an earlier request, aren't sent once another line is taken"""
+    client = FakeClient("Lydia, wait.", "Fine.", delay=0.5) # Answers in order: "lydias come" is never asked
+    proofreader = LlmLineProofreader(client, config)
+    messages = thread_with(config)
+    proofreader.start("lydias wait", True, situation(context, messages))
+    time.sleep(0.1) # Its request runs
+    proofreader.start("lydias come", True, situation(context, messages)) # Waits for its turn
+    assert proofreader.proofread("fine", False, situation(context, messages)) == "Fine."
+
+    assert [sent_line(client, i) for i in range(len(client.requests))] == ["lydias wait", "fine"]
+
+
 def test_dropping_ends_the_wait_with_the_players_words(config, context):
     proofreader = LlmLineProofreader(FakeClient("Lydia, wait.", delay=3), config)
     messages = thread_with(config)

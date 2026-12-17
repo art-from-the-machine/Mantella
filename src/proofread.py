@@ -111,6 +111,7 @@ class _Job:
     note: str = "" # What happened, logged only if proofread takes the result: a job given up on or dropped says nothing more
     note_is_error: bool = False
     dropped: bool = False # drop() ended the wait for it
+    unwanted: bool = False # Nobody will take its result (given up on, dropped or replaced): if it still waits for its turn, it sends nothing
 
 
 class LlmLineProofreader(LineProofreader):
@@ -123,6 +124,8 @@ class LlmLineProofreader(LineProofreader):
         self.__job: _Job | None = None # Started for words that come back later (start)
         self.__waited_for: _Job | None = None # The one proofread waits for now
         self.__prepared: tuple[tuple, str] | None = None # (fingerprint, system message)
+        # One request at a time: a line given up on while an earlier request was still running sends nothing once its turn comes
+        self.__request_lock = threading.Lock()
 
     # LineProofreader
 
@@ -133,6 +136,8 @@ class LlmLineProofreader(LineProofreader):
                 return said
             job, self.__job = self.__job, None
             if job is None or not is_same_line(job.said, said):
+                if job is not None:
+                    job.unwanted = True # The heard words never came back
                 job = self.__run_in_background(said, spoken, situation)
             self.__waited_for = job
         timeout = float(self.__config.proofread_timeout)
@@ -145,6 +150,7 @@ class LlmLineProofreader(LineProofreader):
         if job.dropped:
             return said
         if not is_done:
+            job.unwanted = True
             log.info(f"Proofread: gave up after {timeout:g} seconds, so your words are sent as you said them")
             return said
         if job.note_is_error:
@@ -159,6 +165,8 @@ class LlmLineProofreader(LineProofreader):
     def start(self, said: str, spoken: bool, situation: ProofreadSituation) -> None:
         job = self.__run_in_background(said, spoken, situation)
         with self.__lock:
+            if self.__job is not None:
+                self.__job.unwanted = True
             self.__job = job
 
     def prepare(self, spoken: bool, situation: ProofreadSituation) -> None:
@@ -178,9 +186,12 @@ class LlmLineProofreader(LineProofreader):
 
     def drop(self) -> None:
         with self.__lock:
+            if self.__job is not None:
+                self.__job.unwanted = True
             self.__job = None
             waited_for = self.__waited_for
         if waited_for is not None: # The conversation stopped while proofread waited: it stops waiting
+            waited_for.unwanted = True
             waited_for.dropped = True
             waited_for.done.set()
 
@@ -194,22 +205,26 @@ class LlmLineProofreader(LineProofreader):
         job = _Job(said, time.time())
         def run():
             try:
-                job.result, job.note, job.note_is_error = self.__proofread_now(said, spoken, situation)
+                job.result, job.note, job.note_is_error = self.__proofread_now(job, spoken, situation)
             except Exception as e:
                 job.result, job.note, job.note_is_error = said, f"Proofread failed, so your words are sent as you said them: {e}", True
             job.done.set()
         threading.Thread(target=run, daemon=True).start()
         return job
 
-    def __proofread_now(self, said: str, spoken: bool, situation: ProofreadSituation) -> tuple[str, str, bool]:
+    def __proofread_now(self, job: _Job, spoken: bool, situation: ProofreadSituation) -> tuple[str, str, bool]:
         """The words to use, what happened, and whether that was an error"""
+        said = job.said
         try:
             system_prompt = self.__system_prompt(spoken, situation)
         except (PromptSectionError, KeyError, ValueError, IndexError) as e:
             return said, f"Proofread: your Proofreading Prompt is broken ({e}), so your words are sent as you said them", True
         request = message_thread(self.__config, system_prompt)
         request.add_message(UserMessage(self.__config, said, "", True))
-        reply = self.__client.request_call(request, topic_log=log)
+        with self.__request_lock:
+            if job.unwanted: # Given up on while an earlier request ran: nobody takes its answer
+                return said, "", False
+            reply = self.__client.request_call(request, topic_log=log)
         fixed = clean_answer(reply or "")
         if not fixed:
             return said, "Proofread: no answer, so your words are sent as you said them", False

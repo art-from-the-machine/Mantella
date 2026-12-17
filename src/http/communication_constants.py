@@ -137,7 +137,8 @@ class communication_constants:
     KEY_INPUT_NAMESINCONVERSATION: str = PREFIX + "names_in_conversation"
     KEY_TRANSCRIBE: str = PREFIX + "transcribe"
     # The player's line as the NPCs got it (proofread, when Proofread What You Said is on), on the reply the game gets once the line is
-    # taken: the typed line's reply, the reply to the game's echo of a spoken line, or the start reply. Show What You Said shows it
+    # taken: the typed line's reply, the reply to the game's echo of a spoken line, or the start reply. Show What You Said shows it.
+    # Not on a reply that carries the player's voiced line (Voice Player Input), which shows the same words as its own subtitle
     KEY_PLAYER_LINE: str = PREFIX + "player_line"
     # Microphone: the game sent no details (events, who is nearby, quests), so the mic starts listening without waiting for them.
     # Once the player has spoken, the reply is KEY_REQUESTTYPE_TTS, and the game sends what was said again with the details

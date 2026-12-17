@@ -3650,7 +3650,7 @@ With the microphone, it's the easiest way to see what Mantella heard: if it show
 
 - It shows exactly what the NPCs got, right as Mantella takes your line, before they answer. With [Proofread What You Said](#proofread-what-you-said) on, that's the proofread words.
 - Long lines stay on screen longer, up to 10 seconds.
-- With **Voice Player Input** on, your voiced line's own subtitle takes its place when the voice starts.
+- With **Voice Player Input** on, it doesn't show: your voiced line already shows the same words as its own subtitle.
 - Nothing shows for "." (letting the NPCs go on, or Answer again).
 - It doesn't slow anything down: your line comes with a reply the game gets anyway.
 - It's off by default.
@@ -3705,6 +3705,8 @@ If you use Player2 for it, Player2 has to know Mantella's new "proofreading" fea
 ### Where to find it
 
 Mantella's settings page → **Large Language Model** tab → **Proofread What You Said**, with its own **Proofreading LLM Service**, **Proofreading Model**, **Lines It Reads** (6) and **Give Up After** (10 seconds). **Proofreading LLM Parameters** are with the other parameters, its token count is in the Advanced part, and **Apply Profile for Proofreading** is on the **Model Profiles** tab. The prompt is **Proofreading Prompt** on the **Prompts** tab.
+
+Turning it on or off, or changing its service, model or parameters, takes effect from the next conversation. Changes to its prompt, **Lines It Reads** and **Give Up After** take effect at once.
 
 ### Quick start
 
