@@ -452,22 +452,22 @@ class LLMDefinitions:
     @staticmethod
     def get_proofread_config_value() -> ConfigValue:
         description = """A separate LLM fixes clear mistakes in what you said or typed before the NPCs get it: misheard or misspelled names like "white run" for Whiterun, typos, and filler like "um". It changes as little as it can, and the fixed words are your line everywhere.
-                        Each line costs one call to the Proofreading model below, and the NPCs start writing a little later. A fast model keeps that wait short. Its instructions are the Proofreading Prompt on the Prompts tab.
+                        Each line costs one call to the Proofreading Model on the Large Language Model tab, and the NPCs start writing a little later. A fast model keeps that wait short. Its instructions are the Proofreading Prompt on the Prompts tab.
                         Off: your words go to the NPCs as you said them."""
-        return ConfigValueBool("proofread", "Proofread What You Said", description, False, tags=[ConfigValueTag.basic])
+        return ConfigValueBool("proofread", "Proofread What You Said", description, False, tags=[ConfigValueTag.advanced])
 
     @staticmethod
     def get_proofread_lines_config_value() -> ConfigValue:
         description = """Proofread What You Said: how many of the latest conversation lines the proofreader reads, so it knows the names and what you're talking about.
                         Only lines where someone speaks count. Its prompt gets them as {recent_lines}."""
         return ConfigValueInt("proofread_lines", "Lines It Reads", description, LLMDefinitions.PROOFREAD_DEFAULT_LINES, 1, 99,
-                              tags=[ConfigValueTag.basic], row_group="proofread_row")
+                              tags=[ConfigValueTag.advanced], row_group="proofread_row")
 
     @staticmethod
     def get_proofread_timeout_config_value() -> ConfigValue:
         description = """Proofread What You Said: the longest the NPCs wait for the proofread words, in seconds. After that, your words are sent as you said them."""
         return ConfigValueInt("proofread_timeout", "Give Up After", description, LLMDefinitions.PROOFREAD_DEFAULT_TIMEOUT, 1, 120,
-                              tags=[ConfigValueTag.basic], row_group="proofread_row")
+                              tags=[ConfigValueTag.advanced], row_group="proofread_row")
 
     @staticmethod
     def get_apply_profile_memory_task_config_value(key: str, label: str, has_summary_option: bool = True) -> ConfigValue:

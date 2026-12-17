@@ -189,10 +189,6 @@ class MantellaConfigValueDefinitionsNew:
         for key, label, has_summary_option in memory_tasks:
             if key == "advanced_actions": # Its on/off switch sits right above its own service and model
                 llm_category.add_config_value(ActionDefinitions.get_advanced_actions_own_model_config_value())
-            if key == LLMDefinitions.PROOFREAD_KEY: # The same, with its own two settings
-                llm_category.add_config_value(LLMDefinitions.get_proofread_config_value())
-                llm_category.add_config_value(LLMDefinitions.get_proofread_lines_config_value())
-                llm_category.add_config_value(LLMDefinitions.get_proofread_timeout_config_value())
             llm_category.add_config_value(LLMDefinitions.get_memory_task_llm_api_config_value(key, label, has_summary_option))
             if key == "advanced_actions": # The other tasks' default model can't pick actions
                 llm_category.add_config_value(LLMDefinitions.get_memory_task_model_config_value(key, label, has_summary_option, ADVANCED_ACTIONS_DEFAULT_MODEL))
@@ -470,6 +466,10 @@ class MantellaConfigValueDefinitionsNew:
         other_category.add_config_value(OtherDefinitions.get_player_character_description())
         other_category.add_config_value(OtherDefinitions.get_voice_player_input())
         other_category.add_config_value(OtherDefinitions.get_player_voice_model())
+        # Proofread What You Said, next to the other settings about the player's line. Its service and model are on the LLM tab
+        other_category.add_config_value(LLMDefinitions.get_proofread_config_value())
+        other_category.add_config_value(LLMDefinitions.get_proofread_lines_config_value())
+        other_category.add_config_value(LLMDefinitions.get_proofread_timeout_config_value())
         other_category.add_config_value(OtherDefinitions.get_save_audio_data_to_character_folder_config_value())
         other_category.add_config_value(OtherDefinitions.get_hot_swap_enabled_config_value())
         other_category.add_config_value(OtherDefinitions.get_port_config_value())

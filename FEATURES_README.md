@@ -3704,13 +3704,13 @@ If you use Player2 for it, Player2 has to know Mantella's new "proofreading" fea
 
 ### Where to find it
 
-Mantella's settings page → **Large Language Model** tab → **Proofread What You Said**, with its own **Proofreading LLM Service**, **Proofreading Model**, **Lines It Reads** (6) and **Give Up After** (10 seconds). **Proofreading LLM Parameters** are with the other parameters, its token count is in the Advanced part, and **Apply Profile for Proofreading** is on the **Model Profiles** tab. The prompt is **Proofreading Prompt** on the **Prompts** tab.
+Mantella's settings page → **Other** tab → **Advanced** part, next to **Voice Player Input**: **Proofread What You Said**, **Lines It Reads** (6) and **Give Up After** (10 seconds). Its **Proofreading LLM Service** and **Proofreading Model** are on the **Large Language Model** tab, with **Proofreading LLM Parameters** further down and its token count in that tab's Advanced part, and **Apply Profile for Proofreading** is on the **Model Profiles** tab. The prompt is **Proofreading Prompt** on the **Prompts** tab.
 
 Turning it on or off, or changing its service, model or parameters, takes effect from the next conversation. Changes to its prompt, **Lines It Reads** and **Give Up After** take effect at once.
 
 ### Quick start
 
-1. On Mantella's settings page, open the **Large Language Model** tab and turn on **Proofread What You Said**.
+1. On Mantella's settings page, open the **Other** tab, open its **Advanced** part and turn on **Proofread What You Said**.
 2. Leave the service and model as they are, or pick another fast model.
 3. In a conversation, say or type a line with a hard name, like "where is white run". The NPC gets "Where is Whiterun?", and the **Conversation** log shows what was fixed.
 

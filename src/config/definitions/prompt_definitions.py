@@ -1586,7 +1586,7 @@ Reply with the proofread text only, with no quotes and nothing before or after i
 
     @staticmethod
     def get_proofread_prompt_config_value() -> ConfigValue:
-        description = """Proofread What You Said (LLM tab): the instructions for the separate AI model that fixes clear mistakes in what you just said or typed, before the NPCs get it.
+        description = """Proofread What You Said (Other tab): the instructions for the separate AI model that fixes clear mistakes in what you just said or typed, before the NPCs get it.
                         What you said comes after this prompt, in its own message. The answer should be the proofread words only: it becomes your line everywhere.
                         {if spoken} is true when you spoke into the microphone, false when you typed. {if director} is true in Director Mode, where your words are an instruction about the scene.
                         {recent_lines} = the latest lines of the conversation (Lines It Reads on the LLM tab). Every other variable of the conversation prompts works too, such as {bios_and_summaries}."""
