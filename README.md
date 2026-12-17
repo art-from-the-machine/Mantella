@@ -316,6 +316,8 @@ Rather have Mantella listen on its own whenever it's your turn? Leave **Enable P
 
 **Want to see what Mantella heard?** In the same Mantella menu → **Player**, turn on **Show What You Said**. Your line shows as a subtitle over your character, spoken or typed ([details](https://github.com/dreaminalife/Mantella/blob/main/FEATURES_README.md#show-what-you-said)).
 
+**Mantella keeps mishearing names?** On Mantella's settings page → **Large Language Model**, turn on **Proofread What You Said**. A fast AI model fixes misheard names and typos before the NPCs get your line, and changes nothing else ([details](https://github.com/dreaminalife/Mantella/blob/main/FEATURES_README.md#proofread-what-you-said)).
+
 ## Step 6: Your first conversation
 
 1. Start Skyrim through SKSE and load a save. Check that the black Mantella window is open. The first time, wait until it shows **Pocket TTS: ready** (see Step 4 if there is an issue).

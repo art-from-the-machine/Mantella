@@ -408,17 +408,25 @@ def history_text(history: list[Message], include_thoughts: bool) -> str:
     return result
 
 
-def game_master_history_lines(history: list[Message], config: ConfigLoader) -> list[str]:
+def game_master_history_lines(history: list[Message], config: ConfigLoader, message_count: int | None = None,
+                              include_turn_thoughts: bool | None = None) -> list[str]:
     """The conversation lines the Game Master sees: only the last lines if a message limit is set, and turn thoughts only if enabled.
     Each line is one message: a player line, one NPC's reply, or a join/leave note.
     Only lines where someone says something count toward the limit (see is_spoken_message): join/leave notes, lines with only
     in-game events and Mantella's own narration do not, so people coming or going and things happening do not push out what was said.
-    Those between the kept lines are kept, the ones before the oldest kept line are not"""
+    Those between the kept lines are kept, the ones before the oldest kept line are not
+
+    Args:
+        message_count (int | None): the limit. None: the Game Master's (0 or less: no limit)
+        include_turn_thoughts (bool | None): None: as the Game Master's setting says"""
+    if include_turn_thoughts is None:
+        include_turn_thoughts = config.game_master_include_turn_thoughts
     lines: list[tuple[str, bool]] = [] # (line, counts toward the limit)
     for message in history:
         counts = is_spoken_message(message)
-        lines.extend((line, counts) for line in history_text([message], config.game_master_include_turn_thoughts).split("\n") if line.strip())
-    message_count = config.game_master_history_message_count
+        lines.extend((line, counts) for line in history_text([message], include_turn_thoughts).split("\n") if line.strip())
+    if message_count is None:
+        message_count = config.game_master_history_message_count
     if message_count <= 0:
         return [line for line, _ in lines]
     kept: list[str] = []

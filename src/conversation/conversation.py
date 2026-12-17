@@ -39,6 +39,7 @@ from src.config.definitions.prompt_definitions import PromptDefinitions
 from src.prompt_profile_manager import PromptSectionError
 from src.logs.log_topic import LogTopic
 from src.logs.topic_logger import get_topic_logger, hold_players_line, show_players_line
+from src.proofread import LineProofreader, NoLineProofreader, ProofreadSituation
 
 log = get_topic_logger(LogTopic.CONVERSATION)
 game_master_log = get_topic_logger(LogTopic.GAME_MASTER)
@@ -70,12 +71,15 @@ class Conversation:
     __watched_event: int | None = None
     """Controls the flow of a conversation."""
     def __init__(self, context_for_conversation: Context, output_manager: ChatManager, rememberer: Remembering, llm_client: AIClient, stt: Transcriber | None, mic_input: bool, mic_ptt: bool,
-                 heard_lines_text: HeardLinesText | None = None, heard_lines_store: HeardLinesStore | None = None) -> None:
+                 heard_lines_text: HeardLinesText | None = None, heard_lines_store: HeardLinesStore | None = None,
+                 proofreader: LineProofreader | None = None) -> None:
         """
         Args:
             heard_lines_text (HeardLinesText | None): Vanilla Dialogues: writes the lines heard nearby into the next message
             heard_lines_store (HeardLinesStore | None): Vanilla Dialogues: keeps the lines heard during the conversation when it ends
+            proofreader (LineProofreader | None): Proofread What You Said. None: the player's words are used as they were
         """
+        self.__proofreader: LineProofreader = proofreader or NoLineProofreader()
         self.__heard_lines_text: HeardLinesText | None = heard_lines_text
         self.__heard_lines_store: HeardLinesStore | None = heard_lines_store
         self.__heard_for_memory: list[HeardLine] = [] # Vanilla Dialogues: every line heard during the conversation, kept as heard lines when it ends
@@ -180,6 +184,37 @@ class Conversation:
     def npc_actions(self) -> list[Action]:
         """The actions the NPCs can use now, by the kind of conversation (Conversation page, Actions section)"""
         return self.__conversation_type.npc_actions(self.__context)
+
+    def keyword_action(self, player_text: str) -> Action | None:
+        """The action whose keyword the player's whole line is: Listen, or, once an NPC is in the conversation, an action the NPCs can use
+        here (the game manager forces it). None for any other line"""
+        typed = utils.clean_text(player_text).lower().replace(' ', '')
+        listen = next((a for a in self.__context.config.all_actions if a.identifier == LISTEN), None)
+        if listen and listen.keyword.lower().replace(' ', '') == typed:
+            return listen
+        if self.__context.npcs_in_conversation.last_added_character:
+            for action in self.npc_actions():
+                if action.keyword.lower().replace(' ', '') == typed and action.identifier != LISTEN:
+                    return action
+        return None
+
+    def prepare_proofreading(self) -> None:
+        """The player's turn starts: Proofread What You Said gets its prompt ready while they talk or type"""
+        self.__proofreader.prepare(self.__mic_input, self.__proofread_situation())
+
+    def warm_up_proofreading(self) -> None:
+        """The conversation starts: Proofread What You Said opens its connection to the service"""
+        self.__proofreader.warm_up()
+
+    def __proofread_situation(self) -> ProofreadSituation:
+        return ProofreadSituation(self.__context, self.__messages, self.__conversation_type.is_director_mode())
+
+    def __keeps_players_words(self, player_text: str) -> bool:
+        """Not proofread: "." (letting the NPCs go on), a line that is exactly the keyword of Listen or an action, or one that says goodbye or
+        dismisses an NPC, so those keep working as said. The same checks run on the line afterwards"""
+        text = player_text.strip()
+        return (not text or text == "." or self.keyword_action(text) is not None or self.__has_conversation_ended(text)
+                or self.__does_dismiss_npc_from_conversation(text) is not None)
 
     def listen_longer(self):
         """Listen: the player gets more time to speak in their next turn. Only makes a difference with the microphone"""
@@ -786,7 +821,10 @@ class Conversation:
             self.__stt.stop_listening()
 
             if details_follow or time.time() - input_wait_start_time >= self.__events_refresh_time:
-                # The game sent no events, or too much time has passed: the game sends the text again with its events
+                # The game sent no events, or too much time has passed: the game sends the text again with its events.
+                # Proofread What You Said works meanwhile, and its result takes the place of the heard words when they come back
+                if not self.__keeps_players_words(player_text):
+                    self.__proofreader.start(player_text, True, self.__proofread_situation())
                 events_need_updating = True
                 log.debug('Updating game events...')
                 return player_text, events_need_updating, None
@@ -799,6 +837,13 @@ class Conversation:
             # again, in every kind of conversation. Nothing is added for it
             self.__start_answering_again()
             return "", False, None
+
+        if not self.__keeps_players_words(player_text):
+            # Proofread What You Said, outside every lock: the NPCs wait for the proofread words, which become the player's line everywhere.
+            # The game's echo of a spoken line takes the proofreading started when it was heard. With the microphone on, the line was spoken
+            player_text = self.__proofreader.proofread(player_text, self.__mic_input, self.__proofread_situation())
+            if self.__is_stopping: # The game ended the conversation while this waited
+                return "", False, None
 
         with self.__generation_start_lock:
             # Only now: Answer again (with the microphone, or the "." above) keeps who has spoken since the player's line, and who still has to
@@ -1138,6 +1183,7 @@ class Conversation:
         show_players_line() # a goodbye, or a line nobody got to answer
         log.info("The conversation ends")
         self.__has_already_ended = True
+        self.__proofreader.drop()
         self.__cancel_game_master_turn()
         self.__stop_generation()
         self.__sentences.clear()
@@ -1191,6 +1237,7 @@ class Conversation:
             self.__is_stopping = True
             if self.__is_waiting_for_speech and self.__stt:
                 self.__stt.cancel_wait()
+        self.__proofreader.drop() # The heard words won't come back
 
     def __interrupt_for_player(self) -> str | None:
         """Stops the NPCs' response if the interrupt hotkey was pressed, or a button of the conversation editor was clicked
@@ -1250,6 +1297,7 @@ class Conversation:
         """Answer again: the NPCs answer the player's last line again (or the event, or whatever came last). In Game Master Mode the NPC
         whose reply was removed answers again (see GameMasterTurns.answer_again)"""
         log.info("Answer again in the conversation editor. The NPCs answer again.")
+        self.__proofreader.drop() # Words heard before won't come back
         self.__is_players_turn = False
         self.__start_generating_npc_sentences()
 

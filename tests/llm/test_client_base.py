@@ -431,3 +431,75 @@ def test_request_call_replaces_braille_blanks_only_when_enabled(monkeypatch, ena
     message.get_openai_message.return_value = {"role": "user", "content": "Hi Lydia."}
     with patch.object(client, "generate_sync_client", return_value=sync_client):
         assert client.request_call(message) == expected
+
+
+# keep_connection: Proofread What You Said keeps its connection to the service between lines
+
+def _local_client(keep_connection: bool) -> ClientBase:
+    return ClientBase("http://127.0.0.1:5001/v1", "local-model", {"max_tokens": 10}, 4096, ["missing.txt"], keep_connection=keep_connection)
+
+
+def _answering_sync_client():
+    from unittest.mock import MagicMock
+    sync_client = MagicMock()
+    sync_client.chat.completions.create.return_value.choices = [MagicMock()]
+    sync_client.chat.completions.create.return_value.choices[0].message.content = "Hello there."
+    return sync_client
+
+
+def _message():
+    from unittest.mock import MagicMock
+    from src.llm.messages import UserMessage
+    message = MagicMock(spec=UserMessage)
+    message.get_openai_message.return_value = {"role": "user", "content": "Hi Lydia."}
+    return message
+
+
+def test_a_kept_connection_is_the_same_for_every_request():
+    client = _local_client(keep_connection=True)
+    first, second = client.generate_sync_client(), client.generate_sync_client()
+    assert first._client is second._client
+    assert first._client.is_closed is False
+
+
+def test_without_keeping_each_request_makes_its_own_connection():
+    client = _local_client(keep_connection=False)
+    first, second = client.generate_sync_client(), client.generate_sync_client()
+    assert first._client is not second._client
+
+
+@pytest.mark.parametrize("keep_connection, closed", [(True, False), (False, True)])
+def test_request_call_closes_the_connection_only_without_keeping(keep_connection, closed):
+    client = _local_client(keep_connection)
+    sync_client = _answering_sync_client()
+    with patch.object(client, "generate_sync_client", return_value=sync_client):
+        assert client.request_call(_message()) == "Hello there."
+    assert sync_client.close.called is closed
+    assert (client.seconds_since_used() < 5) is keep_connection
+
+
+def test_warm_up_opens_the_kept_connection_without_a_prompt():
+    from unittest.mock import MagicMock
+    client = _local_client(keep_connection=True)
+    connection = MagicMock()
+    client._kept_http_client = connection
+    client.warm_up()
+    connection.get.assert_called_once()
+    assert connection.get.call_args.args[0] == "http://127.0.0.1:5001/v1"
+    assert client.seconds_since_used() < 5
+
+
+def test_warm_up_does_nothing_without_keeping():
+    client = _local_client(keep_connection=False)
+    client.warm_up()
+    assert client._kept_http_client is None
+
+
+def test_hot_swap_closes_the_kept_connection():
+    from unittest.mock import MagicMock
+    client = _local_client(keep_connection=True)
+    connection = MagicMock()
+    client._kept_http_client = connection
+    assert client.hot_swap_settings("http://127.0.0.1:5001/v1", "other-model", {"max_tokens": 10}, 4096, ["missing.txt"])
+    connection.close.assert_called_once()
+    assert client._kept_http_client is None

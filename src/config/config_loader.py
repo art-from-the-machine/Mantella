@@ -837,6 +837,14 @@ Game Master LLM parameter list must follow the Python dictionary format: https:/
              self.advanced_actions_llm, self.advanced_actions_custom_token_count, self.advanced_actions_llm_params) = \
                 self.__read_memory_task_llm_settings("advanced_actions", "Advanced Actions", has_summary_option=False)
 
+            # Proofread What You Said: a separate LLM fixes clear mistakes in the player's line before the NPCs get it
+            self.proofread = self.__definitions.get_bool_value("proofread")
+            self.proofread_lines = self.__definitions.get_int_value("proofread_lines")
+            self.proofread_timeout = self.__definitions.get_int_value("proofread_timeout")
+            (_, self.apply_profile_proofread, self.proofread_llm_api,
+             self.proofread_llm, self.proofread_custom_token_count, self.proofread_llm_params) = \
+                self.__read_memory_task_llm_settings("proofread", "Proofreading", has_summary_option=False)
+
             # Multi-NPC prompt content toggles
             self.multi_npc_bios_only = self.__definitions.get_bool_value("multi_npc_bios_only")
             # When memories happened: always saved, these only decide what is sent
@@ -1046,6 +1054,7 @@ LLM parameter list must follow the Python dictionary format: https://www.w3schoo
         self.vision_prompt = self.__overlay_prompt("vision_prompt", self.__definitions.get_string_value("vision_prompt"))
         self.advanced_actions_prompt = self.__overlay_prompt("advanced_actions_prompt", self.__definitions.get_string_value("advanced_actions_prompt"))
         self.stt_names_prompt = self.__overlay_prompt("stt_names_prompt", self.__definitions.get_string_value("stt_names_prompt"))
+        self.proofread_prompt = self.__overlay_prompt("proofread_prompt", self.__definitions.get_string_value("proofread_prompt"))
         self.decensor_handshake_prompt = self.__overlay_prompt(
             "decensor_handshake_prompt",
             self.__definitions.get_string_value("decensor_handshake_prompt"),

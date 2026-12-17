@@ -811,9 +811,33 @@ class context:
         voices_log.warning(f"Audio tags or Directions are on, but your {names.get(prompt_type, prompt_type)} doesn't tell the AI about voice tags, "
                            "so NPCs won't use them. Add {reply_format} to it, or set it back to Default.")
 
+    # The variables cheap_prompt_values fills: no memories, bios or lorebook to read
+    CHEAP_PROMPT_VARIABLES: frozenset[str] = frozenset({"player_name", "names", "names_w_player", "all_names_without_player", "game", "language",
+                                                        "location", "weather", "time", "time_group"})
+
+    def cheap_prompt_values(self) -> dict[str, str]:
+        """The values of CHEAP_PROMPT_VARIABLES, worked out as generate_system_message does, without reading memories or changing anything.
+        For a prompt that needs only these and is sent while the NPCs wait (Proofread What You Said)"""
+        player = self.__npcs_in_conversation.get_player_character()
+        time = self.__ingame_time - 12 if self.__ingame_time > 12 else self.__ingame_time
+        all_names_without_player = self.get_character_names_as_text(False)
+        return {
+            "player_name": player.name if player else "",
+            "names": all_names_without_player,
+            "names_w_player": self.get_character_names_as_text(True),
+            "all_names_without_player": all_names_without_player,
+            "game": self.__game.display_name,
+            "language": self.__language["language"],
+            "location": self.__location,
+            "weather": self.__weather,
+            "time": str(time),
+            "time_group": get_time_group(self.__ingame_time) + day_suffix(self.__config, self.__ingame_day),
+        }
+
     @utils.time_it
     def generate_system_message(self, prompt: str, actions_for_prompt: list[Action], should_log: bool = False, messages_for_lorebook = None, prompt_type: str | None = None,
-                                focus_character: Character | None = None, conditions: set[str] | None = None, tools_offered: bool = False) -> str:
+                                focus_character: Character | None = None, conditions: set[str] | None = None, tools_offered: bool = False,
+                                extra_values: dict[str, str] | None = None) -> str:
         """Fills the variables in the prompt with the values calculated from the context
 
         Args:
@@ -825,6 +849,7 @@ class context:
                 all_names_without_player, names_w_player and equipment still cover everyone in the conversation.
             conditions (set[str] | None): for a merged prompt, the conditions of its conditional blocks that are true now ({if shout}, ...)
             tools_offered (bool): Advanced Actions: the AI model gets actions as tools with this prompt, so {actions} says to use them
+            extra_values (dict[str, str] | None): variables only this prompt has, such as the Proofreading Prompt's {recent_lines}
 
         Returns:
             str: the filled prompt
@@ -920,9 +945,14 @@ class context:
             "voice_moods": voice_moods,
             "voice_styles": voice_styles,
         }
+        extra_values = dict(extra_values or {})
+        variable_values.update(extra_values)
+        # Proofread What You Said: not a prompt NPCs reply with, so it says nothing about voice tags, and it doesn't take the log of the next NPC prompt
+        is_proofread_prompt = prompt_type == PromptDefinitions.PROOFREAD_PROMPT_TYPE
         if prompt_type:
             prompt = self.__config.prompt_profile_manager.resolve_prompt(prompt_type, prompt)
-            self.__warn_if_voice_tags_untold(prompt_type, prompt, conditions)
+            if not is_proofread_prompt:
+                self.__warn_if_voice_tags_untold(prompt_type, prompt, conditions)
         # The conditional blocks are always applied, also when no conditions were passed, so no {if ...} tag reaches the LLM. The model
         # blocks are kept for when the request is made
         prompt = PromptDefinitions.apply_prompt_conditions(prompt_type, prompt, conditions)
@@ -976,6 +1006,7 @@ class context:
                 voice_moods=voice_moods,
                 voice_styles=voice_styles,
                 nearby_bios=nearby_bios if step < 2 else "", # Dropped along with the memories when the prompt is too long, also when nobody is in the conversation yet
+                **extra_values,
                 )
             if self.__client.is_too_long(result, bios_and_memories_room):
                 if content[0] != "":
@@ -988,7 +1019,7 @@ class context:
         # So the log can say which prompt each request sent
         labeled = label_prompt(result, self.__config.prompt_profile_manager, prompt_type, conditions,
                                focus_character.name if focus_character else "") if prompt_type else None
-        should_log_prompt = should_log or self.__config.consume_log_next_system_prompt()
+        should_log_prompt = should_log or (not is_proofread_prompt and self.__config.consume_log_next_system_prompt())
         if should_log_prompt:
             # The model blocks ({if model has ...}) are chosen when the request is made. The log shows the text this conversation's model gets
             model = self.__client.model_name

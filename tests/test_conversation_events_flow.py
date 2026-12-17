@@ -192,6 +192,7 @@ class FakeGame:
         self.start_takes_line = True # The init reply said Mantella takes a typed line said to the room with the start (KEY_STARTTAKESLINE)
         self.request_types: list[str] = [] # Every request sent, in order
         self.player_lines: list[str] = [] # What Show What You Said would show: the player's line on each reply that carries it, in order
+        self.heard: list[str] = [] # The heard words Mantella sent back for the game to send again with its details (KEY_TRANSCRIBE)
         self.__queue = threading.Lock() # The route runs the queued requests one at a time
         self.__clear()
 
@@ -405,6 +406,7 @@ class FakeGame:
         self.add_shout_values(request, waits_for_scan=True)
         reply = self.send(request)
         if reply[comm_consts.KEY_REPLYTYPE] == comm_consts.KEY_REQUESTTYPE_TTS: # What the player said into the microphone
+            self.heard.append(reply[comm_consts.KEY_TRANSCRIBE])
             self.say(reply[comm_consts.KEY_TRANSCRIBE])
         else:
             self.handle(reply)
@@ -572,6 +574,7 @@ def manager(skyrim: Skyrim, default_config: ConfigLoader, english_language_info,
     for factory in ("create_summary_client", "create_thoughts_client", "create_reflection_client"):
         monkeypatch.setattr(GameStateManager, factory, staticmethod(lambda *args, **kwargs: None))
     monkeypatch.setattr(GameStateManager, "create_game_master_client", staticmethod(lambda config, *args, **kwargs: model if config.multi_npc_game_master_mode else None))
+    monkeypatch.setattr(GameStateManager, "create_proofread_client", staticmethod(lambda *args, **kwargs: None)) # Tests that proofread set their own
     monkeypatch.setattr(skyrim, "prepare_sentence_for_game", lambda *args, **kwargs: None) # No voice files to copy into the game
     tts = MagicMock()
     tts.synthesize.return_value = silent_wav(tmp_path)
@@ -1400,3 +1403,95 @@ def test_a_turn_that_fails_while_someone_still_has_to_answer_gives_the_player_th
 
     assert game.is_player_turn
     assert len(model.game_master_choices) - asked <= 2
+
+
+# Proofread What You Said: the NPCs get the proofread words, which become the player's line everywhere
+
+class FakeProofreader:
+    """Stands in for the Proofreading model: fixes the lines it knows, and remembers what it was asked"""
+    model_name = "fake-proofreader"
+
+    def __init__(self, fixes: dict[str, str]):
+        self.fixes = fixes
+        self.asked: list[str] = []
+
+    def request_call(self, messages: message_thread, topic_log=None) -> str:
+        said = messages.get_messages_of_type(UserMessage)[-1].text
+        self.asked.append(said)
+        return self.fixes.get(said, said)
+
+
+def proofreading(manager: GameStateManager, monkeypatch, fixes: dict[str, str]) -> FakeProofreader:
+    proofreader = FakeProofreader(fixes)
+    manager._GameStateManager__config.proofread = True
+    monkeypatch.setattr(GameStateManager, "create_proofread_client", staticmethod(lambda *args, **kwargs: proofreader))
+    return proofreader
+
+
+def player_lines_kept(manager: GameStateManager) -> list[str]:
+    talk = manager._GameStateManager__talk
+    return [m.text for m in talk._Conversation__messages.get_persistent_messages() if isinstance(m, UserMessage) and m.text]
+
+
+def test_a_typed_line_is_proofread_before_the_npcs_get_it(game: FakeGame, model: FakeModel, monkeypatch):
+    proofreader = proofreading(game.manager, monkeypatch, {"helo hulda, wheres teh market": "Hello Hulda, where's the market?"})
+    game.start(HULDA)
+    model.picks = [HULDA.name]
+    game.say("helo hulda, wheres teh market")
+
+    assert proofreader.asked == ["helo hulda, wheres teh market"]
+    assert "Hello Hulda, where's the market?" in model.npc_requests[-1]
+    assert "Hello Hulda, where's the market?" in player_lines_kept(game.manager)
+    assert game.player_lines == ["Hello Hulda, where's the market?"]
+
+
+def test_a_spoken_line_is_proofread_while_the_game_gathers_its_details(manager: GameStateManager, model: FakeModel, monkeypatch):
+    """The heard words go back to the game as they were heard. The game's echo takes the proofreading started meanwhile: no second request"""
+    proofreader = proofreading(manager, monkeypatch, {"i need your halp hulda": "I need your help, Hulda."})
+    microphone = FakeMicrophone()
+    manager._GameStateManager__stt = microphone
+    game = FakeGame(manager)
+    game.input_type = comm_consts.KEY_INPUTTYPE_MIC
+    game.start(HULDA)
+    manager._GameStateManager__talk._Conversation__events_refresh_time = 0 # The game sends the words back with its details
+    model.picks = [HULDA.name]
+    listener = threading.Thread(target=game.listen)
+    listener.start()
+    assert microphone.waiting.wait(5)
+    microphone.speak("i need your halp hulda")
+    listener.join(5)
+
+    assert not listener.is_alive()
+    assert game.heard == ["i need your halp hulda"]
+    assert proofreader.asked == ["i need your halp hulda"]
+    assert "I need your help, Hulda." in model.npc_requests[-1]
+    assert game.player_lines == ["I need your help, Hulda."]
+
+
+def test_a_line_said_to_the_room_is_proofread_and_shown_once(game: FakeGame, model: FakeModel, monkeypatch):
+    proofreading(game.manager, monkeypatch, {"anyone no the way to riverwood": "Anyone know the way to Riverwood?"})
+    model.picks = [YSOLDA.name]
+    game.say_to_room("anyone no the way to riverwood")
+
+    assert "Anyone know the way to Riverwood?" in model.npc_requests[0]
+    assert game.player_lines == ["Anyone know the way to Riverwood?"]
+
+
+def test_letting_the_npcs_go_on_is_not_proofread(game: FakeGame, model: FakeModel, monkeypatch):
+    proofreader = proofreading(game.manager, monkeypatch, {})
+    game.start(HULDA)
+    model.picks = [HULDA.name]
+    game.say(".")
+
+    assert proofreader.asked == []
+
+
+def test_proofreading_off_sends_the_words_as_said(game: FakeGame, model: FakeModel, monkeypatch):
+    proofreader = proofreading(game.manager, monkeypatch, {"helo": "Hello."})
+    game.manager._GameStateManager__config.proofread = False
+    game.start(HULDA)
+    model.picks = [HULDA.name]
+    game.say("helo")
+
+    assert proofreader.asked == []
+    assert game.player_lines == ["helo"]

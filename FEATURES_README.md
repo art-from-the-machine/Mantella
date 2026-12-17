@@ -82,6 +82,7 @@ My question:
 - [Interrupt Hotkey](#interrupt-hotkey)
 - [Show Them What You See](#show-them-what-you-see)
 - [Show What You Said](#show-what-you-said)
+- [Proofread What You Said](#proofread-what-you-said)
 - [In-Game Events](#in-game-events)
 - [Tidier In-Game Events](#tidier-in-game-events)
 
@@ -1143,6 +1144,7 @@ There are two ways a slot is chosen:
 | Summaries                                                           | **Apply Profile for Summaries**                                                                | The summary model                                                                                                     | Profile 1                    |
 | Private thoughts                                                    | **Apply Profile for Private Thoughts** (on by default)                                         | Its own model. While it follows the summary model, the summary client and **Apply Profile for Summaries** are used   | Profile 1                    |
 | Personal reflection                                                 | **Apply Profile for Personal Reflection** (on by default)                                      | Its own model. While it follows the summary model, the summary client and **Apply Profile for Summaries** are used   | Profile 1                    |
+| [Proofread What You Said](#proofread-what-you-said)                 | **Apply Profile for Proofreading** (on by default)                                             | The Proofreading model                                                                                                | Profile 1                    |
 | Bio Editor LLM request                                              | **Apply model profile for this request** checkbox in the Bio Editor                           | The service / model selected there                                                                                    | Profile 1                    |
 
 See [Private thoughts model](#private-thoughts-model) and [Personal reflection model](#personal-reflection-model) for when those tasks have their own model.
@@ -3646,7 +3648,7 @@ What you said shows as a subtitle over your character for a few seconds, the sam
 
 With the microphone, it's the easiest way to see what Mantella heard: if it shows "lydias" instead of "Lydia", that's what the NPC answered too.
 
-- It shows exactly what the NPCs got, right as Mantella takes your line, before they answer.
+- It shows exactly what the NPCs got, right as Mantella takes your line, before they answer. With [Proofread What You Said](#proofread-what-you-said) on, that's the proofread words.
 - Long lines stay on screen longer, up to 10 seconds.
 - With **Voice Player Input** on, your voiced line's own subtitle takes its place when the voice starts.
 - Nothing shows for "." (letting the NPCs go on, or Answer again).
@@ -3663,6 +3665,52 @@ In game: **MCM → Mantella → Player → Player Character → Show What You Sa
 
 1. In game, open **MCM → Mantella → Player** and turn on **Show What You Said**.
 2. Start a conversation and say or type something. Your words show over your character, then the NPC answers.
+
+## Proofread What You Said
+
+### What it does
+
+A separate AI model fixes clear mistakes in what you said or typed before the NPCs get it. Speech-to-text often mishears Skyrim names, and typed lines have typos, so the NPCs end up answering the wrong words.
+
+Example: you say "Lydia, wait for me, we're going to Whiterun", and speech-to-text hears "lydias weight for me we're going to white run". The proofreader sends "Lydia, wait for me, we're going to Whiterun." and that's what Lydia answers.
+
+It's a proofreader, not a rewriter:
+
+- It fixes names of people, places and things from Skyrim, words that sound alike but make no sense (spoken), filler like "um" and stutters (spoken), typos (typed), and punctuation and capital letters.
+- It keeps everything else as you said it: your words, word order, tone, slang, swearing, rudeness and grammar mistakes, and your language.
+- The fixed words become your line everywhere: what the NPCs answer, the conversation history, the log, and [Show What You Said](#show-what-you-said).
+- It works for spoken and typed lines, in every kind of conversation. In Director Mode your instructions are proofread too, and kept as instructions.
+
+Your words are sent as you said them when:
+
+- it's off (the default);
+- the line is "." (letting the NPCs go on, or Answer again);
+- the line is exactly the word of an action, like "listen", or it says goodbye or sends an NPC away, so those keep working;
+- the AI model fails, sends back nothing, or takes longer than **Give Up After**;
+- its answer is far longer than what you said or shares too little with it, which means it answered you instead of proofreading;
+- your Proofreading Prompt is broken (the log says why).
+
+**How long the NPCs wait:** one call to a fast model per line.
+
+- With the microphone, most of that wait is hidden: proofreading starts as soon as your words are heard, while the game gathers its details for the line.
+- Mantella keeps its connection to the service open between lines, and gets the prompt ready while you talk or type.
+- A fast model (the default, `google/gemini-3.1-flash-lite`) keeps the wait short. **Give Up After** caps it.
+
+**What it reads:** the Proofreading Prompt on the **Prompts** tab, with the names of the people in the conversation, where you are, and your last few lines (**Lines It Reads**). Every variable of the conversation prompts works in it, such as `{bios_and_summaries}`, if you want it to know more. `{if spoken}` is true when you spoke and false when you typed, and `{if director}` is true in Director Mode. It's in [Prompt Profiles](#prompt-profiles) like every other prompt.
+
+**Logs:** the **Conversation** log topic at Short shows `Said: '...' → Proofread: '...'`, `Proofread: no change`, or why your words were kept. At Full it shows the whole request and reply. The **Timings** topic shows how long proofreading took.
+
+If you use Player2 for it, Player2 has to know Mantella's new "proofreading" feature. Until it does, your words are sent as you said them.
+
+### Where to find it
+
+Mantella's settings page → **Large Language Model** tab → **Proofread What You Said**, with its own **Proofreading LLM Service**, **Proofreading Model**, **Lines It Reads** (6) and **Give Up After** (10 seconds). **Proofreading LLM Parameters** are with the other parameters, its token count is in the Advanced part, and **Apply Profile for Proofreading** is on the **Model Profiles** tab. The prompt is **Proofreading Prompt** on the **Prompts** tab.
+
+### Quick start
+
+1. On Mantella's settings page, open the **Large Language Model** tab and turn on **Proofread What You Said**.
+2. Leave the service and model as they are, or pick another fast model.
+3. In a conversation, say or type a line with a hard name, like "where is white run". The NPC gets "Where is Whiterun?", and the **Conversation** log shows what was fixed.
 
 ## In-Game Events
 

@@ -248,3 +248,22 @@ def test_nearby_criteria(situation, default_config):
         gm = decision_game_master(cfg, [npc("Lydia", "000200"), npc("Faendal", "000201")], watched_event(), None)
         line = [UserMessage(cfg, "Ysolda, tell him!", "Lydia", False)]
     check_snapshot(f"nearby_criteria_{situation}", decision_request(gm, line))
+
+
+# Proofreading Prompt (Proofread What You Said): added after the merge, recorded from its first version
+
+@pytest.mark.parametrize("spoken, director", [(True, False), (False, False), (True, True), (False, True)])
+def test_proofreading(make_context, default_config, spoken, director):
+    from src.llm.message_thread import message_thread
+    from src.proofread import LlmLineProofreader, ProofreadSituation
+    default_config.proofread_lines = 6
+    default_config.proofread_timeout = 10
+    context = make_context(["Lydia", "Faendal"])
+    messages = message_thread(default_config, None)
+    messages.add_message(UserMessage(default_config, "Where is the Bannered Mare?", "Dragonborn", False))
+    client = MagicMock()
+    client.request_call.return_value = "Lydia, wait."
+    LlmLineProofreader(client, default_config).proofread("lydias wait", spoken, ProofreadSituation(context, messages, director))
+    sent = client.request_call.call_args.args[0].get_openai_messages()
+    check_snapshot(f"proofread_{'spoken' if spoken else 'typed'}{'_director' if director else ''}",
+                   "\n\n".join(f"===== {m['role']} =====\n{m['content']}" for m in sent))

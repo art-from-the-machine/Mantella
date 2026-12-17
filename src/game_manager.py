@@ -1,3 +1,4 @@
+import json
 import os
 import re
 from typing import Any, Hashable, TYPE_CHECKING
@@ -19,6 +20,7 @@ from src.remember.personal_reflection import PersonalReflection
 from src.config.config_loader import ConfigLoader
 from src.llm.llm_client import LLMClient
 from src.conversation.conversation import Conversation
+from src.proofread import LineProofreader, LlmLineProofreader, NoLineProofreader
 from src.conversation.answer_again_wait import AnswerAgainWait
 from src.conversation.conversation_type import multi_npc_game_master
 from src.conversation.context import context as Context
@@ -182,6 +184,9 @@ class GameStateManager:
         self.__heard_lines_world_id: str | None = None # Vanilla Dialogues: the playthrough of the latest request that named one
         self.__heard_lines_waiting: list[Any] = [] # Vanilla Dialogues: hand-overs that came before any request named a playthrough
         self.__npc_initiative_client: "ClientBase | None" = None # Created on the first NPC Initiative check
+        # Proofread What You Said: the client, kept between conversations so its connection stays open, and the settings it was made with
+        self.__proofread_client: "ClientBase | None" = None
+        self.__proofread_client_settings: tuple | None = None
         self.__npc_event_clients: "dict[int, AIClient]" = {} # The event generator, by model profile slot (0 for no profile). Created on first use
         self.__npc_event_count: int = 0 # Gives each event its id
         self.__pending_npc_event: "NpcEvent | None" = None # The latest event, until the game starts the conversation that acts it out
@@ -422,6 +427,7 @@ class GameStateManager:
             chat_manager.update_game_master_client(GameStateManager.create_game_master_client(config, secret_key_file, log_prefix="Hot-swap: "))
             self.__npc_initiative_client = None # Recreated with the new settings on the next check
             self.__npc_event_clients = {}
+            self.__proofread_client = None # Recreated with the new settings when the next conversation starts
             if self.__talk and (self.__talk.context.npc_event or self.__talk.context.shout):
                 self.__ensure_game_master_client()
             
@@ -682,7 +688,9 @@ class GameStateManager:
             self.__chat_manager.update_primary_client(conversation_llm_client)
         
         self.__talk = Conversation(context_for_conversation, self.__chat_manager, self.__rememberer, conversation_llm_client, self.__stt, self.__mic_input, self.__mic_ptt,
-                                   heard_lines_text=self.__heard_lines_text, heard_lines_store=self.__heard_lines_store)
+                                   heard_lines_text=self.__heard_lines_text, heard_lines_store=self.__heard_lines_store,
+                                   proofreader=self.__make_proofreader())
+        self.__talk.warm_up_proofreading()
         # Just saying something and NPC Events: the conversation starts already shouting. Applied before the first
         # conversation type is chosen, so it starts as a Shout conversation, and before anything is said, so people who join heard it all
         if not self.__apply_shout(input_json):
@@ -713,6 +721,20 @@ class GameStateManager:
             reply[comm_consts.KEY_QUESTCHECKS_LIST] = self.__quest_tags.get_check_list_payload(self.__game)
         self.__note_shout_reply(reply)
         return reply
+
+    def __make_proofreader(self) -> LineProofreader:
+        """Proofread What You Said for a new conversation. Its client is made again only when its settings changed"""
+        config = self.__config
+        if not config.proofread:
+            return NoLineProofreader()
+        settings = (config.proofread_llm_api, config.proofread_llm, json.dumps(config.proofread_llm_params, sort_keys=True, default=str),
+                    config.proofread_custom_token_count, config.apply_profile_proofread, config.proofread_timeout, config.llm_response_timeout)
+        if self.__proofread_client is None or settings != self.__proofread_client_settings:
+            self.__proofread_client = GameStateManager.create_proofread_client(config, self.__api_file)
+            self.__proofread_client_settings = settings
+        if self.__proofread_client is None:
+            return NoLineProofreader()
+        return LlmLineProofreader(self.__proofread_client, config)
 
     def __take_start_line(self, line: str, input_json: dict[str, Any]) -> str:
         """Saying something typed to the room: the line came with the start, so it is taken now, as when the player's turn comes. The game
@@ -821,6 +843,8 @@ class GameStateManager:
             else:
                 reply: dict[str, Any] = {comm_consts.KEY_REPLYTYPE: replyType}
                 break
+        if replyType == comm_consts.KEY_REPLYTYPE_PLAYERTALK:
+            self.__talk.prepare_proofreading() # Ready while the player talks or types
 
         if is_shout_unavailable:
             reply[comm_consts.KEY_SHOUT_UNAVAILABLE] = True
@@ -1017,26 +1041,22 @@ class GameStateManager:
             # The NPCs' new answer is being written, and the game asks for it with its next request
             return {comm_consts.KEY_REPLYTYPE: comm_consts.KEY_REPLYTYPE_NPCTALK}
 
-        cleaned_player_text = utils.clean_text(updated_player_text)
         npcs_in_conversation = self.__talk.context.npcs_in_conversation
-        typed = cleaned_player_text.lower().replace(' ', '')
-        listen = next((a for a in self.__config.all_actions if a.identifier == LISTEN), None)
-        if listen and listen.keyword.lower().replace(' ', '') == typed:
+        keyword_action = self.__talk.keyword_action(updated_player_text)
+        if keyword_action and keyword_action.identifier == LISTEN:
             # Saying "listen" gives the player more time for their next line. Never sent to the game, and the NPCs still hear it
             self.__talk.listen_longer()
-        elif npcs_in_conversation.last_added_character:
-            for action in self.__talk.npc_actions():
-                # if the player response is just the name of an action the NPCs can use here, force the action to trigger
-                # (the game does it with the last NPC who spoke)
-                if action.keyword.lower().replace(' ', '') == typed and action.identifier != LISTEN:
-                    speaker = npcs_in_conversation.last_added_character
-                    # Another mod's action gets its details as when the NPC starts a line with it, or its mod does nothing
-                    return self.__with_player_line({comm_consts.KEY_REPLYTYPE: comm_consts.KEY_REPLYTYPE_NPCACTION,
-                            comm_consts.KEY_REPLYTYPE_NPCACTION: {
-                                'mantella_actor_speaker': speaker.name,
-                                'mantella_actor_actions': [FunctionManager.keyword_action(action.identifier, speaker, npcs_in_conversation)],
-                                }
-                            }, updated_player_text)
+        elif keyword_action and npcs_in_conversation.last_added_character:
+            # The player response is just the name of an action the NPCs can use here: force the action to trigger
+            # (the game does it with the last NPC who spoke)
+            speaker = npcs_in_conversation.last_added_character
+            # Another mod's action gets its details as when the NPC starts a line with it, or its mod does nothing
+            return self.__with_player_line({comm_consts.KEY_REPLYTYPE: comm_consts.KEY_REPLYTYPE_NPCACTION,
+                    comm_consts.KEY_REPLYTYPE_NPCACTION: {
+                        'mantella_actor_speaker': speaker.name,
+                        'mantella_actor_actions': [FunctionManager.keyword_action(keyword_action.identifier, speaker, npcs_in_conversation)],
+                        }
+                    }, updated_player_text)
 
         # if the player response is not an action command, return a regular player reply type
         if player_spoken_sentence:
@@ -1572,9 +1592,30 @@ class GameStateManager:
             config.game_master_custom_token_count, config.apply_profile_game_master, config, api_file, log_prefix, player2.GAME_MASTER)
 
     @staticmethod
+    def create_proofread_client(config: ConfigLoader, api_file: str, log_prefix: str = "") -> "ClientBase | None":
+        """Client for Proofread What You Said. None while it is off. It keeps its connection between lines, and gives up after Give Up
+        After, or the LLM Response Timeout when that is shorter"""
+        if not config.proofread or not config.proofread_llm:
+            return None
+        try:
+            return GameStateManager.__create_memory_task_client(
+                "Proofreading", config.proofread_llm_api, config.proofread_llm, config.proofread_llm_params,
+                config.proofread_custom_token_count, config.apply_profile_proofread, config, api_file, log_prefix, player2.PROOFREAD,
+                response_timeout=min(config.llm_response_timeout, config.proofread_timeout), keep_connection=True)
+        except Exception as e:
+            models_and_profiles_log.error(f"{log_prefix}Could not create the Proofreading LLM client. Your words are sent as you said them: {e}")
+            return None
+
+    @staticmethod
     def __create_memory_task_client(task_name: str, llm_api: str, llm: str, llm_params: dict[str, Any] | None,
                                     custom_token_count: int, apply_profile: bool, config: ConfigLoader,
-                                    api_file: str, log_prefix: str, player2_feature: str) -> "ClientBase":
+                                    api_file: str, log_prefix: str, player2_feature: str,
+                                    response_timeout: float | None = None, keep_connection: bool = False) -> "ClientBase":
+        """
+        Args:
+            response_timeout (float | None): seconds to wait for the LLM. None: the LLM Response Timeout
+            keep_connection (bool): the client keeps its connection between requests (ClientBase, keep_connection)
+        """
         from src.llm.client_base import ClientBase
         from src.llm.key_file_resolver import key_file_resolver
 
@@ -1601,8 +1642,9 @@ class GameStateManager:
             params,
             custom_token_count,
             key_file_resolver.get_key_files_for_service(llm_api, api_file),
-            response_timeout=config.llm_response_timeout,
+            response_timeout=config.llm_response_timeout if response_timeout is None else response_timeout,
             player2_feature=player2_feature,
+            keep_connection=keep_connection,
         )
 
     def refresh_summary_client_from_ui_config(self) -> None:

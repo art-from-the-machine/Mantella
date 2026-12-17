@@ -146,6 +146,11 @@ class PromptDefinitions:
     ALLOWED_PROMPT_VARIABLES_SHOUT_EVENT_PART = ["name"]
     ALLOWED_PROMPT_VARIABLES_SHOUT_GROUP_ANSWER = ["name", "names", "speaker"]
 
+    # Proofread What You Said: every context variable of the conversation prompts, plus the latest lines. Not the actions or the voice
+    # tags: they are about what NPCs may reply with
+    ALLOWED_PROMPT_VARIABLES_PROOFREAD = [v for v in ALLOWED_PROMPT_VARIABLES if v not in ("actions", "voice_sounds", "voice_moods", "voice_styles")] + \
+        ["all_names_without_player", "event", "nearby", "nearby_bios", "recent_lines"]
+
     # The prompts of the Game Master that decides who speaks next. Their {bios_and_summaries} always has each NPC's private thoughts, also with one NPC
     GAME_MASTER_PROMPT_TYPES = ("skyrim_game_master_prompt",)
 
@@ -165,6 +170,7 @@ class PromptDefinitions:
         "skyrim_shout_decision_nearby_criteria": ("shout", "say_to_room", "npc_event"),
         "skyrim_shout_decision_nobody_criteria": ("director",),
         "memory_prompt": ("director",),
+        "proofread_prompt": ("spoken", "director"),
     }
     # The conditions a prompt knows only because {reply_format} uses them, and that are never true in it: always false, so the
     # thought line has the right wording. Left out of the prompt's preview situations and of its list of conditions in the editor
@@ -293,6 +299,12 @@ Ysolda: The buyer's late. Keep your voice down. The guards are close. Now smile,
         "memory_prompt": [
             ("Not Director Mode", frozenset()),
             ("Director Mode", frozenset({"director"})),
+        ],
+        "proofread_prompt": [
+            ("Spoken line", frozenset({"spoken"})),
+            ("Typed line", frozenset()),
+            ("Spoken line, Director Mode", frozenset({"spoken", "director"})),
+            ("Typed line, Director Mode", frozenset({"director"})),
         ],
         "skyrim_conversation_event_generator_prompt": [
             ("Talk Event", frozenset({"talk_event"})),
@@ -1548,6 +1560,39 @@ If {name} does nothing, do not call any functions."""
         return ConfigValueString("stt_names_prompt", "Speech-to-Text Names", description, PromptDefinitions.STT_NAMES_PROMPT,
                                  [PromptDefinitions.PromptChecker(PromptDefinitions.ALLOWED_PROMPT_VARIABLES_STT_NAMES, "stt_names_prompt")])
 
+    PROOFREAD_PROMPT_TYPE = "proofread_prompt"
+    # Proofread What You Said. The player's words always come after it, in their own message, so an edited prompt can't leave them out.
+    # The answer is plain text: the prompt checker reads any {...} as a variable, so it can't ask for JSON
+    PROOFREAD_PROMPT = """You proofread what the player just said in a role-play conversation set in {game}. {if spoken}They said it out loud, and speech-to-text turned their voice into text. It sometimes mishears words.{else}They typed it, and it may have typos.{end if} Their words are in the next message.{if director} The player is directing the scene: their words are an instruction about what the characters should do or say, not a line spoken in the scene. Keep it an instruction.{end if}
+
+{if director}The player is {player_name}, directing a scene with {names} in {location}.{else}The player is {player_name}. They are talking with {names} in {location}.{end if}
+
+The conversation so far:
+{recent_lines}
+
+Fix only clear mistakes:
+- names of people, places and things from {game} that are wrong, such as "lydias" for "Lydia" or "white run" for "Whiterun"
+{if spoken}
+- words that sound alike but make no sense here, such as "weight" for "wait"
+- filler sounds and stutters, such as "um", "uh" or "I- I"
+{else}
+- typos and misspelled words, such as "teh" for "the"
+{end if}
+- punctuation and capital letters
+
+Keep everything else exactly as the player said it: their words, word order, tone, slang, swearing, rudeness and grammar mistakes. Keep it in the language it was said in. Don't answer the player, don't add anything, don't explain, and don't make it nicer or more formal. If you aren't sure what the player meant, leave those words as they are. If nothing needs fixing, send it back unchanged.
+
+Reply with the proofread text only, with no quotes and nothing before or after it."""
+
+    @staticmethod
+    def get_proofread_prompt_config_value() -> ConfigValue:
+        description = """Proofread What You Said (LLM tab): the instructions for the separate AI model that fixes clear mistakes in what you just said or typed, before the NPCs get it.
+                        What you said comes after this prompt, in its own message. The answer should be the proofread words only: it becomes your line everywhere.
+                        {if spoken} is true when you spoke into the microphone, false when you typed. {if director} is true in Director Mode, where your words are an instruction about the scene.
+                        {recent_lines} = the latest lines of the conversation (Lines It Reads on the LLM tab). Every other variable of the conversation prompts works too, such as {bios_and_summaries}."""
+        return ConfigValueString("proofread_prompt", "Proofreading Prompt", description, PromptDefinitions.PROOFREAD_PROMPT,
+                                 [PromptDefinitions.PromptChecker(PromptDefinitions.ALLOWED_PROMPT_VARIABLES_PROOFREAD, "proofread_prompt")])
+
     @staticmethod
     def get_radiant_start_prompt_config_value() -> ConfigValue:
         radiant_start_prompt_description = """Deprecated: NPC Event is the new radiant conversation. Turn it on in the MCM, Events page.
@@ -1606,6 +1651,7 @@ If {name} does nothing, do not call any functions."""
             ("vision_prompt", "Vision Prompt", ["game"]),
             ("advanced_actions_prompt", "Advanced Actions Prompt", ["game", "name"]),
             ("stt_names_prompt", "Speech-to-Text Names", PromptDefinitions.ALLOWED_PROMPT_VARIABLES_STT_NAMES),
+            ("proofread_prompt", "Proofreading Prompt", PromptDefinitions.ALLOWED_PROMPT_VARIABLES_PROOFREAD),
             ("radiant_start_prompt", "Radiant Start Prompt (deprecated)", []),
             ("radiant_end_prompt", "Radiant End Prompt (deprecated)", []),
             ("decensor_handshake_prompt", "Decensor Handshake Prompt", []),
@@ -1742,6 +1788,10 @@ If {name} does nothing, do not call any functions."""
             "The names you are likely to say, sent with your recording so speech-to-text spells them right.",
             "Each time you speak into the microphone. It is filled in whenever the game sends who is in the conversation, who is nearby and where you are.",
             "Microphone on. Moonshine, Parakeet and OpenRouter can't take names, so with them nothing is sent."),
+        "proofread_prompt": (
+            "Asks a separate AI model to fix clear mistakes in what you just said or typed, such as a misheard name, before the NPCs get it. Your words come after it, in their own message. Its answer becomes your line everywhere.",
+            "With each line you say or type in a conversation, Director Mode instructions included. Not for \".\".",
+            "Proofread What You Said on (LLM tab)."),
         "decensor_assistant_prompt": (
             "A message written as if the AI had already agreed to stay in character, which makes it less likely to refuse.",
             "With every NPC reply in any conversation. Decensor Assistant Placement sets where it goes.",
@@ -1797,6 +1847,7 @@ If {name} does nothing, do not call any functions."""
         "after_event": "the first choice right after you picked a Talk, Nearby or Random Event on the Conversation Wheel: who reacts to it first.",
         "turn_thoughts": "Turn Thoughts is on (Large Language Model tab, Thoughts and Reflections): after each reply, NPCs write a short unspoken thought.",
         "radiant": "two NPCs are talking among themselves, without you (a radiant conversation).",
+        "spoken": "you said the line into the microphone, so speech-to-text may have misheard words.",
     }
     # What it means when none of a prompt's kinds of conversation is true
     CONDITION_NONE_MEANINGS: dict[str, str] = {
@@ -1804,6 +1855,7 @@ If {name} does nothing, do not call any functions."""
         "skyrim_game_master_npc_prompt": "None of `shout` and `npc_event`: a group conversation (you and two or more NPCs, or one NPC you direct) with Game Master Mode on and Shout off.",
         "skyrim_shout_decision_nobody_criteria": "Without `director`: you said something to the room.",
         "memory_prompt": "Without `director`: a conversation you took part in, or one between NPCs.",
+        "proofread_prompt": "Without `spoken`: you typed the line.",
         "skyrim_game_master_decision_instructions": "Without `after_event`: every other choice of who speaks next.",
         "skyrim_game_master_decision_player_criteria": "Without `after_event`: every other choice of who speaks next.",
     }
@@ -1908,6 +1960,10 @@ If {name} does nothing, do not call any functions."""
                     "- `{nearby}`: the people nearby the Game Master may pick. Filled in Shout, when you say something to the room and in NPC Events, otherwise empty\n"
                     "- `{nearby_bios}`: the nearest of those people, who are not in the conversation yet: bio, personal reflection, summaries and private thoughts. Filled in the same situations as `{nearby}`\n"
                     "- `{event}`: the NPC Event's scene. Filled in NPC Events, and in Shout when the conversation started as an NPC Event you joined, otherwise empty")
+        if prompt_type == "proofread_prompt":
+            return ("- `{recent_lines}`: the latest lines of the conversation, one per line as \"Name: line\". Lines It Reads (LLM tab) sets how many lines where someone speaks. "
+                    "Before anything was said: \"Nothing has been said yet.\"\n"
+                    "- What you said isn't a variable: it always comes after this prompt, in its own message")
         return ""
 
     @staticmethod

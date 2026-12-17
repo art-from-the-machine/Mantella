@@ -8,6 +8,7 @@ from src.config.types.config_value_string import ConfigValueString
 from src.config.types.config_value_bool import ConfigValueBool
 from src.config import conversation_room
 import json
+from typing import Any
 
 class NarrationHandlingEnum(Enum):
     CUT_NARRATIONS = auto()
@@ -432,13 +433,41 @@ class LLMDefinitions:
         return ConfigValueInt(f"{key}_custom_token_count",f"{label} Custom Token Count",description, DEFAULT_TOKEN_COUNT, MIN_TOKEN_COUNT, 9999999, tags=[ConfigValueTag.advanced], row_group="memory_token_count_row")
 
     @staticmethod
-    def get_memory_task_llm_params_config_value(key: str, label: str, has_summary_option: bool = True) -> ConfigValue:
+    def get_memory_task_llm_params_config_value(key: str, label: str, has_summary_option: bool = True, default_params: dict[str, Any] | None = None) -> ConfigValue:
         when_own_model = f"""
                     Only used when 'Use Summary Model for {label}' is disabled.""" if has_summary_option else ""
         description = f"""Parameters for the {label} LLM model. These should be in JSON format.{when_own_model}
                     Common parameters include temperature (0.0-2.0), top_p (0.0-1.0), frequency_penalty (0.0-1.0), presence_penalty (0.0-1.0)."""
-        default_params = json.dumps({"max_tokens": 5000, "temperature": 0.1, "top_p": 0.9}, indent=4)
-        return ConfigValueString(f"{key}_llm_params",f"{label} LLM Parameters",description, default_params, tags=[ConfigValueTag.basic], row_group="memory_llm_params_row")
+        params = json.dumps(default_params or {"max_tokens": 5000, "temperature": 0.1, "top_p": 0.9}, indent=4)
+        return ConfigValueString(f"{key}_llm_params",f"{label} LLM Parameters",description, params, tags=[ConfigValueTag.basic], row_group="memory_llm_params_row")
+
+    # Proofread What You Said: a separate LLM fixes clear mistakes in what the player said or typed before the NPCs get it
+    PROOFREAD_KEY = "proofread"
+    PROOFREAD_LABEL = "Proofreading"
+    PROOFREAD_DEFAULT_MODEL = "google/gemini-3.1-flash-lite" # fast, so the NPCs barely wait for it
+    PROOFREAD_DEFAULT_PARAMS: dict[str, Any] = {"max_tokens": 5000, "temperature": 0}
+    PROOFREAD_DEFAULT_LINES = 6
+    PROOFREAD_DEFAULT_TIMEOUT = 10
+
+    @staticmethod
+    def get_proofread_config_value() -> ConfigValue:
+        description = """A separate LLM fixes clear mistakes in what you said or typed before the NPCs get it: misheard or misspelled names like "white run" for Whiterun, typos, and filler like "um". It changes as little as it can, and the fixed words are your line everywhere.
+                        Each line costs one call to the Proofreading model below, and the NPCs start writing a little later. A fast model keeps that wait short. Its instructions are the Proofreading Prompt on the Prompts tab.
+                        Off: your words go to the NPCs as you said them."""
+        return ConfigValueBool("proofread", "Proofread What You Said", description, False, tags=[ConfigValueTag.basic])
+
+    @staticmethod
+    def get_proofread_lines_config_value() -> ConfigValue:
+        description = """Proofread What You Said: how many of the latest conversation lines the proofreader reads, so it knows the names and what you're talking about.
+                        Only lines where someone speaks count. Its prompt gets them as {recent_lines}."""
+        return ConfigValueInt("proofread_lines", "Lines It Reads", description, LLMDefinitions.PROOFREAD_DEFAULT_LINES, 1, 99,
+                              tags=[ConfigValueTag.basic], row_group="proofread_row")
+
+    @staticmethod
+    def get_proofread_timeout_config_value() -> ConfigValue:
+        description = """Proofread What You Said: the longest the NPCs wait for the proofread words, in seconds. After that, your words are sent as you said them."""
+        return ConfigValueInt("proofread_timeout", "Give Up After", description, LLMDefinitions.PROOFREAD_DEFAULT_TIMEOUT, 1, 120,
+                              tags=[ConfigValueTag.basic], row_group="proofread_row")
 
     @staticmethod
     def get_apply_profile_memory_task_config_value(key: str, label: str, has_summary_option: bool = True) -> ConfigValue:

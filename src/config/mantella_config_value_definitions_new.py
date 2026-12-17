@@ -181,7 +181,7 @@ class MantellaConfigValueDefinitionsNew:
         llm_category.add_config_value(LLMDefinitions.get_summary_model_config_value())
         # (key, label, can use the Summary model instead). The NPC Event Generator and the Fallback always use their own model
         memory_tasks = [("thoughts", "Private Thoughts", True), ("reflection", "Personal Reflection", True), ("npc_event", "NPC Event Generator", False), ("fallback", "Fallback", False),
-                        ("advanced_actions", "Advanced Actions", False)]
+                        ("advanced_actions", "Advanced Actions", False), (LLMDefinitions.PROOFREAD_KEY, LLMDefinitions.PROOFREAD_LABEL, False)]
         for key, label, has_summary_option in memory_tasks:
             if has_summary_option:
                 llm_category.add_config_value(LLMDefinitions.get_memory_task_use_summary_model_config_value(key, label))
@@ -189,9 +189,15 @@ class MantellaConfigValueDefinitionsNew:
         for key, label, has_summary_option in memory_tasks:
             if key == "advanced_actions": # Its on/off switch sits right above its own service and model
                 llm_category.add_config_value(ActionDefinitions.get_advanced_actions_own_model_config_value())
+            if key == LLMDefinitions.PROOFREAD_KEY: # The same, with its own two settings
+                llm_category.add_config_value(LLMDefinitions.get_proofread_config_value())
+                llm_category.add_config_value(LLMDefinitions.get_proofread_lines_config_value())
+                llm_category.add_config_value(LLMDefinitions.get_proofread_timeout_config_value())
             llm_category.add_config_value(LLMDefinitions.get_memory_task_llm_api_config_value(key, label, has_summary_option))
             if key == "advanced_actions": # The other tasks' default model can't pick actions
                 llm_category.add_config_value(LLMDefinitions.get_memory_task_model_config_value(key, label, has_summary_option, ADVANCED_ACTIONS_DEFAULT_MODEL))
+            elif key == LLMDefinitions.PROOFREAD_KEY: # A fast one, as the NPCs wait for it
+                llm_category.add_config_value(LLMDefinitions.get_memory_task_model_config_value(key, label, has_summary_option, LLMDefinitions.PROOFREAD_DEFAULT_MODEL))
             else:
                 llm_category.add_config_value(LLMDefinitions.get_memory_task_model_config_value(key, label, has_summary_option))
         llm_category.add_config_value(LLMDefinitions.get_max_response_sentences_single_config_value())
@@ -201,7 +207,8 @@ class MantellaConfigValueDefinitionsNew:
         llm_category.add_config_value(LLMDefinitions.get_game_master_llm_params_config_value())
         llm_category.add_config_value(LLMDefinitions.get_summary_llm_params_config_value())
         for key, label, has_summary_option in memory_tasks:
-            llm_category.add_config_value(LLMDefinitions.get_memory_task_llm_params_config_value(key, label, has_summary_option))
+            default_params = LLMDefinitions.PROOFREAD_DEFAULT_PARAMS if key == LLMDefinitions.PROOFREAD_KEY else None
+            llm_category.add_config_value(LLMDefinitions.get_memory_task_llm_params_config_value(key, label, has_summary_option, default_params))
         
         
         # llm_category.add_config_value(LLMDefinitions.get_llm_priority_config_value())
@@ -428,6 +435,7 @@ class MantellaConfigValueDefinitionsNew:
         prompts_category.add_config_value(PromptDefinitions.get_vision_prompt_config_value())
         prompts_category.add_config_value(PromptDefinitions.get_advanced_actions_prompt_config_value())
         prompts_category.add_config_value(PromptDefinitions.get_stt_names_prompt_config_value())
+        prompts_category.add_config_value(PromptDefinitions.get_proofread_prompt_config_value())
         prompts_category.add_config_value(PromptDefinitions.get_radiant_start_prompt_config_value())
         prompts_category.add_config_value(PromptDefinitions.get_radiant_end_prompt_config_value())
         prompts_category.add_config_value(PromptDefinitions.get_decensor_handshake_prompt_config_value())

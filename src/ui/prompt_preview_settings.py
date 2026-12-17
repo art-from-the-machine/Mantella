@@ -105,6 +105,7 @@ PROMPT_MODELS: dict[str, IModelRule] = {
     "personal_reflection_prompt": OwnModelOrSummary("reflection_use_summary_model", "reflection_model", "summary_model"),
     "vision_prompt": Switched("custom_vision_model", ModelSetting("vision_model"), NotSent()),
     "advanced_actions_prompt": Switched("advanced_actions_own_model", ModelSetting("advanced_actions_model"), NotSent()),
+    "proofread_prompt": Switched("proofread", ModelSetting("proofread_model"), NotSent()),
 }
 
 
