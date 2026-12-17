@@ -1,5 +1,6 @@
 """Proofread What You Said (src/proofread.py): what the proofreader sends, when the player's words are kept, building the prompt ahead,
 and the background job a spoken line's echo takes. The model is made up: no AI is called"""
+import logging
 import threading
 import time
 from types import SimpleNamespace
@@ -303,3 +304,35 @@ def test_dropping_ends_the_wait_with_the_players_words(config, context):
 
     assert proofreader.proofread("lydias wait", True, situation(context, messages)) == "lydias wait"
     assert time.time() - started < 2
+
+
+def test_a_stopping_conversation_doesnt_wait(config, context):
+    """The game ended the conversation just before the line was proofread: the player's words at once, nothing asked"""
+    client = FakeClient("Lydia, wait.", delay=3)
+    proofreader = LlmLineProofreader(client, config)
+    stopping = ProofreadSituation(context, thread_with(config), False, lambda: True)
+    started = time.time()
+
+    assert proofreader.proofread("lydias wait", True, stopping) == "lydias wait"
+    assert time.time() - started < 1
+    assert client.requests == []
+
+
+def test_an_answer_given_up_on_isnt_logged_as_used(config, context, caplog):
+    """After Give Up After the player's words were sent: the answer arriving later doesn't claim it was used"""
+    config.proofread_timeout = 1
+    proofreader = LlmLineProofreader(FakeClient("Lydia, wait.", delay=1.5), config)
+    with caplog.at_level(logging.DEBUG):
+        assert proofreader.proofread("lydias wait", True, situation(context, thread_with(config))) == "lydias wait"
+        time.sleep(1)
+
+    assert "gave up" in caplog.text
+    assert "Proofread: 'Lydia, wait.'" not in caplog.text
+
+
+def test_the_fix_is_logged_when_used(config, context, caplog):
+    proofreader = LlmLineProofreader(FakeClient("Lydia, wait."), config)
+    with caplog.at_level(logging.DEBUG):
+        proofreader.proofread("lydias wait", True, situation(context, thread_with(config)))
+
+    assert "Said: 'lydias wait' → Proofread: 'Lydia, wait.'" in caplog.text

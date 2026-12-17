@@ -1414,10 +1414,12 @@ class FakeProofreader:
     def __init__(self, fixes: dict[str, str]):
         self.fixes = fixes
         self.asked: list[str] = []
+        self.prompts: list[str] = []
 
     def request_call(self, messages: message_thread, topic_log=None) -> str:
         said = messages.get_messages_of_type(UserMessage)[-1].text
         self.asked.append(said)
+        self.prompts.append(messages.get_openai_messages()[0]["content"])
         return self.fixes.get(said, said)
 
 
@@ -1466,6 +1468,21 @@ def test_a_spoken_line_is_proofread_while_the_game_gathers_its_details(manager: 
     assert proofreader.asked == ["i need your halp hulda"]
     assert "I need your help, Hulda." in model.npc_requests[-1]
     assert game.player_lines == ["I need your help, Hulda."]
+    assert "They said it out loud" in proofreader.prompts[0]
+
+
+def test_a_line_typed_with_the_microphone_on_is_proofread_as_typed(game: FakeGame, model: FakeModel, monkeypatch):
+    """With push to talk the player can still type: only words from the microphone are proofread as spoken"""
+    proofreader = proofreading(game.manager, monkeypatch, {"helo hulda": "Hello, Hulda."})
+    game.manager._GameStateManager__stt = FakeMicrophone()
+    game.input_type = comm_consts.KEY_INPUTTYPE_MIC
+    game.start(HULDA)
+    model.picks = [HULDA.name]
+    game.say("helo hulda")
+
+    assert proofreader.asked == ["helo hulda"]
+    assert "They typed it" in proofreader.prompts[0]
+    assert "They said it out loud" not in proofreader.prompts[0]
 
 
 def test_a_line_said_to_the_room_is_proofread_and_shown_once(game: FakeGame, model: FakeModel, monkeypatch):

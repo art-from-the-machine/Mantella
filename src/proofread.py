@@ -10,7 +10,7 @@ import threading
 import time
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Callable
 
 from src.config.config_loader import ConfigLoader
 from src.config.definitions.prompt_definitions import PromptDefinitions
@@ -55,6 +55,7 @@ class ProofreadSituation:
     context: "Context"
     messages: message_thread
     is_director: bool
+    is_stopping: Callable[[], bool] = lambda: False # The game is ending the conversation: proofread doesn't wait
 
 
 class LineProofreader(ABC):
@@ -107,6 +108,8 @@ class _Job:
     started_at: float
     done: threading.Event = field(default_factory=threading.Event)
     result: str = ""
+    note: str = "" # What happened, logged only if proofread takes the result: a job given up on or dropped says nothing more
+    note_is_error: bool = False
     dropped: bool = False # drop() ended the wait for it
 
 
@@ -125,10 +128,12 @@ class LlmLineProofreader(LineProofreader):
 
     def proofread(self, said: str, spoken: bool, situation: ProofreadSituation) -> str:
         with self.__lock:
+            # stop_now marks the stop before it calls drop: either drop sees this wait and ends it, or this sees the stop
+            if situation.is_stopping():
+                return said
             job, self.__job = self.__job, None
-        if job is None or not is_same_line(job.said, said):
-            job = self.__run_in_background(said, spoken, situation)
-        with self.__lock:
+            if job is None or not is_same_line(job.said, said):
+                job = self.__run_in_background(said, spoken, situation)
             self.__waited_for = job
         timeout = float(self.__config.proofread_timeout)
         waited_from = time.time()
@@ -142,6 +147,10 @@ class LlmLineProofreader(LineProofreader):
         if not is_done:
             log.info(f"Proofread: gave up after {timeout:g} seconds, so your words are sent as you said them")
             return said
+        if job.note_is_error:
+            log.error(job.note)
+        elif job.note:
+            log.info(job.note)
         took = time.time() - job.started_at
         outlasted = time.time() - waited_from
         timings_log.debug(f"Proofreading took {took:.2f} seconds, {outlasted:.2f} of them after the line was taken")
@@ -185,35 +194,30 @@ class LlmLineProofreader(LineProofreader):
         job = _Job(said, time.time())
         def run():
             try:
-                job.result = self.__proofread_now(said, spoken, situation)
+                job.result, job.note, job.note_is_error = self.__proofread_now(said, spoken, situation)
             except Exception as e:
-                log.error(f"Proofread failed, so your words are sent as you said them: {e}")
-                job.result = said
+                job.result, job.note, job.note_is_error = said, f"Proofread failed, so your words are sent as you said them: {e}", True
             job.done.set()
         threading.Thread(target=run, daemon=True).start()
         return job
 
-    def __proofread_now(self, said: str, spoken: bool, situation: ProofreadSituation) -> str:
+    def __proofread_now(self, said: str, spoken: bool, situation: ProofreadSituation) -> tuple[str, str, bool]:
+        """The words to use, what happened, and whether that was an error"""
         try:
             system_prompt = self.__system_prompt(spoken, situation)
         except (PromptSectionError, KeyError, ValueError, IndexError) as e:
-            log.error(f"Proofread: your Proofreading Prompt is broken ({e}), so your words are sent as you said them")
-            return said
+            return said, f"Proofread: your Proofreading Prompt is broken ({e}), so your words are sent as you said them", True
         request = message_thread(self.__config, system_prompt)
         request.add_message(UserMessage(self.__config, said, "", True))
         reply = self.__client.request_call(request, topic_log=log)
         fixed = clean_answer(reply or "")
         if not fixed:
-            log.info("Proofread: no answer, so your words are sent as you said them")
-            return said
+            return said, "Proofread: no answer, so your words are sent as you said them", False
         if is_too_different(said, fixed):
-            log.info(f"Proofread: the answer '{fixed}' is too different from '{said}', so your words are sent as you said them")
-            return said
+            return said, f"Proofread: the answer '{fixed}' is too different from '{said}', so your words are sent as you said them", False
         if fixed == said.strip():
-            log.info("Proofread: no change")
-        else:
-            log.info(f"Said: '{said}' → Proofread: '{fixed}'")
-        return fixed
+            return fixed, "Proofread: no change", False
+        return fixed, f"Said: '{said}' → Proofread: '{fixed}'", False
 
     def __system_prompt(self, spoken: bool, situation: ProofreadSituation) -> str:
         """The Proofreading Prompt filled for now. Built again only if the people, place, weather, hour, Director Mode, the kind of line,

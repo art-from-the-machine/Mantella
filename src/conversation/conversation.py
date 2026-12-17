@@ -207,7 +207,7 @@ class Conversation:
         self.__proofreader.warm_up()
 
     def __proofread_situation(self) -> ProofreadSituation:
-        return ProofreadSituation(self.__context, self.__messages, self.__conversation_type.is_director_mode())
+        return ProofreadSituation(self.__context, self.__messages, self.__conversation_type.is_director_mode(), lambda: self.__is_stopping)
 
     def __keeps_players_words(self, player_text: str) -> bool:
         """Not proofread: "." (letting the NPCs go on), a line that is exactly the keyword of Listen or an action, or one that says goodbye or
@@ -778,6 +778,7 @@ class Conversation:
             return '', False, None # If there is no player in the conversation, exit here
         
         events_need_updating: bool = False
+        is_heard = False # The words came from the microphone in this request, not typed (also with push to talk, where the player can type)
 
         with self.__generation_start_lock: #This lock makes sure no new generation by the LLM is started while we clear this
             self.__cancel_game_master_turn() # Before stopping, so a running Game Master turn sees it was discarded
@@ -819,6 +820,7 @@ class Conversation:
             # This also needs to apply when interruptions are allowed,
             # otherwise the player could constantly speak over the NPC and never hear a response
             self.__stt.stop_listening()
+            is_heard = True
 
             if details_follow or time.time() - input_wait_start_time >= self.__events_refresh_time:
                 # The game sent no events, or too much time has passed: the game sends the text again with its events.
@@ -840,8 +842,8 @@ class Conversation:
 
         if not self.__keeps_players_words(player_text):
             # Proofread What You Said, outside every lock: the NPCs wait for the proofread words, which become the player's line everywhere.
-            # The game's echo of a spoken line takes the proofreading started when it was heard. With the microphone on, the line was spoken
-            player_text = self.__proofreader.proofread(player_text, self.__mic_input, self.__proofread_situation())
+            # The game's echo of a spoken line takes the proofreading started when it was heard, as spoken
+            player_text = self.__proofreader.proofread(player_text, is_heard, self.__proofread_situation())
             if self.__is_stopping: # The game ended the conversation while this waited
                 return "", False, None
 
