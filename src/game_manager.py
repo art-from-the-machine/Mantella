@@ -700,28 +700,34 @@ class GameStateManager:
         self.__update_context(input_json)
         self.__try_preload_voice_model()
         self.__talk.start_conversation()
-        if start_line:
-            self.__take_start_line(start_line, input_json)
-            
+        player_line = self.__take_start_line(start_line, input_json) if start_line else ""
+
         reply: dict[str, Any] = {
             comm_consts.KEY_REPLYTYPE: comm_consts.KEY_REPLYTTYPE_STARTCONVERSATIONCOMPLETED,
             comm_consts.KEY_STARTCONVERSATION_USENARRATOR: self.__conv_has_narrator,
             comm_consts.KEY_GAMEMASTERMODE: multi_npc_game_master.is_enabled(self.__config)}
+        if player_line:
+            reply[comm_consts.KEY_PLAYER_LINE] = player_line
         if self.__quest_tags.is_game_list_out_of_date(self.__game, start_context):
             # The game hands the list to its check plugin and sends fresh answers with its next continue request (the catch-up)
             reply[comm_consts.KEY_QUESTCHECKS_LIST] = self.__quest_tags.get_check_list_payload(self.__game)
         self.__note_shout_reply(reply)
         return reply
 
-    def __take_start_line(self, line: str, input_json: dict[str, Any]):
+    def __take_start_line(self, line: str, input_json: dict[str, Any]) -> str:
         """Saying something typed to the room: the line came with the start, so it is taken now, as when the player's turn comes. The game
-        asks to continue next. A reply that has something for the game, such as the player's voiced line, goes back to that request"""
+        asks to continue next. A reply that has something for the game, such as the player's voiced line, goes back to that request
+
+        Returns:
+            str: the player's line as the NPCs got it, for the start reply (Show What You Said shows it once, when the start reply arrives)"""
         line_json = {comm_consts.KEY_REQUESTTYPE_PLAYERINPUT: line,
                      comm_consts.KEY_CONTINUECONVERSATION_TOPICINFOFILE: input_json.get(comm_consts.KEY_CONTINUECONVERSATION_TOPICINFOFILE, 1)}
         reply = self.__handle_player_input(line_json, details_applied=True)
+        player_line = str(reply.pop(comm_consts.KEY_PLAYER_LINE, "") or "")
         is_plain = reply.get(comm_consts.KEY_REPLYTYPE) == comm_consts.KEY_REPLYTYPE_NPCTALK and comm_consts.KEY_REPLYTYPE_NPCTALK not in reply
         if not is_plain:
             self.__start_line_reply = reply
+        return player_line
 
     def __first_line_timer(self) -> FirstLineTimer:
         """Timings log at Full: from an NPC Initiative or NPC Event check, or a Conversation, Nearby or Random Event, to the first line it
@@ -1025,21 +1031,31 @@ class GameStateManager:
                 if action.keyword.lower().replace(' ', '') == typed and action.identifier != LISTEN:
                     speaker = npcs_in_conversation.last_added_character
                     # Another mod's action gets its details as when the NPC starts a line with it, or its mod does nothing
-                    return {comm_consts.KEY_REPLYTYPE: comm_consts.KEY_REPLYTYPE_NPCACTION,
+                    return self.__with_player_line({comm_consts.KEY_REPLYTYPE: comm_consts.KEY_REPLYTYPE_NPCACTION,
                             comm_consts.KEY_REPLYTYPE_NPCACTION: {
                                 'mantella_actor_speaker': speaker.name,
                                 'mantella_actor_actions': [FunctionManager.keyword_action(action.identifier, speaker, npcs_in_conversation)],
                                 }
-                            }
-        
+                            }, updated_player_text)
+
         # if the player response is not an action command, return a regular player reply type
         if player_spoken_sentence:
             topicInfoID: int = int(input_json.get(comm_consts.KEY_CONTINUECONVERSATION_TOPICINFOFILE,1))
             self.__game.prepare_sentence_for_game(player_spoken_sentence, self.__talk.context, self.__config, topicInfoID, self.__first_line)
             self.__first_line = False
-            return {comm_consts.KEY_REPLYTYPE: comm_consts.KEY_REPLYTYPE_NPCTALK, comm_consts.KEY_REPLYTYPE_NPCTALK: self.sentence_to_json(player_spoken_sentence, topicInfoID)}
+            return self.__with_player_line({comm_consts.KEY_REPLYTYPE: comm_consts.KEY_REPLYTYPE_NPCTALK,
+                                            comm_consts.KEY_REPLYTYPE_NPCTALK: self.sentence_to_json(player_spoken_sentence, topicInfoID)},
+                                           updated_player_text)
         else:
-            return {comm_consts.KEY_REPLYTYPE: comm_consts.KEY_REPLYTYPE_NPCTALK}
+            return self.__with_player_line({comm_consts.KEY_REPLYTYPE: comm_consts.KEY_REPLYTYPE_NPCTALK}, updated_player_text)
+
+    @staticmethod
+    def __with_player_line(reply: dict[str, Any], player_text: str) -> dict[str, Any]:
+        """Adds the player's line as the NPCs got it, for Show What You Said. Not for "." (Answer again, or letting the NPCs go on)"""
+        line = player_text.strip()
+        if line and line != ".":
+            reply[comm_consts.KEY_PLAYER_LINE] = line
+        return reply
 
     def quest_check_list(self) -> dict[str, Any]:
         """The quest tag checks the game should answer. Requested once when a save loads"""

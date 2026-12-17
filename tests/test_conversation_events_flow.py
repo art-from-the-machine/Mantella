@@ -191,6 +191,7 @@ class FakeGame:
         self.event_line = 0 # How many lines had been spoken when the last event happened
         self.start_takes_line = True # The init reply said Mantella takes a typed line said to the room with the start (KEY_STARTTAKESLINE)
         self.request_types: list[str] = [] # Every request sent, in order
+        self.player_lines: list[str] = [] # What Show What You Said would show: the player's line on each reply that carries it, in order
         self.__queue = threading.Lock() # The route runs the queued requests one at a time
         self.__clear()
 
@@ -235,7 +236,10 @@ class FakeGame:
         }
         with self.__queue:
             self.request_types.append(request[comm_consts.KEY_REQUESTTYPE])
-            return handlers[request[comm_consts.KEY_REQUESTTYPE]](request)
+            reply = handlers[request[comm_consts.KEY_REQUESTTYPE]](request)
+        if comm_consts.KEY_PLAYER_LINE in reply: # ContinueConversation shows it as the reply arrives
+            self.player_lines.append(reply[comm_consts.KEY_PLAYER_LINE])
+        return reply
 
     def interrupt(self, **values: Any):
         """Not queued: the route handles it right away, while another request may still be running"""
@@ -972,6 +976,63 @@ def test_the_microphone_switched_off_during_a_conversation_takes_typed_lines(man
     assert manager._GameStateManager__talk.stt is None
     assert "Where is the market?" in model.npc_requests[-1]
     assert not microphone.is_listening
+
+
+# Show What You Said: the player's line rides on the reply that took it
+
+def test_a_typed_line_comes_back_on_its_reply(game: FakeGame, model: FakeModel):
+    game.start(HULDA)
+    model.picks = [HULDA.name]
+    game.say("  Hello, Hulda.  ")
+
+    assert game.player_lines == ["Hello, Hulda."]
+
+
+def test_letting_the_npcs_go_on_shows_nothing(game: FakeGame, model: FakeModel):
+    """Game Master Mode: "." lets the NPCs keep talking. It isn't a line the player said"""
+    game.start(HULDA)
+    model.picks = [HULDA.name]
+    game.say(".")
+
+    assert game.player_lines == []
+
+
+def test_a_spoken_line_comes_back_once_on_the_reply_to_the_games_echo(manager: GameStateManager, model: FakeModel):
+    """The heard words go back to the game first (KEY_TRANSCRIBE) without the player's line: it comes once, with the reply to the line the
+    game sends back with its details"""
+    microphone = FakeMicrophone()
+    manager._GameStateManager__stt = microphone
+    game = FakeGame(manager)
+    game.input_type = comm_consts.KEY_INPUTTYPE_MIC
+    game.start(HULDA)
+    manager._GameStateManager__talk._Conversation__events_refresh_time = 0 # The events are out of date, so the game sends the words back
+    model.picks = [HULDA.name]
+    listener = threading.Thread(target=game.listen)
+    listener.start()
+    assert microphone.waiting.wait(5)
+    microphone.speak("I need your help.")
+    listener.join(5)
+
+    assert not listener.is_alive()
+    assert game.request_types.count(comm_consts.KEY_REQUESTTYPE_PLAYERINPUT) == 2 # The heard words, then the game's echo
+    assert game.player_lines == ["I need your help."]
+
+
+def test_a_line_said_to_the_room_comes_back_once_on_the_start_reply(game: FakeGame, model: FakeModel):
+    model.picks = [YSOLDA.name]
+    game.say_to_room("Anyone know the way to Riverwood?")
+
+    assert game.player_lines == ["Anyone know the way to Riverwood?"]
+
+
+def test_a_voiced_line_said_to_the_room_comes_back_once(game: FakeGame, model: FakeModel, monkeypatch):
+    """Voice Player Input: the voiced line goes to the game's first continue request, the player's line stays on the start reply"""
+    monkeypatch.setattr(sys.modules[__name__], "PLAYER", Person(PLAYER.name, PLAYER.base_id, PLAYER.ref_id, is_player=True, voices_player_input=True))
+    model.picks = [YSOLDA.name]
+    game.say_to_room("Anyone know the way to Riverwood?")
+
+    assert game.player_lines == ["Anyone know the way to Riverwood?"]
+    assert game.lines[0] == (PLAYER.name, "Anyone know the way to Riverwood?")
 
 
 # The player's turn before the conversation starts: Automatic Greeting off, so the game lets the player speak while it gathers the details

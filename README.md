@@ -314,6 +314,8 @@ Mantella starts with typing: during a conversation, press **H** to open the typi
 
 Rather have Mantella listen on its own whenever it's your turn? Leave **Enable PTT** off. It sends your line once you stop speaking.
 
+**Want to see what Mantella heard?** In the same Mantella menu → **Player**, turn on **Show What You Said**. Your line shows as a subtitle over your character, spoken or typed ([details](https://github.com/dreaminalife/Mantella/blob/main/FEATURES_README.md#show-what-you-said)).
+
 ## Step 6: Your first conversation
 
 1. Start Skyrim through SKSE and load a save. Check that the black Mantella window is open. The first time, wait until it shows **Pocket TTS: ready** (see Step 4 if there is an issue).

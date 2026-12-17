@@ -81,6 +81,7 @@ My question:
 - [Replace Braille Blanks](#replace-braille-blanks)
 - [Interrupt Hotkey](#interrupt-hotkey)
 - [Show Them What You See](#show-them-what-you-see)
+- [Show What You Said](#show-what-you-said)
 - [In-Game Events](#in-game-events)
 - [Tidier In-Game Events](#tidier-in-game-events)
 
@@ -3636,6 +3637,32 @@ In game: **MCM → Mantella → General → Controls → Show Them What You See*
 1. In game, open **MCM → Mantella → General** and bind **Show Them What You See** under **Controls**.
 2. Start a conversation and look at something.
 3. Press the hotkey, then say "What do you think of that?"
+
+## Show What You Said
+
+### What it does
+
+What you said shows as a subtitle over your character for a few seconds, the same way NPC lines show. It works for spoken and typed lines, in every kind of conversation, Director Mode included.
+
+With the microphone, it's the easiest way to see what Mantella heard: if it shows "lydias" instead of "Lydia", that's what the NPC answered too.
+
+- It shows exactly what the NPCs got, right as Mantella takes your line, before they answer.
+- Long lines stay on screen longer, up to 10 seconds.
+- With **Voice Player Input** on, your voiced line's own subtitle takes its place when the voice starts.
+- Nothing shows for "." (letting the NPCs go on, or Answer again).
+- It doesn't slow anything down: your line comes with a reply the game gets anyway.
+- It's off by default.
+
+Not shown yet: a line you say while an NPC is talking (interrupting them with your voice).
+
+### Where to find it
+
+In game: **MCM → Mantella → Player → Player Character → Show What You Said**. Requires the Mantella game plugin version that includes it.
+
+### Quick start
+
+1. In game, open **MCM → Mantella → Player** and turn on **Show What You Said**.
+2. Start a conversation and say or type something. Your words show over your character, then the NPC answers.
 
 ## In-Game Events
 
