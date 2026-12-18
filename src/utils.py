@@ -390,6 +390,8 @@ _KNOWN_SERVICES: dict[str, str] = {
     'openrouter': 'https://openrouter.ai/api/v1',
     'or': 'https://openrouter.ai/api/v1',
 
+    'cheaperinference': 'https://api.cheaperinference.com/v1',
+
     'nanogpt': 'https://nano-gpt.com/api/v1',
     'nano': 'https://nano-gpt.com/api/v1',
 

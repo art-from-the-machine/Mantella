@@ -400,6 +400,7 @@ class ClientBase(AIClient):
         Lookup order:
         1. secret_keys.json in the mod folder
         2. secret_keys.json next to the executable
+        Cheaper Inference requires a matching JSON entry. Other services also check:
         3. GPT_SECRET_KEY.txt in the mod folder
         4. GPT_SECRET_KEY.txt next to the executable
 
@@ -425,6 +426,13 @@ class ClientBase(AIClient):
                     break
             except (FileNotFoundError, PermissionError, json.JSONDecodeError):
                 pass
+
+        # An existing shared key may belong to a different service.
+        if not api_key and target_service.rstrip('/') == ClientBase._get_endpoint("Cheaper Inference"):
+            if show_error:
+                utils.play_error_sound()
+                logger.critical('Add a "Cheaper Inference" key to secret_keys.json in your Mantella mod folder.')
+            return None
 
         if not api_key:
             for folder in [mod_parent_folder, Path('.')]:
@@ -583,7 +591,55 @@ For more information, see here: https://art-from-the-machine.github.io/Mantella/
         return num_tokens
     
     @staticmethod
+    def _cheaper_inference_models(is_vision: bool, is_tool_calling: bool) -> LLMModelList:
+        """List streaming chat models without sending any API key to the public catalog."""
+        try:
+            response = requests.get("https://api.cheaperinference.com/public/models", timeout=10)
+            response.raise_for_status()
+            models = response.json().get("models")
+            if not isinstance(models, list):
+                raise ValueError("Missing model list")
+        except (requests.RequestException, ValueError, AttributeError) as exc:
+            logger.warning(f"Could not load Cheaper Inference models: {exc}")
+            models = []
+
+        options = []
+        for model in models:
+            if not isinstance(model, dict) or model.get("model_type") != "text":
+                continue
+            model_id = model.get("id")
+            if not isinstance(model_id, str) or not model_id.strip() or not model.get("supports_streaming"):
+                continue
+            endpoints = model.get("supported_endpoints")
+            if not isinstance(endpoints, list) or "/v1/chat/completions" not in endpoints:
+                continue
+            vision = model.get("supports_vision") is True
+            features = model.get("features")
+            tools = isinstance(features, list) and "tool-use" in features
+            if (is_vision and not vision) or (is_tool_calling and not tools):
+                continue
+
+            label = model_id
+            context = model.get("context_length")
+            if isinstance(context, int) and context > 0:
+                label += f" | Context: {utils.format_context_size(context)}"
+            if vision:
+                label += " | ✅ Vision"
+            if tools:
+                label += " | ✅ Advanced Actions"
+            if model.get("supports_reasoning"):
+                label += " | ⚠️ Reasoning"
+            options.append((label, model_id))
+
+        if not options:
+            return LLMModelList([("Custom model", "Custom model")], "Custom model", allows_manual_model_input=True)
+        default = "gpt-4.1-mini" if any(mid == "gpt-4.1-mini" for _, mid in options) else options[0][1]
+        return LLMModelList(options, default, allows_manual_model_input=True)
+
+    @staticmethod
     def get_model_list(service: str, default_model: str = "google/gemma-4-26b-a4b-it:free", is_vision: bool = False, is_tool_calling: bool = False, show_key_error: bool = False) -> LLMModelList:
+        if service == "Cheaper Inference":
+            return ClientBase._cheaper_inference_models(is_vision, is_tool_calling)
         if service not in ['OpenAI', 'OpenRouter', 'NanoGPT']:
             return LLMModelList([("Custom model","Custom model")], "Custom model", allows_manual_model_input=True)
         try:

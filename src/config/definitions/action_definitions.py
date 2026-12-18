@@ -84,8 +84,10 @@ class ActionDefinitions:
             If you are connecting to a local service (KoboldCpp, textgenwebui etc), please ensure that the service is running and a model is loaded. You can also enter a custom URL to connect to other LLM services that provide an OpenAI compatible endpoint.
             After selecting a service, select the model using the option below. Press the *Update list* button to load a list of models available from the service.
 
-            **If you are using an API (OpenAI, OpenRouter, etc) ensure you have the correct secret key set in `GPT_SECRET_KEY.txt` for the respective service you are using."""
-        options = ["OpenRouter", "OpenAI", "NanoGPT", "KoboldCpp", "textgenwebui"]
+            For Cheaper Inference, add a `"Cheaper Inference"` entry to `secret_keys.json` in your mod folder. The model list is public. Inference is billed to your account.
+
+            **If you are using another API (OpenAI, OpenRouter, etc) ensure you have the correct secret key set in `GPT_SECRET_KEY.txt` for the respective service you are using."""
+        options = ["OpenRouter", "OpenAI", "NanoGPT", "Cheaper Inference", "KoboldCpp", "textgenwebui"]
         return ConfigValueSelection("function_llm_api", "Custom Tool Calling LLM service", description, "OpenRouter", options, allows_free_edit=True, tags=[ConfigValueTag.advanced])
     
     @staticmethod
