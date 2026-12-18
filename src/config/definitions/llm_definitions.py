@@ -43,8 +43,10 @@ class LLMDefinitions:
             If you are connecting to a local service (KoboldCpp, textgenwebui etc), please ensure that the service is running and a model is loaded. You can also ignore the dropdown options and instead enter a custom URL to connect to other LLM services that provide an OpenAI compatible endpoint.
             After selecting a service, select the model using the option below. Press the *Update* button to load a list of models available from the service.
 
-            If you are using an API (OpenAI, OpenRouter, etc) ensure you have the correct secret key set in `GPT_SECRET_KEY.txt` for the respective service you are using."""
-        return ConfigValueSelection("llm_api","LLM Service",description, "OpenRouter", ["OpenRouter", "OpenAI", "NanoGPT", "KoboldCpp", "textgenwebui"], allows_free_edit=True)
+            For Cheaper Inference, add a `"Cheaper Inference"` entry to `secret_keys.json` in your mod folder. The model list is public. Inference is billed to your account.
+
+            If you are using another API (OpenAI, OpenRouter, etc) ensure you have the correct secret key set in `GPT_SECRET_KEY.txt` for the respective service you are using."""
+        return ConfigValueSelection("llm_api","LLM Service",description, "OpenRouter", ["OpenRouter", "OpenAI", "NanoGPT", "Cheaper Inference", "KoboldCpp", "textgenwebui"], allows_free_edit=True)
 
     @staticmethod
     def get_model_config_value() -> ConfigValue:
@@ -178,10 +180,12 @@ class LLMDefinitions:
             If you are connecting to a local service (KoboldCpp, textgenwebui etc), please ensure that the service is running and a model is loaded. You can also ignore the dropdown options and instead enter a custom URL to connect to other LLM services that provide an OpenAI compatible endpoint.
             After selecting a service, select the model using the option below. Press the *Update* button to load a list of models available from the service.
 
-            If you are using an API (OpenAI, OpenRouter, etc) ensure you have the correct secret key set in `GPT_SECRET_KEY.txt` for the respective service you are using.
+            For Cheaper Inference, add a `"Cheaper Inference"` entry to `secret_keys.json` in your mod folder. The model list is public. Inference is billed to your account.
+
+            If you are using another API (OpenAI, OpenRouter, etc) ensure you have the correct secret key set in `GPT_SECRET_KEY.txt` for the respective service you are using.
 
             By default, summaries use the same LLM as conversations. Configure this to use a different model for summaries."""
-        return ConfigValueSelection("summary_llm_api","Custom Summary Model Service",description,"OpenRouter",["OpenRouter", "OpenAI", "NanoGPT", "KoboldCpp", "textgenwebui"],allows_free_edit=True,tags=[ConfigValueTag.advanced])
+        return ConfigValueSelection("summary_llm_api","Custom Summary Model Service",description,"OpenRouter",["OpenRouter", "OpenAI", "NanoGPT", "Cheaper Inference", "KoboldCpp", "textgenwebui"],allows_free_edit=True,tags=[ConfigValueTag.advanced])
 
     @staticmethod
     def get_summary_llm_config_value() -> ConfigValue:

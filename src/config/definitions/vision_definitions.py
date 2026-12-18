@@ -53,8 +53,10 @@ class VisionDefinitions:
             If you are connecting to a local service (KoboldCpp, textgenwebui etc), please ensure that the service is running and a model is loaded. You can also enter a custom URL to connect to other LLM services that provide an OpenAI compatible endpoint.
             After selecting a service, select the model using the option below. Press the *Update* button to load a list of models available from the service.
 
-            Some services require an API secret key. This secret key can be set in your `GPT_SECRET_KEY.txt` file."""
-        options = ["OpenRouter", "OpenAI", "NanoGPT", "KoboldCpp", "textgenwebui"]
+            For Cheaper Inference, add a `"Cheaper Inference"` entry to `secret_keys.json` in your mod folder. The model list is public. Inference is billed to your account.
+
+            Other services require an API secret key. This secret key can be set in your `GPT_SECRET_KEY.txt` file."""
+        options = ["OpenRouter", "OpenAI", "NanoGPT", "Cheaper Inference", "KoboldCpp", "textgenwebui"]
         return ConfigValueSelection("vision_llm_api", "Custom Vision Model Service", description, "OpenRouter", options, allows_free_edit=True, tags=[ConfigValueTag.advanced])
     
     @staticmethod

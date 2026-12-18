@@ -133,3 +133,54 @@ def test_nanogpt_success():
     result = ClientBase.get_model_list("NanoGPT")
     assert result.default_model == "mistral-small-31-24b-instruct"
     assert result.allows_manual_model_input is False
+
+
+def test_cheaper_inference_uses_a_dedicated_key(tmp_path, monkeypatch):
+    runtime_path = tmp_path / "a" / "b" / "c"
+    runtime_path.mkdir(parents=True)
+    monkeypatch.chdir(runtime_path)
+    monkeypatch.setattr('src.utils.resolve_path', lambda: runtime_path)
+    (tmp_path / "GPT_SECRET_KEY.txt").write_text("unrelated")
+    service = "Cheaper Inference"
+    assert ClientBase._get_endpoint(service) == "https://api.cheaperinference.com/v1"
+    assert ClientBase._get_api_key(service, False) is None
+    (tmp_path / "secret_keys.json").write_text(json.dumps({service: "dedicated"}))
+    assert ClientBase._get_api_key(service, False) == "dedicated"
+    assert ClientBase._get_api_key("OpenAI", False) == "unrelated"
+
+
+@patch('src.llm.client_base.requests.get')
+def test_cheaper_inference_model_filters(mock_get):
+    chat = dict(model_type="text", supports_streaming=True, supported_endpoints=["/v1/chat/completions"])
+    mock_get.return_value.json.return_value = {"models": [
+        dict(chat, id="org/text"),
+        dict(chat, id="tools", features=["tool-use"]),
+        dict(chat, id="vision", supports_vision=True),
+        dict(chat, id="gpt-4.1-mini", context_length=128000, supports_vision=True, features=["tool-use"]),
+        dict(chat, id="no-stream", supports_streaming=False),
+        dict(chat, id="responses", supported_endpoints=["/v1/responses"]),
+        dict(chat, id="image", model_type="image"),
+        None,
+    ]}
+    service = "Cheaper Inference"
+    result = ClientBase.get_model_list(service)
+    mock_get.assert_called_once_with("https://api.cheaperinference.com/public/models", timeout=10)
+    assert [mid for _, mid in result.available_models] == ["org/text", "tools", "vision", "gpt-4.1-mini"]
+    assert result.default_model == "gpt-4.1-mini"
+    assert "Context: 128k" in result.available_models[-1][0]
+    vision = ClientBase.get_model_list(service, is_vision=True)
+    assert [mid for _, mid in vision.available_models] == ["vision", "gpt-4.1-mini"]
+    tools = ClientBase.get_model_list(service, is_tool_calling=True)
+    assert [mid for _, mid in tools.available_models] == ["tools", "gpt-4.1-mini"]
+    both = ClientBase.get_model_list(service, is_vision=True, is_tool_calling=True)
+    assert [mid for _, mid in both.available_models] == ["gpt-4.1-mini"]
+
+
+@patch('src.llm.client_base.requests.get')
+def test_cheaper_inference_catalog_fallback(mock_get):
+    import requests
+    mock_get.side_effect = requests.Timeout()
+    result = ClientBase.get_model_list("Cheaper Inference")
+    mock_get.assert_called_once()
+    assert result.allows_manual_model_input
+    assert result.default_model == "Custom model"
