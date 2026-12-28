@@ -1,0 +1,56 @@
+from src.config.types.config_value import ConfigValue, ConfigValueTag
+from src.config.types.config_value_bool import ConfigValueBool
+from src.config.types.config_value_int import ConfigValueInt
+from src.config.types.config_value_string import ConfigValueString
+
+WORLD_PAGE = "World"
+NO_UPPER_LIMIT = 9999999
+
+
+class WorldDefinitions:
+    """World Stories: the settings on the World tab. Its two models are on the LLM tab, its three prompts on the Prompts tab"""
+    WRITER_KEY = "world_stories_writer"
+    WRITER_LABEL = "World Stories Writer"
+    JUDGE_KEY = "world_stories_judge"
+    JUDGE_LABEL = "World Stories Judge"
+    DEFAULT_MODEL = "google/gemini-helium" # Complete stories have been tested with it
+    DEFAULT_PARAMS = {"max_tokens": 32000} # Three long versions, and the model's thinking
+    PAGE_DESCRIPTION = """# World Stories
+People in Skyrim live through their own stories, without you. Somebody wants something, somebody else is in the way, and every day or two something happens. Everybody in a story remembers their part of it, so you can hear about it when you talk to them, and what you tell them can change how it goes on."""
+
+    @staticmethod
+    def model_note(key: str) -> str:
+        """What the World Stories model of this kind does"""
+        return ("Invents three versions of every new story and of every step." if key == WorldDefinitions.WRITER_KEY
+                else "Picks the best of the three versions, fixes what doesn't make sense in it, and writes what everybody remembers.")
+
+    @staticmethod
+    def get_config_values() -> list[ConfigValue]:
+        """In the order of the page"""
+        side_by_side = [ConfigValueTag.share_row]
+        return [
+            ConfigValueBool("world_stories_enabled", "Enable World Stories", """Stories begin and go on by themselves, once a day in the game.
+                            Choose the models on the Large Language Model tab (World Stories Writer and World Stories Judge).
+                            Off: nothing is written by itself, but the buttons for stories still work. People still remember what has already happened, and the stories go on when you turn it back on.""", False),
+            ConfigValueInt("world_stories_at_once", "Stories at the Same Time", """How many stories run at once. When one ends, a new one begins in the hold where you are.
+                           If you lower the number, the running ones still come to their end.""", 3, 0, NO_UPPER_LIMIT, tags=side_by_side),
+            ConfigValueInt("world_stories_additional", "Additional Stories in a New Hold", """How many more stories can begin when you move to a hold where nothing is going on yet.
+                           0: a new hold has to wait until a story somewhere else has ended.""", 2, 0, NO_UPPER_LIMIT, tags=side_by_side),
+            ConfigValueInt("world_stories_new_per_day", "Most New Stories per Day", """How many stories can begin by themselves on one day in the game. The rest follow on the next days, so the costs are spread out.
+                           0: no limit.""", 0, 0, NO_UPPER_LIMIT, tags=side_by_side),
+            ConfigValueInt("world_stories_most_steps", "Most Steps per Story", """The last possible step is always the ending. A story can end earlier. Fewer steps make shorter and cheaper stories.
+                           Counts for new stories.""", 6, 2, NO_UPPER_LIMIT, tags=side_by_side),
+            ConfigValueInt("world_stories_people_new", "People Suggested for a New Story", """How many people the Writer can pick from, besides the main person. From 1 to 20.
+                           More people give it more choice, but every one adds their whole bio and memories to the request.""", 7, 1, 20, tags=side_by_side),
+            ConfigValueInt("world_stories_people_step", "New People Suggested for Each Step", """How many people from the same hold could join in each later step. From 0 to 20.
+                           0: only people the story already mentions, or somebody the Writer thinks of itself.""", 4, 0, 20, tags=side_by_side),
+            ConfigValueInt("world_stories_days_shortest", "Shortest Time Between Steps", """In days in the game. The time is drawn at random between the shortest and the longest.
+                           0: the next step can happen on the same day.""", 1, 0, NO_UPPER_LIMIT, tags=side_by_side),
+            ConfigValueInt("world_stories_days_longest", "Longest Time Between Steps", """In days in the game. Longer times make the stories slower and cheaper, and leave you more time to change them.
+                           If it is below the shortest time, the shortest time counts.""", 2, 0, NO_UPPER_LIMIT, tags=side_by_side),
+            ConfigValueInt("world_stories_pause_minutes", "Pause Between Checks (Real Minutes)", """For players who often skip many days and don't want to pay for every one of them. With 15, at least 15 minutes on your own clock pass before new steps are written. The days you skip in the meantime are checked together afterwards.
+                           0: no pause. The buttons below never wait.""", 0, 0, NO_UPPER_LIMIT),
+            ConfigValueString("world_stories_want", "People I Want Stories About", """Names, separated by commas. The main person of a new story is drawn from this list, if somebody on it lives in the hold where you are.
+                              Empty: anybody can be the main person.""", "", tags=side_by_side),
+            ConfigValueString("world_stories_leave_out", "People to Leave Out", """Names, separated by commas. These people are never part of a story.""", "", tags=side_by_side),
+        ]

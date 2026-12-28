@@ -1,6 +1,7 @@
 
 import re
 from regex import Regex
+from src.config.definitions.world_story_prompts import CREATION_PROMPT, JUDGE_PROMPT, STEP_PROMPT
 from src.config.types.config_value import ConfigValue
 from src.config.types.config_value_string import ConfigValueString
 from src.config.config_value_constraint import ConfigValueConstraint, ConfigValueConstraintResult
@@ -150,6 +151,13 @@ class PromptDefinitions:
     # tags: they are about what NPCs may reply with
     ALLOWED_PROMPT_VARIABLES_PROOFREAD = [v for v in ALLOWED_PROMPT_VARIABLES if v not in ("actions", "voice_sounds", "voice_moods", "voice_styles")] + \
         ["all_names_without_player", "event", "nearby", "nearby_bios", "recent_lines"]
+
+    # World Stories: the Writer's two prompts, and the Judge's
+    ALLOWED_PROMPT_VARIABLES_WORLD_STORIES_CREATION = ["player_name", "main_person", "main_person_bio", "drives", "people", "most_people", "unavailable_people",
+                                                       "shortest", "longest", "language"]
+    ALLOWED_PROMPT_VARIABLES_WORLD_STORIES_STEP = ["player_name", "step_number", "last_step", "last_day", "this_day", "days_since", "result", "story", "steps", "changes",
+                                                   "people", "possible_new_people", "unavailable_people", "language"]
+    ALLOWED_PROMPT_VARIABLES_WORLD_STORIES_JUDGE = ["task", "story_so_far", "versions", "people", "language"]
 
     # The prompts of the Game Master that decides who speaks next. Their {bios_and_summaries} always has each NPC's private thoughts, also with one NPC
     GAME_MASTER_PROMPT_TYPES = ("skyrim_game_master_prompt",)
@@ -1594,6 +1602,23 @@ Reply with the proofread text only, with no quotes and nothing before or after i
                                  [PromptDefinitions.PromptChecker(PromptDefinitions.ALLOWED_PROMPT_VARIABLES_PROOFREAD, "proofread_prompt")])
 
     @staticmethod
+    def get_world_stories_prompt_config_values() -> list[ConfigValue]:
+        """World Stories: the prompt for a new story, for the next step, and for picking the best version"""
+        answer_format = "What the answer has to look like is added after the prompt automatically."
+        values: list[ConfigValue] = []
+        for identifier, name, text, allowed, description in (
+            ("world_stories_creation_prompt", "World Stories: New Story Prompt", CREATION_PROMPT, PromptDefinitions.ALLOWED_PROMPT_VARIABLES_WORLD_STORIES_CREATION,
+             "Asks the World Stories Writer for three different stories about one person, each with its first step."),
+            ("world_stories_step_prompt", "World Stories: Next Step Prompt", STEP_PROMPT, PromptDefinitions.ALLOWED_PROMPT_VARIABLES_WORLD_STORIES_STEP,
+             "Asks the World Stories Writer for three different versions of the next step of a story."),
+            ("world_stories_judge_prompt", "World Stories: Judge Prompt", JUDGE_PROMPT, PromptDefinitions.ALLOWED_PROMPT_VARIABLES_WORLD_STORIES_JUDGE,
+             "Asks the World Stories Judge to pick the best of the three versions, fix what doesn't make sense in it, and write what everybody remembers."),
+        ):
+            values.append(ConfigValueString(identifier, name, f"{description}\n{answer_format} The language model copies ideas it is given, so describe what a story needs in broad words.",
+                                            text, [PromptDefinitions.PromptChecker(allowed, identifier)]))
+        return values
+
+    @staticmethod
     def get_radiant_start_prompt_config_value() -> ConfigValue:
         radiant_start_prompt_description = """Deprecated: NPC Event is the new radiant conversation. Turn it on in the MCM, Events page.
                                         Once a radiant conversation has started and the radiant prompt has been passed to the LLM, the below text is passed in replace of the player response.
@@ -1652,6 +1677,9 @@ Reply with the proofread text only, with no quotes and nothing before or after i
             ("advanced_actions_prompt", "Advanced Actions Prompt", ["game", "name"]),
             ("stt_names_prompt", "Speech-to-Text Names", PromptDefinitions.ALLOWED_PROMPT_VARIABLES_STT_NAMES),
             ("proofread_prompt", "Proofreading Prompt", PromptDefinitions.ALLOWED_PROMPT_VARIABLES_PROOFREAD),
+            ("world_stories_creation_prompt", "World Stories: New Story Prompt", PromptDefinitions.ALLOWED_PROMPT_VARIABLES_WORLD_STORIES_CREATION),
+            ("world_stories_step_prompt", "World Stories: Next Step Prompt", PromptDefinitions.ALLOWED_PROMPT_VARIABLES_WORLD_STORIES_STEP),
+            ("world_stories_judge_prompt", "World Stories: Judge Prompt", PromptDefinitions.ALLOWED_PROMPT_VARIABLES_WORLD_STORIES_JUDGE),
             ("radiant_start_prompt", "Radiant Start Prompt (deprecated)", []),
             ("radiant_end_prompt", "Radiant End Prompt (deprecated)", []),
             ("decensor_handshake_prompt", "Decensor Handshake Prompt", []),
@@ -1792,6 +1820,18 @@ Reply with the proofread text only, with no quotes and nothing before or after i
             "Asks a separate AI model to fix clear mistakes in what you just said or typed, such as a misheard name, before the NPCs get it. Your words come after it, in their own message. Its answer becomes your line everywhere.",
             "With each line you say or type in a conversation, Director Mode instructions included. Not for \".\".",
             "Proofread What You Said on (LLM tab)."),
+        "world_stories_creation_prompt": (
+            "Invents three different stories about one person, each with its first step. Only one of them is used.",
+            "When a story begins: once a day in the game if there is room for a new one, or with Start a Story on the World tab.",
+            "Enable World Stories on (World tab)."),
+        "world_stories_step_prompt": (
+            "Writes three different versions of the next step of a story. Only one of them is used.",
+            "When the next step of a story is due, or with the buttons next to a story on the World tab.",
+            "Enable World Stories on (World tab)."),
+        "world_stories_judge_prompt": (
+            "Compares the three versions of a new story or of a step, picks the best one, fixes what doesn't make sense in it, and writes what everybody in it remembers.",
+            "Right after the three versions have been written.",
+            "Enable World Stories on (World tab)."),
         "decensor_assistant_prompt": (
             "A message written as if the AI had already agreed to stay in character, which makes it less likely to refuse.",
             "With every NPC reply in any conversation. Decensor Assistant Placement sets where it goes.",
@@ -1964,6 +2004,27 @@ Reply with the proofread text only, with no quotes and nothing before or after i
             return ("- `{recent_lines}`: the latest lines of the conversation, one per line as \"Name: line\". Lines It Reads (LLM tab) sets how many lines where someone speaks. "
                     "Before anything was said: \"Nothing has been said yet.\"\n"
                     "- What you said isn't a variable: it always comes after this prompt, in its own message")
+        if prompt_type == "world_stories_creation_prompt":
+            return ("- `{main_person}`, `{main_person_bio}`: the name of the main person, and their whole bio with everything they remember\n"
+                    "- `{people}`: the same for everybody who is suggested besides them\n"
+                    "- `{most_people}`: the number from People Suggested for a New Story (World tab)\n"
+                    "- `{unavailable_people}`: the names of those who can't take part, for example because they travel with you, are dead or are in another story\n"
+                    "- `{drives}`: the three drives that were drawn, each with what it means\n"
+                    "- `{shortest}`, `{longest}`: the two times between steps (World tab)")
+        if prompt_type == "world_stories_step_prompt":
+            return ("- `{story}`: what the story is about: who the main person is, what they want and what is in the way\n"
+                    "- `{steps}`: everything that has happened in it so far\n"
+                    "- `{result}`: how this step turns out, as drawn from the table on the World tab\n"
+                    "- `{people}`: everybody who has been part of the story, with their whole bio and everything they remember\n"
+                    "- `{possible_new_people}`: the same for people who could join\n"
+                    "- `{unavailable_people}`: the names of those who can't take part, for example because they travel with you, are dead or are in another story\n"
+                    "- `{changes}`: who in the story has died or travels with you now. Empty if nobody\n"
+                    "- `{this_day}`, `{last_day}`, `{days_since}`: the day of this step, the day of the last one, and the days between them")
+        if prompt_type == "world_stories_judge_prompt":
+            return ("- `{task}`: what was asked for, for example \"step 3 of the story below\"\n"
+                    "- `{story_so_far}`: what the story is about, and everything that has happened in it\n"
+                    "- `{versions}`: the versions to pick from\n"
+                    "- `{people}`: everybody in the story and in the versions, with their whole bio and everything they remember")
         return ""
 
     @staticmethod

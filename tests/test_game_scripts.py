@@ -937,3 +937,33 @@ def test_answer_again_from_the_editor_sends_a_dot_only_during_the_players_turn()
     replies = _function("MantellaConversation", "OnHttpReplyReceived")
     at = next(i for i, line in enumerate(replies) if "mConsts.KEY_REPLYTYPE_ANSWERAGAIN" in line)
     assert replies[at + 1] == "AnswerAgainFromEditor()"
+
+
+def test_the_daily_message_of_world_stories_is_sent_during_a_conversation_too():
+    """The stories go on meanwhile. Nothing in it may depend on a conversation, and it has to come again the next day"""
+    _scripts_or_skip()
+    assert _function("MantellaListenerScript", "OnUpdateGameTime") == ["SendWorldStoriesDay()"]
+    send = _function("MantellaListenerScript", "SendWorldStoriesDay")
+    assert not any("IsRunning()" in line or line.lower() == "return" for line in send)
+    assert any(line.startswith("RegisterForSingleUpdateGameTime(") for line in send) and send[-1].startswith(SEND)
+
+
+def test_loading_a_save_tells_world_stories_whether_a_conversation_is_running():
+    """MantellaSoftware may know one from after the save. The game has to look before it ends the one in the save, whose end request says it"""
+    _scripts_or_skip()
+    load = _function("MantellaListenerScript", "OnPlayerLoadGame")
+    looks = next(i for i, line in enumerate(load) if line.startswith("bool isWithoutConversation = !conversation.IsRunning()"))
+    assert looks < load.index("conversation.EndAfterSaveLoad()") < load.index("SendWorldStoriesDay(isWithoutConversation)")
+    assert any("consts.KEY_WORLDSTORIES_NOCONVERSATION, isWithoutConversation" in line for line in _function("MantellaListenerScript", "SendWorldStoriesDay"))
+
+
+def test_the_replies_to_world_stories_dont_touch_the_conversation():
+    _scripts_or_skip()
+    replies = _function("MantellaConversation", "OnHttpReplyReceived")
+    at = next(i for i, line in enumerate(replies) if "mConsts.KEY_REPLYTYPE_WORLDSTORIES" in line)
+    assert replies[at + 1] == "None"
+    assert at < next(i for i, line in enumerate(replies) if line.startswith("ContinueConversation("))
+    listener = _function("MantellaListenerScript", "OnHttpReplyReceived")
+    at = next(i for i, line in enumerate(listener) if "consts.KEY_REPLYTYPE_WORLDSTORIES" in line)
+    assert listener[at + 1:at + 3] == ["AnswerWorldStories(typedDictionaryHandle, consts)", "return"]
+    assert not any("IsRunning()" in line for line in listener[:at])

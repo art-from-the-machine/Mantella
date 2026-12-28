@@ -1,0 +1,4 @@
+id,name,sentence,chance,limit
+success,Success,The person who acts gets what they were trying to get with this step.,50,
+failure,Failure,"The attempt fails, and the situation becomes worse or more difficult.",30,
+plot_twist,Plot Twist,"A plot twist happens, and the story changes direction.",20,2

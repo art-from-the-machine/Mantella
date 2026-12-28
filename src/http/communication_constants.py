@@ -109,6 +109,21 @@ class communication_constants:
     KEY_QUESTCHECKS_PARAMS2: str = PREFIX + "quest_check_params2"
     KEY_QUESTCHECKS_VERSION: str = PREFIX + "quest_check_version" # In the list, and with every set of answers
 
+    # World Stories: once a day in the game and when a save loads, the game says which day it is and where the player is. The reply can ask
+    # about people and for the quest checks. The answers can lead to more questions
+    KEY_REQUESTTYPE_WORLDSTORIES_DAY: str = PREFIX + "world_stories_day"
+    KEY_REQUESTTYPE_WORLDSTORIES_ANSWERS: str = PREFIX + "world_stories_answers"
+    KEY_REPLYTYPE_WORLDSTORIES: str = PREFIX + "world_stories_questions"
+    KEY_WORLDSTORIES_DAY: str = PREFIX + "world_stories_current_day" # Whole days passed in the game
+    KEY_WORLDSTORIES_HOLD: str = PREFIX + "world_stories_hold" # The FormID of the hold the player was in last. 0 if none is known
+    KEY_WORLDSTORIES_PLAYERNAME: str = PREFIX + "world_stories_player_name"
+    KEY_WORLDSTORIES_NOCONVERSATION: str = PREFIX + "world_stories_no_conversation" # True when a save was loaded in which no conversation is running
+    KEY_WORLDSTORIES_ASKQUESTS: str = PREFIX + "world_stories_ask_quests" # In the reply: the next message should have the quest checks (KEY_QUESTCHECKS_VERSION and KEY_QUESTCHECKS_RESULTS)
+    KEY_WORLDSTORIES_NAMES: str = PREFIX + "world_stories_names" # Whom the reply asks about, and in the same order in the answers. Missing for nobody
+    KEY_WORLDSTORIES_BASEIDS: str = PREFIX + "world_stories_base_ids" # The last six digits, as text. Empty if Mantella doesn't know it
+    KEY_WORLDSTORIES_REFIDS: str = PREFIX + "world_stories_ref_ids"
+    KEY_WORLDSTORIES_ANSWERS: str = PREFIX + "world_stories_answer_texts" # What the game knows about each of them (src/world_stories/game_messages.py)
+
     # Voice clips: lines copied from the game for the voice services that copy voices
     KEY_VOICECLIP_REQUESTS: str = PREFIX + "voice_clip_requests" # On any reply: a list of JSON texts, each handed to MantellaVoiceClips.FetchClips
     KEY_REQUESTTYPE_VOICECLIP_DELIVERED: str = PREFIX + "voice_clip_delivered" # The DLL finished a request; its files are in voice_clips/incoming

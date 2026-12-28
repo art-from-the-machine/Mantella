@@ -405,9 +405,13 @@ class LLMDefinitions:
         return ConfigValueBool(f"{key}_use_summary_model", f"Use Summary Model for {label}", description, True, tags=[ConfigValueTag.basic, ConfigValueTag.share_row])
 
     @staticmethod
-    def get_memory_task_llm_api_config_value(key: str, label: str, has_summary_option: bool = True) -> ConfigValue:
+    def get_memory_task_llm_api_config_value(key: str, label: str, has_summary_option: bool = True, note: str = "") -> ConfigValue:
+        """note: what this service is for, shown first"""
         when_own_model = f" when 'Use Summary Model for {label}' is disabled" if has_summary_option else ""
-        description = f"""Selects the LLM service to use for {label}{when_own_model}.
+        first_lines = f"""{note}
+
+            """ if note else ""
+        description = f"""{first_lines}Selects the LLM service to use for {label}{when_own_model}.
 
             If you are connecting to a local service (KoboldCpp, textgenwebui etc), please ensure that the service is running and a model is loaded. Your LLM services from the Game page are in this list too: save any other online service, such as DeepSeek, or an AI program on your PC there once, with its own key. An address typed here is saved there for you.
             After selecting a service, select the model using the option below. Press the *Update* button to load a list of models available from the service.
@@ -416,9 +420,12 @@ class LLMDefinitions:
         return ConfigValueSelection(f"{key}_llm_api",f"{label} LLM Service",description, "OpenRouter", ["OpenRouter", "OpenAI", "NanoGPT", "Player2", "KoboldCpp", "textgenwebui"], allows_free_edit=True, tags=[ConfigValueTag.basic, ConfigValueTag.share_row])
 
     @staticmethod
-    def get_memory_task_model_config_value(key: str, label: str, has_summary_option: bool = True, default_model: str = "openrouter/free") -> ConfigValue:
+    def get_memory_task_model_config_value(key: str, label: str, has_summary_option: bool = True, default_model: str = "openrouter/free", note: str = "") -> ConfigValue:
+        """note: what the player should know about this model before choosing one, shown first"""
         when_own_model = f" when 'Use Summary Model for {label}' is disabled" if has_summary_option else ""
-        model_description = f"""Select the model to use for {label}{when_own_model}. Press the *Update* button to load a list of models available from the service selected above.
+        first_lines = f"""{note}
+                            """ if note else ""
+        model_description = f"""{first_lines}Select the model to use for {label}{when_own_model}. Press the *Update* button to load a list of models available from the service selected above.
                             The list does not provide all details about the models. For additional information please refer to the corresponding sites:
                             - OpenRouter: https://openrouter.ai/docs#models
                             - OpenAI: https://platform.openai.com/docs/models https://openai.com/api/pricing/"""
@@ -448,6 +455,8 @@ class LLMDefinitions:
     PROOFREAD_DEFAULT_PARAMS: dict[str, Any] = {"max_tokens": 5000, "temperature": 0}
     PROOFREAD_DEFAULT_LINES = 6
     PROOFREAD_DEFAULT_TIMEOUT = 10
+    PROOFREAD_SERVICE_NOTE = """Only used while Proofread What You Said is on (Other tab, Advanced part; off by default). It fixes clear mistakes in what you said or typed before the NPCs get it, such as "white run" for Whiterun, and keeps your own wording."""
+    PROOFREAD_MODEL_NOTE = """Only used while Proofread What You Said is on (Other tab, Advanced part). Pick a fast model: each line you say or type costs one call to it, and the NPCs wait for it before they answer."""
 
     @staticmethod
     def get_proofread_config_value() -> ConfigValue:

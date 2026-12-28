@@ -43,6 +43,9 @@ from src.heard_lines.heard_lines_store import HeardLinesStore, JsonHeardLinesSto
 from src.heard_lines.heard_lines_text import HeardLinesText, PlainHeardLinesText
 from src.logs.log_topic import LogTopic
 from src.logs.topic_logger import get_topic_logger, show_players_line, spoken_line
+from src.world_stories import game_messages
+from src.world_stories.story_context import StoryContext
+from src.world_stories.world_stories import GameReply, WorldStories
 
 log = get_topic_logger(LogTopic.CONVERSATION)
 game_master_log = get_topic_logger(LogTopic.GAME_MASTER)
@@ -55,11 +58,15 @@ characters_log = get_topic_logger(LogTopic.CHARACTERS)
 ai_replies_log = get_topic_logger(LogTopic.AI_REPLIES)
 microphone_log = get_topic_logger(LogTopic.MICROPHONE)
 startup_log = get_topic_logger(LogTopic.STARTUP)
+world_stories_log = get_topic_logger(LogTopic.WORLD_STORIES)
+
+STORY_RESPONSE_TIMEOUT = 300 # Seconds. Three long versions of a story take a model a minute or more
 
 if TYPE_CHECKING:
     from src.conversation.bystanders import EventPerson
     from src.conversation.npc_event import NpcEvent
     from src.llm.ai_client import AIClient
+    from src.llm.client_base import ClientBase
 
 class CharacterDoesNotExist(Exception):
     """Exception raised when NPC name cannot be found in skyrim_characters.csv/fallout4_characters.csv"""
@@ -70,7 +77,12 @@ class GameStateManager:
     WORLD_ID_CLEANSE_REGEX: regex.Pattern = regex.compile('[^A-Za-z0-9]+')
 
     @utils.time_it
-    def __init__(self, game: Gameable, chat_manager: ChatManager, config: ConfigLoader, language_info: dict[Hashable, str], client: LLMClient, summary_client:SummaryLLMCLient, stt_api_file: str, api_file: str):        
+    def __init__(self, game: Gameable, chat_manager: ChatManager, config: ConfigLoader, language_info: dict[Hashable, str], client: LLMClient, summary_client:SummaryLLMCLient, stt_api_file: str, api_file: str,
+                 world_stories: WorldStories | None = None):        
+        """
+        Args:
+            world_stories (WorldStories | None): the one of the game manager this one replaces. It may be writing a story, so it goes on with the new settings
+        """
         self.__game: Gameable = game
         self.__config: ConfigLoader = config
         self.__language_info: dict[Hashable, str] = language_info 
@@ -179,6 +191,7 @@ class GameStateManager:
         self.__rememberer: Remembering = self._create_rememberer(game, config, client, summary_client, thoughts_client, reflection_client)
 
         self.__talk: Conversation | None = None
+        self.__talk_left_behind: Conversation | None = None # The same one, once a save from before it was loaded
         self.__voices_readied: tuple[Conversation | None, set[str]] = (None, set()) # the NPCs whose voices were got ready, in which conversation
         self.__bios_saved_for_new_npcs: set[tuple[str, str]] = set() # NPCs with no bio whose bio was saved (or tried) this session, by name and base ID
         self.__heard_lines_world_id: str | None = None # Vanilla Dialogues: the playthrough of the latest request that named one
@@ -208,6 +221,8 @@ class GameStateManager:
         self.__conv_has_narrator: bool = config.narration_handling == NarrationHandlingEnum.USE_NARRATOR
         self.__should_reload: bool = False
         self.__quest_tags: QuestTagTracker = QuestTagTracker()
+        self.__world_stories: WorldStories | None = world_stories
+        self.__set_up_world_stories()
         self.__reload_present_npcs: bool = False # Set while a catch-up changed quest tags, so NPCs in the conversation get their bios rebuilt
 
     @property
@@ -219,6 +234,67 @@ class GameStateManager:
     def active_conversation(self) -> Conversation | None:
         """The running conversation, or None"""
         return self.__talk
+
+    @property
+    def world_stories(self) -> WorldStories | None:
+        """The people who live through their own stories. None for Fallout 4"""
+        return self.__world_stories
+
+    def __set_up_world_stories(self) -> None:
+        """At the start, and when the settings or the characters were loaded again"""
+        if self.__config.game.base_game == GameEnum.FALLOUT4:
+            self.__world_stories = None
+            return
+        try:
+            context = StoryContext(self.__config, self.__game, self.__language_info["language"], lambda: self.__rememberer,
+                                   lambda: self.__get_story_client("world_stories_writer", "World Stories Writer"),
+                                   lambda: self.__get_story_client("world_stories_judge", "World Stories Judge"))
+            if self.__world_stories:
+                self.__world_stories.replace_context(context)
+            else:
+                self.__world_stories = WorldStories(context)
+        except Exception as e: # Never stops Mantella from starting
+            world_stories_log.error(f"World Stories could not be started: {e}", exc_info=True)
+
+    def __get_story_client(self, key: str, label: str) -> "ClientBase | None":
+        """The model that writes the stories, or the one that picks the best version. Made anew for each story, as a button may be the first
+        to use changed settings or a new key"""
+        config = self.__config
+        try:
+            return GameStateManager.__create_memory_task_client(
+                label, getattr(config, f"{key}_llm_api"), getattr(config, f"{key}_llm"), getattr(config, f"{key}_llm_params"),
+                getattr(config, f"{key}_custom_token_count"), getattr(config, f"apply_profile_{key}"), config, self.__api_file, "", player2.WORLD_STORIES,
+                response_timeout=max(config.llm_response_timeout, STORY_RESPONSE_TIMEOUT), picks_enabled_profile=True)
+        except Exception as e:
+            models_and_profiles_log.error(f"Could not create the {label} LLM client: {e}")
+            return None
+
+    def world_stories_day(self, input_json: dict[str, Any]) -> dict[str, Any]:
+        """The daily message of the game, which it also sends when a save loads. Answered at once: the stories are written in the background"""
+        reply = GameReply()
+        is_without_conversation = game_messages.is_without_conversation(input_json)
+        if is_without_conversation:
+            self.__talk_left_behind = self.__talk # The save is from before it. Its memories are saved when the next conversation starts
+        if self.__world_stories:
+            reply = self.__world_stories.on_day(self.__get_world_id(input_json), str(input_json.get(comm_consts.KEY_WORLDSTORIES_PLAYERNAME, "")),
+                                                game_messages.read_day(input_json), game_messages.read_hold_id(input_json), is_without_conversation)
+        return game_messages.write_reply(reply)
+
+    def world_stories_answers(self, input_json: dict[str, Any]) -> dict[str, Any]:
+        """What the game knows about the people World Stories asked about, and the quest checks"""
+        reply, day = GameReply(), game_messages.read_day(input_json)
+        if self.__world_stories and day is not None:
+            world_id = self.__get_world_id(input_json)
+            if not self.__talk or self.__talk is self.__talk_left_behind: # Otherwise, the player's next line brings what has changed, so the NPCs are told about it
+                self.__quest_tags.apply_report(self.__game, world_id, input_json, QuestTagTracker.MOMENT_WORLD_STORIES)
+            reply = self.__world_stories.on_answers(world_id, day, game_messages.read_answers(input_json, day))
+        return game_messages.write_reply(reply)
+
+    def __conversation_is_over(self) -> None:
+        """After its memories were saved"""
+        self.__talk = self.__talk_left_behind = None
+        if self.__world_stories:
+            self.__world_stories.conversation_ended()
 
     def _attach_sonnet_cache(self, client: Any, config: ConfigLoader, client_context: str) -> None:
         """Attach the Sonnet cache connector to a client when applicable."""
@@ -428,6 +504,7 @@ class GameStateManager:
             self.__npc_initiative_client = None # Recreated with the new settings on the next check
             self.__npc_event_clients = {}
             self.__proofread_client = None # Recreated with the new settings when the next conversation starts
+            self.__set_up_world_stories()
             if self.__talk and (self.__talk.context.npc_event or self.__talk.context.shout):
                 self.__ensure_game_master_client()
             
@@ -584,12 +661,14 @@ class GameStateManager:
         # due to some previous error -> close conversation and start a new one
         if self.__talk:
             self.__talk.end()
-            self.__talk = None
+        self.__conversation_is_over()
         self.__start_line_reply = None
 
         self.__chat_manager.reset_sequential_llm_selection()
 
         world_id = self.__get_world_id(input_json)
+        if self.__world_stories: # Before anybody's memories are read: an older save may have been loaded
+            self.__world_stories.conversation_starts(world_id, self.__read_day(input_json.get(comm_consts.KEY_CONTEXT) or {}), game_messages.read_people(input_json))
 
         if input_json.__contains__(comm_consts.KEY_INPUTTYPE):
             self.process_stt_setup(input_json)
@@ -695,7 +774,7 @@ class GameStateManager:
         # conversation type is chosen, so it starts as a Shout conversation, and before anything is said, so people who join heard it all
         if not self.__apply_shout(input_json):
             self.__talk.end()
-            self.__talk = None
+            self.__conversation_is_over()
             return self.error_message("This conversation needs the Game Master model. Set it up in Mantella's settings")
         timer = self.__shout_timer()
         start_line = str(input_json.get(comm_consts.KEY_STARTCONVERSATION_PLAYERLINE, "") or "").strip()
@@ -858,12 +937,12 @@ class GameStateManager:
             game_master_log.info("NPC Event ended")
             if not self.__talk.has_already_ended:
                 self.__talk.end()
-            self.__talk = None
+            self.__conversation_is_over()
             return reply
         if replyType == comm_consts.KEY_REPLYTYPE_ENDCONVERSATION and self.__talk.ended_unanswered:
             # Just saying something and nobody answered. The game only cleans up on its side, so the conversation ends here
             self.__talk.end()
-            self.__talk = None
+            self.__conversation_is_over()
             return reply
 
         if replyType == comm_consts.KEY_REPLYTYPE_NPCACTION and sentence_to_play:
@@ -1189,9 +1268,9 @@ class GameStateManager:
                 hour = end_context.get(comm_consts.KEY_CONTEXT_TIME)
                 self.__talk.context.set_end_time(int(hour) if isinstance(hour, (int, float)) else None, self.__read_day(end_context))
             self.__talk.end()
-            self.__talk = None
         elif self.__stt:
             self.__stt.stop_listening() # Listening since before a start that was ended before it started (listen_before_start)
+        self.__conversation_is_over() # Also after a start that failed
 
         startup_log.info('Conversations not starting when you select an NPC? See here:')
         startup_log.info('https://art-from-the-machine.github.io/Mantella/pages/issues_qna')
@@ -1612,12 +1691,13 @@ class GameStateManager:
                                     custom_token_count: int, apply_profile: bool, config: ConfigLoader,
                                     api_file: str, log_prefix: str, player2_feature: str,
                                     response_timeout: float | None = None, keep_connection: bool = False,
-                                    fail_fast: bool = False) -> "ClientBase":
+                                    fail_fast: bool = False, picks_enabled_profile: bool = False) -> "ClientBase":
         """
         Args:
             response_timeout (float | None): seconds to wait for the LLM. None: the LLM Response Timeout
             keep_connection (bool): the client keeps its connection between requests (ClientBase, keep_connection)
             fail_fast (bool): a failed request isn't sent again (ClientBase, fail_fast)
+            picks_enabled_profile (bool): one of the model's enabled profiles, by their weights, as in conversations. False: always Profile 1
         """
         from src.llm.client_base import ClientBase
         from src.llm.key_file_resolver import key_file_resolver
@@ -1627,7 +1707,7 @@ class GameStateManager:
             try:
                 from src.model_profile_manager import ModelProfileManager
                 profile_manager = ModelProfileManager()
-                params = profile_manager.apply_profile_to_params(service=llm_api, model=llm, fallback_params=llm_params)
+                params = profile_manager.apply_profile_to_params(service=llm_api, model=llm, fallback_params=llm_params, random_enabled=picks_enabled_profile)
                 if profile_manager.has_profile(llm_api, llm):
                     models_and_profiles_log.info(f"{log_prefix}Applied profile for {task_name}: {llm_api}/{llm}")
                     models_and_profiles_log.debug(f"{log_prefix}{task_name} Profile Parameters: {params}")
@@ -1863,6 +1943,8 @@ class GameStateManager:
         """
         if self.__talk:
             if json.__contains__(comm_consts.KEY_ACTORS):
+                if self.__world_stories: # Before anybody's memories are read
+                    self.__world_stories.joined_conversation(game_messages.read_people(json))
                 actors_in_json: list[Character] = []
                 loaded_from: list[tuple[dict[str, Any], Character]] = []
                 for actorJson in json[comm_consts.KEY_ACTORS]:
@@ -2170,7 +2252,7 @@ class GameStateManager:
             if self.__talk:
                 log.info("Ending active conversation for character data reload...")
                 self.__talk.end()
-                self.__talk = None
+                self.__conversation_is_over()
                 log.info("Active conversation ended.")
             
             # Create a new game instance to reload character data
@@ -2185,6 +2267,7 @@ class GameStateManager:
             thoughts_client = GameStateManager.create_thoughts_client(self.__config, self.__api_file, summary_client)
             reflection_client = GameStateManager.create_reflection_client(self.__config, self.__api_file, summary_client)
             self.__rememberer = self._create_rememberer(self.__game, self.__config, self.__client, summary_client, thoughts_client, reflection_client)
+            self.__set_up_world_stories()
             
             characters_log.info("Character data reload completed successfully.")
             return True

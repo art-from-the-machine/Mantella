@@ -21,6 +21,7 @@ from src.config.definitions.stt_definitions import PAGE_DESCRIPTION as STT_PAGE_
 from src.stt_backends.presets import MOONSHINE_CHOICE, PARAKEET_CHOICE, PRESETS, WHISPER_CHOICE
 from src.config.definitions.tts_definitions import TTSDefinitions, SERVICE_VOLUMES, PIPER_PART, POCKET_TTS_GROUP, SPEED_PART, XTTS_PART, XVASYNTH_PART
 from src.config.definitions.vision_definitions import VisionDefinitions
+from src.config.definitions.world_definitions import WORLD_PAGE, WorldDefinitions
 from src.config.definitions.model_profile_definitions import ModelProfileDefinitions
 import sys
 
@@ -181,7 +182,9 @@ class MantellaConfigValueDefinitionsNew:
         llm_category.add_config_value(LLMDefinitions.get_summary_model_config_value())
         # (key, label, can use the Summary model instead). The NPC Event Generator and the Fallback always use their own model
         memory_tasks = [("thoughts", "Private Thoughts", True), ("reflection", "Personal Reflection", True), ("npc_event", "NPC Event Generator", False), ("fallback", "Fallback", False),
-                        ("advanced_actions", "Advanced Actions", False), (LLMDefinitions.PROOFREAD_KEY, LLMDefinitions.PROOFREAD_LABEL, False)]
+                        ("advanced_actions", "Advanced Actions", False), (LLMDefinitions.PROOFREAD_KEY, LLMDefinitions.PROOFREAD_LABEL, False),
+                        (WorldDefinitions.WRITER_KEY, WorldDefinitions.WRITER_LABEL, False), (WorldDefinitions.JUDGE_KEY, WorldDefinitions.JUDGE_LABEL, False)]
+        world_story_keys = (WorldDefinitions.WRITER_KEY, WorldDefinitions.JUDGE_KEY)
         for key, label, has_summary_option in memory_tasks:
             if has_summary_option:
                 llm_category.add_config_value(LLMDefinitions.get_memory_task_use_summary_model_config_value(key, label))
@@ -189,11 +192,14 @@ class MantellaConfigValueDefinitionsNew:
         for key, label, has_summary_option in memory_tasks:
             if key == "advanced_actions": # Its on/off switch sits right above its own service and model
                 llm_category.add_config_value(ActionDefinitions.get_advanced_actions_own_model_config_value())
-            llm_category.add_config_value(LLMDefinitions.get_memory_task_llm_api_config_value(key, label, has_summary_option))
+            service_note = LLMDefinitions.PROOFREAD_SERVICE_NOTE if key == LLMDefinitions.PROOFREAD_KEY else ""
+            llm_category.add_config_value(LLMDefinitions.get_memory_task_llm_api_config_value(key, label, has_summary_option, service_note))
             if key == "advanced_actions": # The other tasks' default model can't pick actions
                 llm_category.add_config_value(LLMDefinitions.get_memory_task_model_config_value(key, label, has_summary_option, ADVANCED_ACTIONS_DEFAULT_MODEL))
             elif key == LLMDefinitions.PROOFREAD_KEY: # A fast one, as the NPCs wait for it
-                llm_category.add_config_value(LLMDefinitions.get_memory_task_model_config_value(key, label, has_summary_option, LLMDefinitions.PROOFREAD_DEFAULT_MODEL))
+                llm_category.add_config_value(LLMDefinitions.get_memory_task_model_config_value(key, label, has_summary_option, LLMDefinitions.PROOFREAD_DEFAULT_MODEL, LLMDefinitions.PROOFREAD_MODEL_NOTE))
+            elif key in world_story_keys:
+                llm_category.add_config_value(LLMDefinitions.get_memory_task_model_config_value(key, label, has_summary_option, WorldDefinitions.DEFAULT_MODEL, WorldDefinitions.model_note(key)))
             else:
                 llm_category.add_config_value(LLMDefinitions.get_memory_task_model_config_value(key, label, has_summary_option))
         llm_category.add_config_value(LLMDefinitions.get_max_response_sentences_single_config_value())
@@ -203,7 +209,7 @@ class MantellaConfigValueDefinitionsNew:
         llm_category.add_config_value(LLMDefinitions.get_game_master_llm_params_config_value())
         llm_category.add_config_value(LLMDefinitions.get_summary_llm_params_config_value())
         for key, label, has_summary_option in memory_tasks:
-            default_params = LLMDefinitions.PROOFREAD_DEFAULT_PARAMS if key == LLMDefinitions.PROOFREAD_KEY else None
+            default_params = LLMDefinitions.PROOFREAD_DEFAULT_PARAMS if key == LLMDefinitions.PROOFREAD_KEY else WorldDefinitions.DEFAULT_PARAMS if key in world_story_keys else None
             llm_category.add_config_value(LLMDefinitions.get_memory_task_llm_params_config_value(key, label, has_summary_option, default_params))
         
         
@@ -432,6 +438,8 @@ class MantellaConfigValueDefinitionsNew:
         prompts_category.add_config_value(PromptDefinitions.get_advanced_actions_prompt_config_value())
         prompts_category.add_config_value(PromptDefinitions.get_stt_names_prompt_config_value())
         prompts_category.add_config_value(PromptDefinitions.get_proofread_prompt_config_value())
+        for world_stories_prompt in PromptDefinitions.get_world_stories_prompt_config_values():
+            prompts_category.add_config_value(world_stories_prompt)
         prompts_category.add_config_value(PromptDefinitions.get_radiant_start_prompt_config_value())
         prompts_category.add_config_value(PromptDefinitions.get_radiant_end_prompt_config_value())
         prompts_category.add_config_value(PromptDefinitions.get_decensor_handshake_prompt_config_value())
@@ -449,6 +457,11 @@ class MantellaConfigValueDefinitionsNew:
             page="Prompts" # Not a tab of its own: the Prompts tab shows it, with the deprecated layout behind a switch
         )
         result.add_base_group(prompt_profiles_category)
+
+        world_category = ConfigValueGroup(WORLD_PAGE, WORLD_PAGE, WorldDefinitions.PAGE_DESCRIPTION, on_value_change_callback)
+        for world_value in WorldDefinitions.get_config_values():
+            world_category.add_config_value(world_value)
+        result.add_base_group(world_category)
 
         other_category = ConfigValueGroup("Other", "Other", "Other settings.", on_value_change_callback)
         other_category.add_config_value(OtherDefinitions.get_automatic_greeting_config_value())

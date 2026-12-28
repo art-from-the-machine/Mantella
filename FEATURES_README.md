@@ -48,6 +48,7 @@ My question:
 
 - [NPC Initiative](#npc-initiative)
 - [NPC Events](#npc-events)
+- [World Stories](#world-stories)
 
 **Models and prompts Management**
 
@@ -1145,11 +1146,12 @@ There are two ways a slot is chosen:
 | Private thoughts                                                    | **Apply Profile for Private Thoughts** (on by default)                                         | Its own model. While it follows the summary model, the summary client and **Apply Profile for Summaries** are used   | Profile 1                    |
 | Personal reflection                                                 | **Apply Profile for Personal Reflection** (on by default)                                      | Its own model. While it follows the summary model, the summary client and **Apply Profile for Summaries** are used   | Profile 1                    |
 | [Proofread What You Said](#proofread-what-you-said)                 | **Apply Profile for Proofreading** (on by default)                                             | The Proofreading model                                                                                                | Profile 1                    |
+| [World Stories](#world-stories)                                     | **Apply Profile for World Stories Writer** and **Apply Profile for World Stories Judge** (on by default) | The World Stories Writer model and the World Stories Judge model                                            | Weighted pick, for each new story and each step |
 | Bio Editor LLM request                                              | **Apply model profile for this request** checkbox in the Bio Editor                           | The service / model selected there                                                                                    | Profile 1                    |
 
 See [Private thoughts model](#private-thoughts-model) and [Personal reflection model](#personal-reflection-model) for when those tasks have their own model.
 
-Example: Profile 1 is disabled and Profile 2 is enabled for a model. One-on-one, multi-NPC, and NPC Event Generator requests use Profile 2. A summary with the same model uses Profile 1.
+Example: Profile 1 is disabled and Profile 2 is enabled for a model. One-on-one, multi-NPC, NPC Event Generator, and World Stories requests use Profile 2. A summary with the same model uses Profile 1.
 
 ### Example parameters JSON (glm 5.2)
 
@@ -3325,6 +3327,66 @@ NPC Event: Mikael, Uthgerd the Unbroken: Mikael is boasting ...
 - **Game Master Message Limit** and **Include Turn Thoughts for Game Master** apply to the scene's Game Master too.
 - The default **Skyrim Game Master NPC Prompt** asks for [turn thoughts](#turn-thoughts) in NPC Events too.
 - Profiles: the generator picks a weighted profile slot on each request, like one-on-one conversations. See [Which profile each type uses](#which-profile-each-type-uses).
+
+## World Stories
+
+### What it does
+
+People in Skyrim live through their own stories, without you. Somebody wants something, somebody else is in the way, and every day or two in the game something happens. A story has up to 6 steps at first, the last one is always the ending, and then a new story begins.
+
+You find out by talking to people. Everybody in a story remembers their own part of it, and only that: one person knows the whole plan, another only overheard a sentence. What you tell them in a Mantella conversation can change how the story goes on, because every step is written from what its people remember.
+
+- **Everything is text.** Nobody walks anywhere because of a story, and nothing in the game world changes. NPCs know about it and talk about it.
+- **Stories begin in the hold where you are**, with people who live there. NPCs from mods take part too, if they have a bio and a tag that says where they live.
+- **Success isn't certain.** For every step after the first, Mantella draws whether it succeeds, fails or takes an unexpected turn. You set the chances.
+- **Never part of a story:** children and teenagers, people who are dead, your followers, nameless crowds such as guards, and everybody on your **People to Leave Out** list.
+- **Older saves work.** Load a save from an earlier day, and people forget what hasn't happened yet. When the day comes again, the same step happens again, unless you have talked to somebody in the story in the meantime. Then it goes on differently.
+
+### Where to find it
+
+- **World** tab: **Enable World Stories**, all its settings, and the list of your stories.
+- **Large Language Model** tab: **World Stories Writer** and **World Stories Judge**, the two models. The Writer invents three versions of everything. The Judge picks the best one, fixes what doesn't make sense in it, and writes what everybody remembers.
+- **Prompts** tab: **World Stories: New Story Prompt**, **World Stories: Next Step Prompt** and **World Stories: Judge Prompt**.
+- **Bio Editor** -> **Start a Story About This NPC**, and **Tag Editor** -> **Start a Story with This Tag**.
+- **Other** tab -> **Log** -> **World Stories**: at Short, which requests were sent, which story began or got a step, and what went wrong. At Full, also what happens in the stories, why the Judge picked it, and the whole requests and answers.
+
+### Quick start
+
+1. **Large Language Model** tab: check that **World Stories Writer** and **World Stories Judge** use a service you have a key for.
+2. **World** tab: turn on **Enable World Stories**.
+3. Load your save. Mantella now knows the day and the hold you are in, and the first stories begin within a few minutes.
+4. Open the **World** tab again and click a story to read it. Or don't, and find out by talking to people.
+
+### Reading and changing stories
+
+The list on the **World** tab shows who is in each story, what drives the main person, and the tag that brought the people together. Click a story, and you see what it is about, every step, and what everybody remembers of it. Click any text to change it. The change counts from the next step on.
+
+- **Start a Story** begins one right away, also if the number in **Stories at the Same Time** is reached.
+- **Write the Next Step** doesn't wait for the day. The step happens today.
+- **Write to the End** writes the whole rest of the story, so you can read it. In the game, people still live through each step on its own day. Conversations don't change these steps any more.
+- **Rewind to This Step** deletes every step after the one you clicked, also from people's memories. The story goes on from there.
+- **Write This Step Again** gives you a different version of the step, and deletes the ones after it.
+- **End This Story** makes the next step the ending.
+- **Delete This Story** removes it, also from people's memories.
+
+### Settings worth knowing
+
+- **To spend less:** lower **Stories at the Same Time** or **Most Steps per Story**, raise the two times between steps, or pick cheaper models.
+- **You often skip many days?** Set **Pause Between Checks (Real Minutes)**, so you don't pay for every skipped day.
+- **Drives: Why Somebody Acts** is the list of what can drive a main person, such as Money, Envy or Loyalty. Untick what you don't want in your stories, or add your own.
+- **How a Step Can Turn Out** holds the chances of success, failure and a plot twist. A story has at most two plot twists, unless you change **Most per story**.
+- **Where People Live** shows which tags belong to which hold, and lets you add yours. Below it are the NPCs with a bio from you but no tag for a home: no story begins with them by itself until you give them one.
+
+### Good to know
+
+- **After every check, the World tab says what happened, or why nothing did.** Look there first if no story begins.
+- **If the AI service doesn't answer**, Mantella tries again on the next day in the game. To try again sooner, load a save from the same day, or press **Start a Story**.
+- **Empty answers?** The World Stories models need room for three versions and their thinking, about 32,000 tokens. A profile with a lower **max_tokens** cuts them off. Raise it there, or turn off **Apply Profile for World Stories Writer** and **Apply Profile for World Stories Judge** on the **Model Profiles** tab.
+- **Stories go on while you talk to somebody.** Only a story with somebody from your conversation waits until you're done, so what you tell them counts in its next step.
+- When you turn World Stories off, nothing is written by itself. The buttons still work, and people still remember what has happened.
+- A story can contradict the game. Somebody who fell out with the innkeeper in a story may still sit in the inn every evening.
+- Short Mantella conversations (fewer than five messages) aren't saved as a memory, so stories don't notice them.
+- Skyrim only.
 
 ## Talk, Nearby and Random Events
 

@@ -268,6 +268,11 @@
     scrollbar-color: var(--border-color-primary) transparent;
 }
 
+/* World tab, the list of stories: a long tag has no spaces, so it may break anywhere instead of being cut off */
+.mantella-stories-table td {
+    overflow-wrap: anywhere;
+}
+
 /* Tag Editor: small grey notes under fields (where a value comes from, hints), so they don't compete with the fields */
 .tag-editor-source,
 .tag-editor-source p {

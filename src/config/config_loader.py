@@ -52,7 +52,8 @@ SECRET_WORDS = ("key", "token", "password", "secret") # a setting whose identifi
 # The Custom Token Count settings, raised once from the old default by __raise_old_token_counts
 TOKEN_COUNT_SETTINGS = ("custom_token_count", "multi_npc_custom_token_count", "game_master_custom_token_count", "summary_custom_token_count",
                         "thoughts_custom_token_count", "reflection_custom_token_count", "npc_event_custom_token_count",
-                        "fallback_custom_token_count", "advanced_actions_custom_token_count", "vision_custom_token_count")
+                        "fallback_custom_token_count", "advanced_actions_custom_token_count", "vision_custom_token_count",
+                        "world_stories_writer_custom_token_count", "world_stories_judge_custom_token_count")
 
 
 class ConfigLoader:
@@ -480,6 +481,37 @@ Summary LLM parameter list must follow the Python dictionary format: https://www
             llm_params = None
         return use_summary_model, apply_profile, llm_api, llm, custom_token_count, llm_params
 
+    def __apply_world_stories_settings(self) -> None:
+        """World Stories: the World tab, and its two models. Each one is always used for its own task, never the Summary model"""
+        definitions = self.__definitions
+        self.world_stories_enabled = definitions.get_bool_value("world_stories_enabled")
+        self.world_stories_at_once = definitions.get_int_value("world_stories_at_once")
+        self.world_stories_additional = definitions.get_int_value("world_stories_additional")
+        self.world_stories_new_per_day = definitions.get_int_value("world_stories_new_per_day")
+        self.world_stories_people_new = definitions.get_int_value("world_stories_people_new")
+        self.world_stories_people_step = definitions.get_int_value("world_stories_people_step")
+        self.world_stories_most_steps = definitions.get_int_value("world_stories_most_steps")
+        self.world_stories_days_shortest = definitions.get_int_value("world_stories_days_shortest")
+        self.world_stories_days_longest = definitions.get_int_value("world_stories_days_longest")
+        self.world_stories_pause_minutes = definitions.get_int_value("world_stories_pause_minutes")
+        self.world_stories_want = definitions.get_string_value("world_stories_want")
+        self.world_stories_leave_out = definitions.get_string_value("world_stories_leave_out")
+        (_, self.apply_profile_world_stories_writer, self.world_stories_writer_llm_api,
+         self.world_stories_writer_llm, self.world_stories_writer_custom_token_count, self.world_stories_writer_llm_params) = \
+            self.__read_memory_task_llm_settings("world_stories_writer", "World Stories Writer", has_summary_option=False)
+        (_, self.apply_profile_world_stories_judge, self.world_stories_judge_llm_api,
+         self.world_stories_judge_llm, self.world_stories_judge_custom_token_count, self.world_stories_judge_llm_params) = \
+            self.__read_memory_task_llm_settings("world_stories_judge", "World Stories Judge", has_summary_option=False)
+
+    def sync_world_stories_settings_from_definitions(self) -> None:
+        """Refresh what World Stories reads (its settings, models and prompts) without clearing the config-changed flag.
+
+        Used by the buttons for stories, which work without a request from the game that would load the changed settings.
+        """
+        self.__apply_world_stories_settings()
+        self.__apply_bio_section_filter_settings_from_definitions()
+        self.__apply_prompt_values()
+
     def sync_bio_section_filter_settings_from_definitions(self) -> None:
         """Refresh bio-section-filter attributes from UI definitions without clearing the config-changed flag.
 
@@ -845,6 +877,8 @@ Game Master LLM parameter list must follow the Python dictionary format: https:/
              self.proofread_llm, self.proofread_custom_token_count, self.proofread_llm_params) = \
                 self.__read_memory_task_llm_settings("proofread", "Proofreading", has_summary_option=False)
 
+            self.__apply_world_stories_settings()
+
             # Multi-NPC prompt content toggles
             self.multi_npc_bios_only = self.__definitions.get_bool_value("multi_npc_bios_only")
             # When memories happened: always saved, these only decide what is sent
@@ -1055,6 +1089,9 @@ LLM parameter list must follow the Python dictionary format: https://www.w3schoo
         self.advanced_actions_prompt = self.__overlay_prompt("advanced_actions_prompt", self.__definitions.get_string_value("advanced_actions_prompt"))
         self.stt_names_prompt = self.__overlay_prompt("stt_names_prompt", self.__definitions.get_string_value("stt_names_prompt"))
         self.proofread_prompt = self.__overlay_prompt("proofread_prompt", self.__definitions.get_string_value("proofread_prompt"))
+        self.world_stories_creation_prompt = self.__overlay_prompt("world_stories_creation_prompt", self.__definitions.get_string_value("world_stories_creation_prompt"))
+        self.world_stories_step_prompt = self.__overlay_prompt("world_stories_step_prompt", self.__definitions.get_string_value("world_stories_step_prompt"))
+        self.world_stories_judge_prompt = self.__overlay_prompt("world_stories_judge_prompt", self.__definitions.get_string_value("world_stories_judge_prompt"))
         self.decensor_handshake_prompt = self.__overlay_prompt(
             "decensor_handshake_prompt",
             self.__definitions.get_string_value("decensor_handshake_prompt"),

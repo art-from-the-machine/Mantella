@@ -37,6 +37,7 @@ conversation_log = get_topic_logger(LogTopic.CONVERSATION)
 voice_clips_log = get_topic_logger(LogTopic.VOICE_CLIPS)
 vision_log = get_topic_logger(LogTopic.VISION)
 game_master_log = get_topic_logger(LogTopic.GAME_MASTER)
+world_stories_log = get_topic_logger(LogTopic.WORLD_STORIES)
 
 class mantella_route(routeable):
     """Main route for Mantella conversations
@@ -155,7 +156,8 @@ class mantella_route(routeable):
         
         chat_manager = ChatManager(self._config, tts, llm_client, None, self.__secret_key_file, game)
         chat_manager.start_backup_voice_service()
-        self.__game = GameStateManager(game, chat_manager, self._config, self.__language_info, llm_client, summary_client, self.__stt_secret_key_file, self.__secret_key_file)
+        self.__game = GameStateManager(game, chat_manager, self._config, self.__language_info, llm_client, summary_client, self.__stt_secret_key_file, self.__secret_key_file,
+                                       world_stories=self.__game.world_stories if self.__game else None)
 
         # Set the global reference for UI access
         try:
@@ -192,6 +194,9 @@ class mantella_route(routeable):
             if received_json and received_json.get(comm_consts.KEY_REQUESTTYPE) == comm_consts.KEY_REQUESTTYPE_NPCEVENT:
                 # Not queued either, for the same reason
                 return await asyncio.to_thread(self.__process_npc_event_check, received_json)
+            if received_json and received_json.get(comm_consts.KEY_REQUESTTYPE) in self.WORLD_STORIES_REQUESTS:
+                # Not queued either: the game can only be asked about people now, also while a conversation is running
+                return await asyncio.to_thread(self.__process_world_stories, received_json)
             if received_json and received_json.get(comm_consts.KEY_REQUESTTYPE) == comm_consts.KEY_REQUESTTYPE_VOICECLIP_DELIVERED:
                 # Not queued either: the request a new voice's first line is made for may be waiting for these clips
                 return await self.__with_extras(await asyncio.to_thread(self.__process_voice_clips_delivered, received_json))
@@ -226,6 +231,7 @@ class mantella_route(routeable):
     # The requests the game waits for while a conversation runs. The end of the conversation answers them right away
     ENDABLE_REQUESTS = {comm_consts.KEY_REQUESTTYPE_STARTCONVERSATION, comm_consts.KEY_REQUESTTYPE_CONTINUECONVERSATION,
                         comm_consts.KEY_REQUESTTYPE_PLAYERINPUT, comm_consts.KEY_REQUESTTYPE_CONVERSATIONEVENT}
+    WORLD_STORIES_REQUESTS = {comm_consts.KEY_REQUESTTYPE_WORLDSTORIES_DAY, comm_consts.KEY_REQUESTTYPE_WORLDSTORIES_ANSWERS}
     # The ones the interrupt hotkey answers right away, with the player's turn. The game sends it only while the NPCs have the turn.
     # Not the player's line: it is quick, and it may hold a goodbye, which must still end the conversation. The continue request after it
     # picks the interruption up
@@ -338,6 +344,28 @@ class mantella_route(routeable):
         else:
             reply = game.npc_event_check(received_json)
         reply[comm_consts.KEY_TIMINGS_FULL] = is_timings_full() # So the next check is measured, also before any conversation
+        self._log_sent(reply)
+        return reply
+
+    def __process_world_stories(self, received_json: dict[str, Any]) -> dict[str, Any]:
+        """The daily message of World Stories, and the game's answers. Never replies with an error: the game would end a running conversation"""
+        self._log_received(received_json)
+        reply = {comm_consts.KEY_REPLYTYPE: comm_consts.KEY_REPLYTYPE_WORLDSTORIES, comm_consts.KEY_WORLDSTORIES_ASKQUESTS: False}
+        try:
+            game = self.__game
+            if game is None: # Mantella is still loading, or its settings are faulty
+                with self.__request_lock:
+                    game = self.__game if self._can_route_be_used() else None
+            elif self._config.has_any_config_value_changed and not game.active_conversation and self.__request_lock.acquire(blocking=False):
+                try: # The changed settings count from this check on. During a conversation, its next request loads them
+                    game = self.__game if self._can_route_be_used() else None
+                finally:
+                    self.__request_lock.release()
+            if game:
+                is_day = received_json.get(comm_consts.KEY_REQUESTTYPE) == comm_consts.KEY_REQUESTTYPE_WORLDSTORIES_DAY
+                reply = game.world_stories_day(received_json) if is_day else game.world_stories_answers(received_json)
+        except Exception:
+            world_stories_log.exception("The daily message of the game could not be handled")
         self._log_sent(reply)
         return reply
 

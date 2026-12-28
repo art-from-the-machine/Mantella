@@ -15,6 +15,7 @@ from src.llm.message_thread import message_thread
 from src.llm.messages import Message, ImageMessage, UserMessage
 from src.llm.llm_model_list import LLMModelList
 from src.llm.llm_services import llm_services
+from src.llm.reply_end import ReplyCause, ReplyEnd
 from src.llm import player2
 import src.utils as utils
 from src.llm.sonnet_cache_connector import SonnetCacheConnector
@@ -138,6 +139,7 @@ class ClientBase(AIClient):
         self._request_params: dict[str, Any] | None = llm_params
         self._response_timeout = float(response_timeout)
         self._response_deadline: float | None = None
+        self._reply_end: ReplyEnd | None = None
         self._image_client = None
         self._sonnet_cache_connector: SonnetCacheConnector | None = None
         self._is_local, self._api_key = self.__local_and_key(api_url, self._base_url, secret_key_files)
@@ -154,6 +156,11 @@ class ClientBase(AIClient):
         """The token limit of the model
         """
         return self._token_limit
+
+    @property
+    def reply_end(self) -> ReplyEnd | None:
+        """How the last reply of request_call ended, e.g. to say why it was empty. None before the first one, and if the request failed"""
+        return self._reply_end
 
     def __headers(self) -> dict[str, str]:
         """The headers every request carries. Player2's add Mantella's Game Client Id, the feature, and the model picked as a suggestion"""
@@ -298,6 +305,7 @@ class ClientBase(AIClient):
                 LLM requests and replies when not given"""
         topic_log = topic_log or log
         with self._generation_lock:
+            self._reply_end = None
             read_limit = None
             if self._response_deadline is not None:
                 self._raise_if_first_token_late(self._response_deadline)
@@ -338,6 +346,7 @@ class ClientBase(AIClient):
                     raise FirstTokenTimeout(f"LLM did not respond within {self._response_timeout} seconds")
                 raise
             except RateLimitError:
+                self._reply_end = ReplyEnd(ReplyCause.RATE_LIMIT)
                 if self._fail_fast:
                     topic_log.warning(f'{self.model_name} is rate limited')
                 else:
@@ -349,13 +358,16 @@ class ClientBase(AIClient):
                 else:
                     sync_client.close()
 
+            if chat_completion:
+                self._reply_end = ReplyEnd.of(chat_completion, request_params)
+
             if (
                 not chat_completion or 
                 not chat_completion.choices or 
                 chat_completion.choices.__len__() < 1 or 
                 not chat_completion.choices[0].message.content
             ):
-                topic_log.info(f"{self.model_name} sent back no reply")
+                topic_log.info(f"{self.model_name} sent back no reply ({self._reply_end})")
                 return None
             
             reply = self.clean_response_text(chat_completion.choices[0].message.content)

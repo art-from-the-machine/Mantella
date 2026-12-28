@@ -46,11 +46,16 @@ class Gameable(ABC):
         if "custom_voice" not in self.__character_df.columns: # so an override file can set it: the voice the voice services that copy voices use for one NPC
             self.__character_df["custom_voice"] = ""
         self.__override_files_by_name: dict[str, list[str]] = {} # The override files that changed or added each NPC, by lower case name
+        # Where each row comes from, by its label in the character list (World Stories)
+        self.__rows_of_original_game: set[Any] = set(self.__character_df.index[self.__character_df["author"].fillna("").astype(str).str.strip() == "Bethesda"]) if "author" in self.__character_df.columns else set()
+        self.__rows_not_from_player: set[Any] = set(self.__character_df.index)
+        self.__rows_with_bio_from_player: set[Any] = set()
         #Apply character overrides
         mod_overrides_folder = os.path.join(*[config.mod_path_base, self.extender_name, "Plugins","MantellaSoftware","data",f"{mantella_game_folder_path}","character_overrides"])
         self.__apply_character_overrides(mod_overrides_folder, self.__character_df.columns.values.tolist())
+        self.__rows_not_from_player.update(self.__character_df.index)
         personal_overrides_folder = os.path.join(config.save_folder, f"data/{mantella_game_folder_path}/character_overrides")     
-        self.__apply_character_overrides(personal_overrides_folder, self.__character_df.columns.values.tolist())
+        self.__apply_character_overrides(personal_overrides_folder, self.__character_df.columns.values.tolist(), self.__rows_with_bio_from_player)
 
         self.__conversation_folder_path = config.save_folder + f"data/{mantella_game_folder_path}/conversations"
         self.__thoughts_folder_path = os.path.join(config.save_folder, f"data/{mantella_game_folder_path}/thoughts")
@@ -60,6 +65,14 @@ class Gameable(ABC):
     @property
     def character_df(self) -> pd.DataFrame:
         return self.__character_df
+
+    def is_from_original_game(self, row: Any) -> bool:
+        """Whether a row of the character list, by its label, is a character of the game itself and not of a mod"""
+        return row in self.__rows_of_original_game
+
+    def has_bio_from_player(self, row: Any) -> bool:
+        """Whether the player wrote the bio in a row of the character list, by its label: in a personal override file, or as a new row while Mantella runs"""
+        return row in self.__rows_with_bio_from_player or row not in self.__rows_not_from_player
 
     def resolve_npc_refid_by_name(self, name: str) -> str | None:
         """ShareConversation: the ref id of the NPC with this name in the character list. Only if exactly one has it, so guards and other
@@ -474,7 +487,8 @@ class Gameable(ABC):
         if file not in files:
             files.append(file)
 
-    def __apply_character_overrides(self, overrides_folder: str, character_df_column_headers: list[str]):
+    def __apply_character_overrides(self, overrides_folder: str, character_df_column_headers: list[str], rows_with_bio: set[Any] | None = None):
+        """rows_with_bio: receives the labels of the rows whose bio one of these files wrote"""
         os.makedirs(overrides_folder, exist_ok=True)
         override_files: list[str] = os.listdir(overrides_folder)
         for file in override_files:
@@ -526,6 +540,8 @@ class Gameable(ABC):
                                     row.append(value)
                                 self.character_df.loc[len(self.character_df.index)] = row
                             else: #character is in csv, update row
+                                if rows_with_bio is not None and _as_clean_str(content.get("bio")):
+                                    rows_with_bio.update(self.character_df.loc[matcher].index)
                                 for entry in headers:
                                     value = content.get(entry, None)
                                     if entry == "tags":
@@ -566,6 +582,8 @@ class Gameable(ABC):
                                 row.append(value)
                             self.character_df.loc[len(self.character_df.index)] = row
                         else: #character is in csv, update row
+                            if rows_with_bio is not None and _as_clean_str(extra_df.iloc[i].get("bio")):
+                                rows_with_bio.update(self.character_df.loc[matcher].index)
                             for entry in headers:
                                 value = extra_df.iloc[i].get(entry, None)
                                 if entry == "tags":

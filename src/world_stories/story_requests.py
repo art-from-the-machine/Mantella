@@ -1,0 +1,192 @@
+"""Sends a request that expects a filled-in form, reads the answer, and asks once more if it can't be used"""
+import json
+import re
+import time
+from typing import Any, Callable, Protocol, TypeVar
+
+from src.config.config_loader import ConfigLoader
+from src.config.definitions.prompt_definitions import PromptDefinitions
+from src.conversation.game_master import TOKEN_MARGIN, fill_prompt_variables
+from src.llm.message_thread import message_thread
+from src.llm.messages import Message
+from src.llm.reply_end import ReplyCause, ReplyEnd
+from src.logs.log_topic import LogTopic
+from src.logs.topic_logger import get_topic_logger
+from src.prompt_label import label_prompt
+from src.prompt_profile_manager import PromptSectionError
+from src.world_stories.story_texts import UNREADABLE, answer_format, rejection_text, tidy
+
+log = get_topic_logger(LogTopic.WORLD_STORIES)
+timings_log = get_topic_logger(LogTopic.TIMINGS)
+
+CREATION_PROMPT = "world_stories_creation_prompt"
+STEP_PROMPT = "world_stories_step_prompt"
+JUDGE_PROMPT = "world_stories_judge_prompt"
+
+T = TypeVar("T")
+
+
+class StoryRequestFailed(Exception):
+    """A request led to nothing. The text says why, for the World tab"""
+    is_service_problem = False # Whether the next request would most likely fail as well
+
+
+class NoAnswer(StoryRequestFailed):
+    is_service_problem = True
+
+
+class AnswerRejected(StoryRequestFailed):
+    pass
+
+
+class RequestTooLong(StoryRequestFailed):
+    pass
+
+
+class RequestCancelled(StoryRequestFailed):
+    """What was asked for is no longer needed"""
+
+
+class StoryClient(Protocol):
+    """The part of a language model client that World Stories needs"""
+    @property
+    def token_limit(self) -> int: ...
+    @property
+    def reply_end(self) -> ReplyEnd | None: ...
+    def get_count_tokens(self, messages: str) -> int: ...
+    def request_call(self, messages: Any, topic_log: Any = None) -> str | None: ...
+
+
+class _PlainMessage(Message):
+    """Sent exactly as it is. The messages of a conversation lose their line breaks, which an answer format needs"""
+    ROLE = "user"
+
+    def __init__(self, text: str, config: ConfigLoader):
+        super().__init__(text, config, True)
+
+    def get_formatted_content(self) -> str:
+        return self.text
+
+    def get_openai_message(self):
+        return {"role": self.ROLE, "content": self.text}
+
+    def get_dict_formatted_string(self) -> str:
+        return f"{self.get_openai_message()}"
+
+
+class _EarlierAnswer(_PlainMessage):
+    """What the language model answered before"""
+    ROLE = "assistant"
+
+
+def read_json(text: str | None) -> Any:
+    """The JSON object in an answer, whatever stands around it. None if there is none"""
+    match = re.search(r"\{.*\}", text or "", re.DOTALL)
+    if not match:
+        return None
+    for candidate in (match.group(0), re.sub(r",(\s*[\]}])", r"\1", match.group(0))): # Some models leave a comma after the last field
+        try:
+            return json.loads(candidate, strict=False)
+        except json.JSONDecodeError:
+            continue
+    return None
+
+
+class StoryRequest:
+    """One prompt with its variables, for one language model"""
+
+    def __init__(self, config: ConfigLoader, client: StoryClient | None, model_name: str, prompt_type: str, prompt_text: str, format_template: str, language: str):
+        """
+        Args:
+            model_name: how the World tab calls the model, "World Stories Writer" or "World Stories Judge"
+            prompt_text: the prompt from the settings
+            format_template: the answer format, which is always added after the prompt
+        """
+        self.__config = config
+        self.__client = client
+        self.__model_name = model_name
+        self.__prompt_type = prompt_type
+        self.__prompt_text = prompt_text
+        self.__format = answer_format(format_template, language)
+
+    def build(self, values: dict[str, str], texts: dict[str, str]) -> str:
+        """The filled prompt.
+
+        Args:
+            values: short variables
+            texts: bios and other texts that people have written. Filled last and in one go, so text in them that looks like a variable is left alone
+        """
+        try:
+            prompt = self.__config.prompt_profile_manager.resolve_prompt(self.__prompt_type, self.__prompt_text)
+        except PromptSectionError as e:
+            raise StoryRequestFailed(f"A prompt of World Stories can't be used: {e}") from e
+        prompt = fill_prompt_variables(PromptDefinitions.apply_prompt_conditions(self.__prompt_type, prompt, set()), values)
+        pattern = "|".join(re.escape("{" + name + "}") for name in texts)
+        return tidy(re.sub(pattern, lambda match: texts[match.group(0)[1:-1]], prompt) if pattern else prompt)
+
+    def fits(self, prompt: str) -> bool:
+        client = self.__needed_client()
+        token_limit = getattr(client, "token_limit", None)
+        if not isinstance(token_limit, int):
+            return True
+        return client.get_count_tokens(prompt) + client.get_count_tokens(self.__format) <= int(token_limit * TOKEN_MARGIN)
+
+    def ask(self, prompt: str, read: Callable[[Any], tuple[T | None, list[str]]], is_cancelled: Callable[[], bool]) -> T:
+        """Asks, and once more with the reasons if the answer can't be used. Never a third time.
+
+        Args:
+            read: turns the JSON object of the answer into the result, or gives the reasons why it can't be used
+        """
+        client = self.__needed_client()
+        request = message_thread(self.__config, label_prompt(prompt, self.__config.prompt_profile_manager, self.__prompt_type))
+        request.add_message(_PlainMessage(self.__format, self.__config)) # type: ignore[arg-type]
+        reasons: list[str] = []
+        for attempt in range(2):
+            if is_cancelled():
+                raise RequestCancelled("The story has changed in the meantime.")
+            answer = self.__call(client, request)
+            if is_cancelled():
+                raise RequestCancelled("The story has changed in the meantime.")
+            data = read_json(answer)
+            result, reasons = (None, [UNREADABLE]) if data is None else read(data)
+            if result is not None:
+                return result
+            log.info(f"The answer of the {self.__model_name} can't be used" + (", so it is asked once more: " if attempt == 0 else " either: ") + " ".join(reasons))
+            request.add_message(_EarlierAnswer(answer, self.__config)) # type: ignore[arg-type]
+            request.add_message(_PlainMessage(rejection_text(reasons), self.__config)) # type: ignore[arg-type]
+            if attempt == 1 and data is None and client.reply_end and client.reply_end.cause == ReplyCause.LIMIT:
+                raise NoAnswer(f"The {self.__model_name} did not finish its answer. {self.__why(client.reply_end)}")
+        raise AnswerRejected(f"The answers of the {self.__model_name} could not be used. {' '.join(reasons)}")
+
+    def __needed_client(self) -> StoryClient:
+        if self.__client is None:
+            raise NoAnswer(f"The {self.__model_name} could not be started. Check its service, its model and the key for the service on the Large Language Model tab.")
+        return self.__client
+
+    def __call(self, client: StoryClient, request: message_thread) -> str:
+        started_at = time.time()
+        try:
+            answer = client.request_call(request, topic_log=log)
+        except Exception as e:
+            log.error(f"The request to the {self.__model_name} failed: {e}")
+            raise NoAnswer(f"The {self.__model_name} did not answer: {str(e).strip()[:300]}") from e
+        finally:
+            timings_log.debug(f"{self.__model_name} request took {time.time() - started_at:.2f} seconds")
+        if not answer or not answer.strip():
+            raise NoAnswer(f"The {self.__model_name} sent an empty answer. {self.__why(client.reply_end)}")
+        return answer
+
+    def __why(self, end: ReplyEnd | None) -> str:
+        """Why an answer was empty or cut off, and what the player can do"""
+        cause = end.cause if end else ReplyCause.UNKNOWN
+        if end and cause == ReplyCause.LIMIT:
+            limit = f"of {end.limit:,} tokens " if end.limit else ""
+            return (f"It used up its limit {limit}for thinking and writing. Set a higher max_tokens: in the profile of its model on the Model Profiles tab, "
+                    f"or in {self.__model_name} LLM Parameters if it uses no profile. World Stories needs about 32,000.")
+        if cause == ReplyCause.FILTER:
+            return "The content filter of its service blocked it. Another model may write it."
+        if cause == ReplyCause.RATE_LIMIT:
+            return "Its service takes no more requests from you right now. You may have reached the limit of a free model."
+        if end and cause == ReplyCause.ERROR:
+            return f"Its service reported an error{f': {end.error}' if end.error else ''}."
+        return "Its service gave no reason. If it happens again, try another model or service."

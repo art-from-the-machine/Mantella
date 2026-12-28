@@ -106,6 +106,9 @@ PROMPT_MODELS: dict[str, IModelRule] = {
     "vision_prompt": Switched("custom_vision_model", ModelSetting("vision_model"), NotSent()),
     "advanced_actions_prompt": Switched("advanced_actions_own_model", ModelSetting("advanced_actions_model"), NotSent()),
     "proofread_prompt": Switched("proofread", ModelSetting("proofread_model"), NotSent()),
+    "world_stories_creation_prompt": ModelSetting("world_stories_writer_model"), # Also sent while World Stories is off, by the buttons
+    "world_stories_step_prompt": ModelSetting("world_stories_writer_model"),
+    "world_stories_judge_prompt": ModelSetting("world_stories_judge_model"),
 }
 
 

@@ -1,5 +1,7 @@
+from src.llm.reply_end import ReplyCause
 from src.llm.client_base import ClientBase
 from src.llm.llm_model_list import LLMModelList
+from types import SimpleNamespace
 import pytest
 from src.config.config_loader import ConfigLoader
 import logging
@@ -529,3 +531,44 @@ def test_a_rate_limit_waits_only_without_fail_fast(fail_fast, waits):
     with patch.object(client, "generate_sync_client", return_value=sync_client), patch("src.llm.client_base.time.sleep") as sleep:
         assert client.request_call(_message()) is None
     assert sleep.called is waits
+    assert client.reply_end.cause == ReplyCause.RATE_LIMIT
+
+
+def _completion(content, finish_reason="stop", usage=None, **extra):
+    from openai.types.chat import ChatCompletion
+    choices = [{"index": 0, "finish_reason": finish_reason, "message": {"role": "assistant", "content": content}}]
+    return ChatCompletion.model_construct(**ChatCompletion.construct(id="1", choices=choices, created=1, model="m", object="chat.completion", usage=usage).__dict__, **extra)
+
+
+@pytest.mark.parametrize("completion, cause, in_log", [
+    (_completion(None, "length", {"completion_tokens": 10, "prompt_tokens": 5, "total_tokens": 15, "completion_tokens_details": {"reasoning_tokens": 9}}),
+     ReplyCause.LIMIT, "sent back no reply (finish reason: length; tokens used: 10, 9 of them for thinking; limit (max_tokens): 10)"),
+    (_completion("", "stop", {"completion_tokens": 10, "prompt_tokens": 5, "total_tokens": 15}), ReplyCause.LIMIT, "finish reason: stop; tokens used: 10;"),
+    (_completion(None, "content_filter"), ReplyCause.FILTER, "finish reason: content_filter;"),
+    (_completion("", "stop"), ReplyCause.COMPLETE, "finish reason: stop;"),
+    (_completion("", None), ReplyCause.UNKNOWN, "finish reason: none given;"),
+    (SimpleNamespace(choices=None, error={"message": "Provider is down", "code": 502}), ReplyCause.ERROR, "finish reason: none given; error: Provider is down;"),
+    (SimpleNamespace(choices=[]), ReplyCause.UNKNOWN, "finish reason: none given;"),
+])
+def test_an_empty_reply_says_why_in_the_log(completion, cause, in_log, caplog):
+    client = _local_client(keep_connection=False)
+    sync_client = _answering_sync_client()
+    sync_client.chat.completions.create.return_value = completion
+    with patch.object(client, "generate_sync_client", return_value=sync_client), caplog.at_level(logging.INFO):
+        assert client.request_call(_message()) is None
+    assert client.reply_end.cause == cause
+    assert in_log in caplog.text
+
+
+def test_how_a_reply_ended_belongs_to_the_last_request():
+    client = _local_client(keep_connection=False)
+    assert client.reply_end is None
+    sync_client = _answering_sync_client()
+    create = sync_client.chat.completions.create
+    with patch.object(client, "generate_sync_client", return_value=sync_client):
+        create.return_value = _completion("Hello", "length")
+        assert client.request_call(_message()) == "Hello" and client.reply_end.cause == ReplyCause.LIMIT
+        create.side_effect = ConnectionError("gone")
+        with pytest.raises(ConnectionError):
+            client.request_call(_message())
+        assert client.reply_end is None

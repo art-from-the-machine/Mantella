@@ -18,6 +18,7 @@ from src.config.definitions.game_definitions import GameEnum
 from src.quest_tags import history as quest_tag_history
 from src.quest_tags.conditions import CheckList
 from src.ui import tag_editor_files as files
+from src.ui.world_stories_page import start_story_messages
 from src.logs.log_topic import LogTopic
 from src.logs.topic_logger import get_topic_logger
 
@@ -838,6 +839,13 @@ def build_tag_editor_page(config: ConfigLoader):
             return text
         return show
 
+    def on_start_story(snapshot: Dict[str, Any]):
+        tag = snapshot.get("tag", "")
+        if not tag:
+            yield "Open a tag first."
+            return
+        yield from start_story_messages(config, tag=tag)
+
     def finished(handler, line):
         """`handler` with the time it finished at the start of its message in `line`, so saving twice gives two different
         messages and you can tell the second one went through. A result that says nothing there clears the working text"""
@@ -914,6 +922,9 @@ def build_tag_editor_page(config: ConfigLoader):
             # The NPCs who have the open tag
             with gr.Accordion(label="NPCs with this tag", open=False, visible=False, elem_id="tag-editor-npc-section", elem_classes="tag-editor-subsection") as npc_section:
                 npc_list = gr.Markdown(elem_id="tag-editor-npc-list")
+                with gr.Row(equal_height=True):
+                    start_story_btn = gr.Button("Start a Story with This Tag", variant="secondary", size="sm", scale=0, min_width=240)
+                    start_story_message = gr.Markdown() # World Stories: the main person and the others are drawn from the NPCs with the open tag
 
             outcome_boxes: List[gr.Text] = []
             outcome_labels: List[gr.Markdown] = []
@@ -982,6 +993,7 @@ def build_tag_editor_page(config: ConfigLoader):
             finished(handler, line), inputs=inputs, outputs=outputs, show_progress="hidden")
 
     form_inputs = [snapshot_state, *field_inputs]
+    start_story_btn.click(on_start_story, inputs=[snapshot_state], outputs=[start_story_message], show_progress="hidden", concurrency_limit=3)
     with_working_line(tag_dropdown.input, opening_text, [tag_dropdown], picker_message, on_pick, [tag_dropdown, *form_inputs])
     search_outputs = [search_results, search_result_rows, search_summary]
     search_btn.click(on_search, inputs=[search_box], outputs=search_outputs)

@@ -5,7 +5,7 @@ import os
 import re
 import time
 from types import SimpleNamespace
-from typing import Dict, List, Tuple
+from typing import Callable, Dict, List, Tuple
 from src.config.config_loader import ConfigLoader
 from src.config.definitions.prompt_definitions import PromptDefinitions
 from src.games.gameable import Gameable
@@ -25,6 +25,8 @@ from src.lorebook_manager import LorebookManager
 from src.prompt_profile_manager import PromptSectionError
 from src.prompt_label import label_prompt
 from src.bio_section_filter import apply_bio_section_filter, should_filter_memory_bios
+from src.remember.memory_files_lock import memory_files_lock
+from src.world_stories.story_mark import has_story_mark, strip_story_marks
 from src import utils
 
 log = get_topic_logger(LogTopic.MEMORIES)
@@ -42,29 +44,30 @@ _TS_MARKER_RE = re.compile(r'^ts=(\d+)$')
 
 
 def _strip_timestamp_markers(text: str) -> str:
-    """Remove all ``ts=<epoch>`` marker lines from *text*.
+    """Remove all ``ts=<epoch>`` marker lines from *text*, and the lines that say which story a memory comes from (World Stories).
 
     This is used to sanitise summary text before sending it to the LLM
     (both for new-summary generation and for resummarization).
     """
     return '\n'.join(
-        line for line in text.split('\n')
+        line for line in strip_story_marks(text).split('\n')
         if not _TS_MARKER_RE.match(line.strip())
     )
 
 
-# When a memory happened in the game, the line after the ``ts=`` marker: '[Day 256, 10 at night]'
-_DAY_STAMP_RE = re.compile(r'^\[Day (\d+), ([^\]]+)\]$')
+# When a memory happened in the game, the line after the ``ts=`` marker: '[Day 256, 10 at night]', or '[Day 256]' for a memory from a story
+_DAY_STAMP_RE = re.compile(r'^\[Day (\d+)(?:, ([^\]]+))?\]$')
 
 
 def _shape_day_stamp_lines(text: str, keep: bool, count_days: bool) -> str:
-    """The text with its day stamp lines kept as they are, turned into the time of day only ('[10 at night]'), or removed"""
+    """The text with its day stamp lines kept as they are, turned into the time of day only ('[10 at night]'), or removed.
+    A stamp without a time of day has nothing left to show without the day"""
     lines: List[str] = []
     for line in text.split('\n'):
         match = _DAY_STAMP_RE.match(line.strip())
         if not match:
             lines.append(line)
-        elif keep:
+        elif keep and (count_days or match.group(2)):
             lines.append(line.strip() if count_days else f"[{match.group(2)}]")
     return '\n'.join(lines).strip()
 
@@ -198,7 +201,7 @@ def build_merged_timeline(
       2. Timestamped items (summary blocks + dynamic tag events) —
          merge-sorted by timestamp ascending.
 
-    Timestamps are **stripped** from the output so the LLM never sees them.
+    Timestamps are **stripped** from the output so the LLM never sees them. So are the lines that say which story a memory comes from.
 
     Args:
         exclude_events: Optional list of ``(ts, text)`` tuples to omit from
@@ -232,7 +235,7 @@ def build_merged_timeline(
     for item in all_timestamped:
         parts.append(item[1])
 
-    return '\n'.join(parts)
+    return '\n'.join(strip_story_marks(part) for part in parts)
 
 
 def get_new_events(
@@ -244,13 +247,14 @@ def get_new_events(
     An event is considered *new* if its timestamp is strictly greater than
     the latest timestamped summary block.  If there are no timestamped
     summary blocks the baseline is ``0``, so all dynamic events qualify.
+    A memory from a story (World Stories) is no meeting, so it doesn't count.
 
     Returns a list of ``(timestamp, text)`` pairs sorted by timestamp.
     """
     if not dynamic_tag_events:
         return []
 
-    latest_summary_ts = max((ts for ts, _ in timestamped_summary_blocks), default=0)
+    latest_summary_ts = max((ts for ts, text in timestamped_summary_blocks if not has_story_mark(text)), default=0)
     return sorted(
         [(ts, text) for ts, text in dynamic_tag_events if ts > latest_summary_ts],
         key=lambda item: item[0],
@@ -1016,6 +1020,17 @@ class Summaries(Remembering):
     @utils.time_it
     def __append_new_conversation_summary(self, new_summary: str, npc: Character, world_id: str, save_timestamp: int | None = None,
                                           day_stamp: str | None = None):
+        with memory_files_lock: # World Stories can add to the same file
+            conversation_summary_file, conversation_summaries = self.__add_summary_to_file(new_summary, npc, world_id, save_timestamp, day_stamp)
+
+        def is_unchanged() -> bool:
+            with open(conversation_summary_file, 'r', encoding='utf-8') as f:
+                return f.read() == conversation_summaries
+
+        self.__shorten_if_too_long(npc, conversation_summary_file, conversation_summaries, is_unchanged)
+
+    def __add_summary_to_file(self, new_summary: str, npc: Character, world_id: str, save_timestamp: int | None, day_stamp: str | None) -> tuple[str, str]:
+        """Returns the path of the memory file, and everything that is in it now"""
         # if this is not the first conversation
         conversation_summary_file = self.__get_latest_conversation_summary_file_path(npc, world_id,False)
         if os.path.exists(conversation_summary_file):
@@ -1057,8 +1072,14 @@ class Summaries(Remembering):
                 f.write(conversation_summaries)
         else:
             conversation_summaries = previous_conversation_summaries
-            
+        return conversation_summary_file, conversation_summaries
 
+    def __shorten_if_too_long(self, npc: Character, conversation_summary_file: str, conversation_summaries: str, may_save: Callable[[], bool]) -> None:
+        """Turns the memories into a shorter text in a new file once they have reached the player's 'Shorten memories at'
+
+        Args:
+            may_save: asked when the shorter text has arrived. False throws it away, as the memories have changed in the meantime
+        """
         summary_limit = round(self.__summary_client.token_limit * self.__config.conversation_room.shorten_memories, 0) # the player's 'Shorten memories at'
 
         count_tokens_summaries = self.__summary_client.get_count_tokens(conversation_summaries)
@@ -1093,7 +1114,7 @@ class Summaries(Remembering):
                         )
                     except PromptSectionError as e:
                         log.error(str(e))
-                        return ""
+                        return
                     # Searched after the shared sections are expanded, so variables used only inside a section are searched too
                     lorebook_text = self.__build_lorebook_text_for_prompt(
                         resummarize_template,
@@ -1116,6 +1137,9 @@ class Summaries(Remembering):
                     time.sleep(5)
                     continue
 
+            if not long_conversation_summary.strip():
+                log.error(f"The memories of {npc.name} could not be shortened, so they stay as they are until something is added to them again")
+                return
             # Split the file path and increment the number by 1
             base_directory, filename = os.path.split(conversation_summary_file)
             file_prefix, old_number = filename.rsplit('_', 1)
@@ -1123,9 +1147,49 @@ class Summaries(Remembering):
             new_number = int(old_number) + 1
             new_conversation_summary_file = os.path.join(base_directory, f"{file_prefix}_{new_number}.txt")
 
-            with open(new_conversation_summary_file, 'w', encoding='utf-8') as f:
-                f.write(long_conversation_summary)
+            with memory_files_lock:
+                if not may_save():
+                    log.info(f"The memories of {npc.name} have changed while they were being shortened, so they are shortened another time")
+                    return
+                with open(new_conversation_summary_file, 'w', encoding='utf-8') as f:
+                    f.write(long_conversation_summary)
 
+
+    # --- World Stories ---
+
+    def get_memories_for_story(self, name: str, ref_id: str, world_id: str, dynamic_events: List[Tuple[int, str]], extra_entries: List[Tuple[int, str]],
+                               is_left_out: Callable[[str], bool]) -> str:
+        """Everything somebody remembers, as in a conversation, except that every memory shows its day. World Stories needs the days to
+        see what has happened since the last step
+
+        Args:
+            dynamic_events: the quest updates this person knows about
+            extra_entries: (real time, text) of memories that are not in the file yet
+            is_left_out: whether a memory, by its whole text, is left out
+        """
+        person = SimpleNamespace(name=name, ref_id=ref_id, is_player_character=False)
+        legacy_blocks: List[str] = []
+        timestamped_blocks: List[Tuple[int, str]] = []
+        path = self.__get_latest_conversation_summary_file_path(person, world_id, False)
+        if os.path.exists(path):
+            with open(path, 'r', encoding='utf-8') as f:
+                legacy_blocks, timestamped_blocks = parse_summary_blocks(f.read())
+        legacy_blocks = [block for block in legacy_blocks if not is_left_out(block)]
+        timestamped_blocks = [block for block in timestamped_blocks if not is_left_out(block[1])] + list(extra_entries)
+        legacy_blocks, timestamped_blocks = shape_day_stamps(legacy_blocks, timestamped_blocks, show=True, count_days=True, latest_only=False)
+        return build_memory_text(legacy_blocks, timestamped_blocks, dynamic_events, dedupe_legacy=True,
+                                 heard_entries=self.__get_heard_entries(person, world_id, False))
+
+    def shorten_memories_if_too_long(self, name: str, path: str, may_save: Callable[[], bool]) -> None:
+        """After an entry from a story was added to the memory file at path, as after every summary"""
+        with open(path, 'r', encoding='utf-8') as f:
+            text = f.read()
+
+        def is_unchanged() -> bool:
+            with open(path, 'r', encoding='utf-8') as f:
+                return may_save() and f.read() == text
+
+        self.__shorten_if_too_long(SimpleNamespace(name=name), path, text, is_unchanged)
 
     @utils.time_it
     def summarize_conversation(self, text_to_summarize: str, prompt: str, what: str = "Summary", result_name: str = "Conversation summary") -> str:

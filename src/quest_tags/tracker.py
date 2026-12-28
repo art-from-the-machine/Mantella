@@ -28,6 +28,7 @@ class QuestTagTracker:
     MOMENT_START = "found at conversation start"
     MOMENT_CATCHUP = "found in catch-up"
     MOMENT_PLAYER_INPUT = "player input"
+    MOMENT_WORLD_STORIES = "found in the daily check of World Stories"
 
     def __init__(self):
         self.__logged_once: set[str] = set()  # Messages that are only logged once per session

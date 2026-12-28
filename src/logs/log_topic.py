@@ -49,6 +49,9 @@ class LogTopic(Enum):
                 "Summaries, private thoughts and personal reflections being saved.",
                 "The whole request, with the conversation they were written from, and the LLM's reply as it came back.",
                 "The prompt sent to the LLM for each one, and the text that came back.")
+    WORLD_STORIES = ("world_stories", "World Stories", _GREEN, LogDetail.SHORT,
+                     "Who a new story is about, each request that is sent, which story began or got a step, and what went wrong.",
+                     "Also what happens in each story, what the judge liked and fixed, why a version was left out, and the whole requests and answers.")
     QUEST_TAGS = ("quest_tags", "Quest tags", _YELLOW + _DIM, LogDetail.SHORT,
                   "A quest outcome changing (like who holds Whiterun), and whether NPCs were told.",
                   "Quest conditions the game couldn't check, and other details.")

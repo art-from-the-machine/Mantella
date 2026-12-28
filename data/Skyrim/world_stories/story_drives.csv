@@ -1,0 +1,29 @@
+id,name,sentence
+money,Money,"They need it, owe it, or want more of it."
+affection,Affection,"There is somebody they care about, miss, or want to be closer to."
+sex,Sex,"They desire somebody, or want to be desired."
+pride,Pride,"They cannot bear to look small, or want to be respected."
+reputation,Reputation,"They want to earn, protect or repair their reputation, or destroy somebody else's."
+fear,Fear,"Something threatens them, or somebody they care about."
+secret,Secret,"They are hiding something, and it drives what they do."
+guilt,Guilt,"They did something wrong, and it does not leave them alone."
+envy,Envy,"Somebody else has something they feel they earned themselves, such as praise, luck, an advantage, a better life or love, and they want to match or undercut it."
+anger,Anger,"Somebody has just wronged them, and they will not let it go."
+resentment,Resentment,"Something from long ago still hurts, and they have never forgiven it."
+loyalty,Loyalty,"They stand by a person or a group, even when it costs them something."
+curiosity,Curiosity,"There is something they have to know, find out or experience, even if it is none of their business."
+ambition,Ambition,They want to become more than they are now.
+politics,Politics,"They disagree with how things are run, and want to talk about it, convince somebody or change it. If they have power themselves, they may want to do good with it, use it for their own benefit, or scheme against their rivals."
+restlessness,Restlessness,"They are tired of their life as it is, and something has to change."
+adventure,Adventure,They crave adventure and new experiences.
+sadness,Sadness,"They have lost somebody or something and cannot get over it, or they are just in a bad mood."
+honor,Honor,They will do something for honor defined by themselves.
+gratitude,Gratitude,"Somebody did right by them, and they want to pay it back."
+loneliness,Loneliness,"They feel alone and want company, attention, or somebody who understands them."
+suspicion,Suspicion,"They think somebody is lying or up to something, and want to figure it out."
+rivalry,Rivalry,"They want to outdo or defeat somebody, or prove they are the better one."
+obsession,Obsession,"One person, thing, or idea has taken hold of them, and they cannot let it go."
+compassion,Compassion,They see somebody struggling and cannot bring themselves to look away.
+mischief,Mischief,"They want to stir things up, test a boundary, or see what happens."
+obedience,Obedience,"They feel bound to follow an order, a rule, or somebody in charge."
+boredom,Boredom,"Their days feel dull and uneventful, so they look for something to occupy or amuse them."
