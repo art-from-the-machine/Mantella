@@ -44,7 +44,8 @@ _TS_MARKER_RE = re.compile(r'^ts=(\d+)$')
 
 
 def _strip_timestamp_markers(text: str) -> str:
-    """Remove all ``ts=<epoch>`` marker lines from *text*, and the lines that say which story a memory comes from (World Stories).
+    """Remove all ``ts=<epoch>`` marker lines from *text*, and the lines that say which story or event a memory comes from
+    (World Stories, World Events).
 
     This is used to sanitise summary text before sending it to the LLM
     (both for new-summary generation and for resummarization).
@@ -55,7 +56,7 @@ def _strip_timestamp_markers(text: str) -> str:
     )
 
 
-# When a memory happened in the game, the line after the ``ts=`` marker: '[Day 256, 10 at night]', or '[Day 256]' for a memory from a story
+# When a memory happened in the game, the line after the ``ts=`` marker: '[Day 256, 10 at night]', or '[Day 256]' for a memory from a story or an event
 _DAY_STAMP_RE = re.compile(r'^\[Day (\d+)(?:, ([^\]]+))?\]$')
 
 
@@ -247,7 +248,7 @@ def get_new_events(
     An event is considered *new* if its timestamp is strictly greater than
     the latest timestamped summary block.  If there are no timestamped
     summary blocks the baseline is ``0``, so all dynamic events qualify.
-    A memory from a story (World Stories) is no meeting, so it doesn't count.
+    A memory from a story or an event (World Stories, World Events) is no meeting, so it doesn't count.
 
     Returns a list of ``(timestamp, text)`` pairs sorted by timestamp.
     """
@@ -1155,7 +1156,7 @@ class Summaries(Remembering):
                     f.write(long_conversation_summary)
 
 
-    # --- World Stories ---
+    # --- World Stories and World Events ---
 
     def get_memories_for_story(self, name: str, ref_id: str, world_id: str, dynamic_events: List[Tuple[int, str]], extra_entries: List[Tuple[int, str]],
                                is_left_out: Callable[[str], bool]) -> str:

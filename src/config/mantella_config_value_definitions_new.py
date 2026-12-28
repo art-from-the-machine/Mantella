@@ -21,7 +21,7 @@ from src.config.definitions.stt_definitions import PAGE_DESCRIPTION as STT_PAGE_
 from src.stt_backends.presets import MOONSHINE_CHOICE, PARAKEET_CHOICE, PRESETS, WHISPER_CHOICE
 from src.config.definitions.tts_definitions import TTSDefinitions, SERVICE_VOLUMES, PIPER_PART, POCKET_TTS_GROUP, SPEED_PART, XTTS_PART, XVASYNTH_PART
 from src.config.definitions.vision_definitions import VisionDefinitions
-from src.config.definitions.world_definitions import WORLD_PAGE, WorldDefinitions
+from src.config.definitions.world_definitions import WORLD_PAGE, WorldDefinitions, WorldEventsDefinitions
 from src.config.definitions.model_profile_definitions import ModelProfileDefinitions
 import sys
 
@@ -183,8 +183,9 @@ class MantellaConfigValueDefinitionsNew:
         # (key, label, can use the Summary model instead). The NPC Event Generator and the Fallback always use their own model
         memory_tasks = [("thoughts", "Private Thoughts", True), ("reflection", "Personal Reflection", True), ("npc_event", "NPC Event Generator", False), ("fallback", "Fallback", False),
                         ("advanced_actions", "Advanced Actions", False), (LLMDefinitions.PROOFREAD_KEY, LLMDefinitions.PROOFREAD_LABEL, False),
-                        (WorldDefinitions.WRITER_KEY, WorldDefinitions.WRITER_LABEL, False), (WorldDefinitions.JUDGE_KEY, WorldDefinitions.JUDGE_LABEL, False)]
-        world_story_keys = (WorldDefinitions.WRITER_KEY, WorldDefinitions.JUDGE_KEY)
+                        (WorldDefinitions.WRITER_KEY, WorldDefinitions.WRITER_LABEL, False), (WorldDefinitions.JUDGE_KEY, WorldDefinitions.JUDGE_LABEL, False),
+                        (WorldEventsDefinitions.WRITER_KEY, WorldEventsDefinitions.WRITER_LABEL, False), (WorldEventsDefinitions.JUDGE_KEY, WorldEventsDefinitions.JUDGE_LABEL, False)]
+        world_definitions = {key: definitions for definitions in (WorldDefinitions, WorldEventsDefinitions) for key in (definitions.WRITER_KEY, definitions.JUDGE_KEY)}
         for key, label, has_summary_option in memory_tasks:
             if has_summary_option:
                 llm_category.add_config_value(LLMDefinitions.get_memory_task_use_summary_model_config_value(key, label))
@@ -198,8 +199,8 @@ class MantellaConfigValueDefinitionsNew:
                 llm_category.add_config_value(LLMDefinitions.get_memory_task_model_config_value(key, label, has_summary_option, ADVANCED_ACTIONS_DEFAULT_MODEL))
             elif key == LLMDefinitions.PROOFREAD_KEY: # A fast one, as the NPCs wait for it
                 llm_category.add_config_value(LLMDefinitions.get_memory_task_model_config_value(key, label, has_summary_option, LLMDefinitions.PROOFREAD_DEFAULT_MODEL, LLMDefinitions.PROOFREAD_MODEL_NOTE))
-            elif key in world_story_keys:
-                llm_category.add_config_value(LLMDefinitions.get_memory_task_model_config_value(key, label, has_summary_option, WorldDefinitions.DEFAULT_MODEL, WorldDefinitions.model_note(key)))
+            elif key in world_definitions:
+                llm_category.add_config_value(LLMDefinitions.get_memory_task_model_config_value(key, label, has_summary_option, note=world_definitions[key].model_note(key)))
             else:
                 llm_category.add_config_value(LLMDefinitions.get_memory_task_model_config_value(key, label, has_summary_option))
         llm_category.add_config_value(LLMDefinitions.get_max_response_sentences_single_config_value())
@@ -209,7 +210,7 @@ class MantellaConfigValueDefinitionsNew:
         llm_category.add_config_value(LLMDefinitions.get_game_master_llm_params_config_value())
         llm_category.add_config_value(LLMDefinitions.get_summary_llm_params_config_value())
         for key, label, has_summary_option in memory_tasks:
-            default_params = LLMDefinitions.PROOFREAD_DEFAULT_PARAMS if key == LLMDefinitions.PROOFREAD_KEY else WorldDefinitions.DEFAULT_PARAMS if key in world_story_keys else None
+            default_params = LLMDefinitions.PROOFREAD_DEFAULT_PARAMS if key == LLMDefinitions.PROOFREAD_KEY else world_definitions[key].DEFAULT_PARAMS if key in world_definitions else None
             llm_category.add_config_value(LLMDefinitions.get_memory_task_llm_params_config_value(key, label, has_summary_option, default_params))
         
         
@@ -440,6 +441,8 @@ class MantellaConfigValueDefinitionsNew:
         prompts_category.add_config_value(PromptDefinitions.get_proofread_prompt_config_value())
         for world_stories_prompt in PromptDefinitions.get_world_stories_prompt_config_values():
             prompts_category.add_config_value(world_stories_prompt)
+        for world_events_prompt in PromptDefinitions.get_world_events_prompt_config_values():
+            prompts_category.add_config_value(world_events_prompt)
         prompts_category.add_config_value(PromptDefinitions.get_radiant_start_prompt_config_value())
         prompts_category.add_config_value(PromptDefinitions.get_radiant_end_prompt_config_value())
         prompts_category.add_config_value(PromptDefinitions.get_decensor_handshake_prompt_config_value())
@@ -462,6 +465,12 @@ class MantellaConfigValueDefinitionsNew:
         for world_value in WorldDefinitions.get_config_values():
             world_category.add_config_value(world_value)
         result.add_base_group(world_category)
+
+        world_events_category = ConfigValueGroup(WorldEventsDefinitions.GROUP, WorldEventsDefinitions.GROUP, WorldEventsDefinitions.PAGE_DESCRIPTION, on_value_change_callback,
+                                                 page=WORLD_PAGE) # Not a tab of its own: below World Stories
+        for world_event_value in WorldEventsDefinitions.get_config_values():
+            world_events_category.add_config_value(world_event_value)
+        result.add_base_group(world_events_category)
 
         other_category = ConfigValueGroup("Other", "Other", "Other settings.", on_value_change_callback)
         other_category.add_config_value(OtherDefinitions.get_automatic_greeting_config_value())

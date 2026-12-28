@@ -268,7 +268,7 @@
     scrollbar-color: var(--border-color-primary) transparent;
 }
 
-/* World tab, the list of stories: a long tag has no spaces, so it may break anywhere instead of being cut off */
+/* World tab, the lists of stories and events: a long tag has no spaces, so it may break anywhere instead of being cut off */
 .mantella-stories-table td {
     overflow-wrap: anywhere;
 }

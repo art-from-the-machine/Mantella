@@ -31,7 +31,8 @@ class EditableList(Generic[T]):
     """Reads the file again each time, so a file changed by hand counts from the next story on. Subclasses say what one line is,
     and which changes would leave too little"""
     KIND = "entry" # For the texts the player sees
-    FILE_NAME = ""
+    FILE_NAME = "" # The player's own file
+    SHIPPED_FILE_NAME = "" # The file that comes with Mantella, if it has another name
     TEXT_FIELDS: tuple[str, ...] = ("name", "sentence") # The fields the player can change, with the names of the columns
 
     def __init__(self, tables: StoryTables):
@@ -147,7 +148,7 @@ class EditableList(Generic[T]):
 
     def __shipped_rows(self) -> dict[str, Row]:
         """A mod's line replaces Mantella's own with the same identifier"""
-        return {row["id"]: row for row in self.__tables.shipped(self.FILE_NAME) if row.get("id") and row.get("name") and row.get("sentence")}
+        return {row["id"]: row for row in self.__tables.shipped(self.SHIPPED_FILE_NAME or self.FILE_NAME) if row.get("id") and row.get("name") and row.get("sentence")}
 
     def __personal_rows(self) -> dict[str, Row]:
         return {row["id"]: row for row in self.__tables.personal(self.FILE_NAME) if row.get("id")}

@@ -51,8 +51,9 @@ ACTIONS = "actions"
 BIO_EDITOR = "bio-editor"
 PROOFREAD = "proofreading" # Proofread What You Said
 WORLD_STORIES = "world-stories" # The Writer and the Judge
+WORLD_EVENTS = "world-events" # The same two of World Events
 FEATURES = (CONVERSATION, GROUP_CONVERSATION, VISION, SUMMARIES, THOUGHTS, REFLECTIONS, GAME_MASTER, NPC_EVENTS, FALLBACK, ACTIONS, BIO_EDITOR, PROOFREAD,
-            WORLD_STORIES)
+            WORLD_STORIES, WORLD_EVENTS)
 
 # Speech-to-text: Player2's Whisper-style address, and its one model
 STT_PATH = "/stt/whisper/audio/transcriptions"

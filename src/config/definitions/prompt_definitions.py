@@ -1,6 +1,7 @@
 
 import re
 from regex import Regex
+from src.config.definitions.world_event_prompts import EVENT_CREATION_PROMPT, EVENT_JUDGE_PROMPT
 from src.config.definitions.world_story_prompts import CREATION_PROMPT, JUDGE_PROMPT, STEP_PROMPT
 from src.config.types.config_value import ConfigValue
 from src.config.types.config_value_string import ConfigValueString
@@ -158,6 +159,10 @@ class PromptDefinitions:
     ALLOWED_PROMPT_VARIABLES_WORLD_STORIES_STEP = ["player_name", "step_number", "last_step", "last_day", "this_day", "days_since", "result", "story", "steps", "changes",
                                                    "people", "possible_new_people", "unavailable_people", "language"]
     ALLOWED_PROMPT_VARIABLES_WORLD_STORIES_JUDGE = ["task", "story_so_far", "versions", "people", "language"]
+
+    # World Events: the Writer's prompt, and the Judge's
+    ALLOWED_PROMPT_VARIABLES_WORLD_EVENTS_CREATION = ["player_name", "main_person", "main_person_bio", "drives", "people", "most_people", "unavailable_people", "language"]
+    ALLOWED_PROMPT_VARIABLES_WORLD_EVENTS_JUDGE = ["task", "versions", "people", "language"]
 
     # The prompts of the Game Master that decides who speaks next. Their {bios_and_summaries} always has each NPC's private thoughts, also with one NPC
     GAME_MASTER_PROMPT_TYPES = ("skyrim_game_master_prompt",)
@@ -1619,6 +1624,21 @@ Reply with the proofread text only, with no quotes and nothing before or after i
         return values
 
     @staticmethod
+    def get_world_events_prompt_config_values() -> list[ConfigValue]:
+        """World Events: the prompt for an event, and for picking the best version"""
+        answer_format = "What the answer has to look like is added after the prompt automatically."
+        values: list[ConfigValue] = []
+        for identifier, name, text, allowed, description in (
+            ("world_events_creation_prompt", "World Events: New Event Prompt", EVENT_CREATION_PROMPT, PromptDefinitions.ALLOWED_PROMPT_VARIABLES_WORLD_EVENTS_CREATION,
+             "Asks the World Events Writer for three different events about one person, each of which begins and ends on the same day."),
+            ("world_events_judge_prompt", "World Events: Judge Prompt", EVENT_JUDGE_PROMPT, PromptDefinitions.ALLOWED_PROMPT_VARIABLES_WORLD_EVENTS_JUDGE,
+             "Asks the World Events Judge to pick the best of the three versions, fix what doesn't make sense in it, and write what everybody remembers."),
+        ):
+            values.append(ConfigValueString(identifier, name, f"{description}\n{answer_format} The language model copies ideas it is given, so describe what an event needs in broad words.",
+                                            text, [PromptDefinitions.PromptChecker(allowed, identifier)]))
+        return values
+
+    @staticmethod
     def get_radiant_start_prompt_config_value() -> ConfigValue:
         radiant_start_prompt_description = """Deprecated: NPC Event is the new radiant conversation. Turn it on in the MCM, Events page.
                                         Once a radiant conversation has started and the radiant prompt has been passed to the LLM, the below text is passed in replace of the player response.
@@ -1680,6 +1700,8 @@ Reply with the proofread text only, with no quotes and nothing before or after i
             ("world_stories_creation_prompt", "World Stories: New Story Prompt", PromptDefinitions.ALLOWED_PROMPT_VARIABLES_WORLD_STORIES_CREATION),
             ("world_stories_step_prompt", "World Stories: Next Step Prompt", PromptDefinitions.ALLOWED_PROMPT_VARIABLES_WORLD_STORIES_STEP),
             ("world_stories_judge_prompt", "World Stories: Judge Prompt", PromptDefinitions.ALLOWED_PROMPT_VARIABLES_WORLD_STORIES_JUDGE),
+            ("world_events_creation_prompt", "World Events: New Event Prompt", PromptDefinitions.ALLOWED_PROMPT_VARIABLES_WORLD_EVENTS_CREATION),
+            ("world_events_judge_prompt", "World Events: Judge Prompt", PromptDefinitions.ALLOWED_PROMPT_VARIABLES_WORLD_EVENTS_JUDGE),
             ("radiant_start_prompt", "Radiant Start Prompt (deprecated)", []),
             ("radiant_end_prompt", "Radiant End Prompt (deprecated)", []),
             ("decensor_handshake_prompt", "Decensor Handshake Prompt", []),
@@ -1832,6 +1854,14 @@ Reply with the proofread text only, with no quotes and nothing before or after i
             "Compares the three versions of a new story or of a step, picks the best one, fixes what doesn't make sense in it, and writes what everybody in it remembers.",
             "Right after the three versions have been written.",
             "Enable World Stories on (World tab)."),
+        "world_events_creation_prompt": (
+            "Invents three different events about one person, each of which begins and ends on the same day. Only one of them is used.",
+            "When an event happens: once a day in the game if there is room for a new one, or with Start an Event on the World tab.",
+            "Enable World Events on (World tab)."),
+        "world_events_judge_prompt": (
+            "Compares the three versions of an event, picks the best one, fixes what doesn't make sense in it, and writes what everybody in it remembers.",
+            "Right after the three versions have been written.",
+            "Enable World Events on (World tab)."),
         "decensor_assistant_prompt": (
             "A message written as if the AI had already agreed to stay in character, which makes it less likely to refuse.",
             "With every NPC reply in any conversation. Decensor Assistant Placement sets where it goes.",
@@ -2025,6 +2055,16 @@ Reply with the proofread text only, with no quotes and nothing before or after i
                     "- `{story_so_far}`: what the story is about, and everything that has happened in it\n"
                     "- `{versions}`: the versions to pick from\n"
                     "- `{people}`: everybody in the story and in the versions, with their whole bio and everything they remember")
+        if prompt_type == "world_events_creation_prompt":
+            return ("- `{main_person}`, `{main_person_bio}`: the name of the main person, and their whole bio with everything they remember\n"
+                    "- `{people}`: the same for everybody who is suggested besides them\n"
+                    "- `{most_people}`: the number from People Suggested for an Event (World tab)\n"
+                    "- `{unavailable_people}`: the names of those who can't take part, for example because they travel with you, are dead or are in another event on this day\n"
+                    "- `{drives}`: the three drives that were drawn, each with what it means")
+        if prompt_type == "world_events_judge_prompt":
+            return ("- `{task}`: what was asked for, for example \"an event about Ysolda, which begins and ends today\"\n"
+                    "- `{versions}`: the versions to pick from\n"
+                    "- `{people}`: the main person and everybody in the versions, with their whole bio and everything they remember")
         return ""
 
     @staticmethod

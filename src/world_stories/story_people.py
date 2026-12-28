@@ -3,7 +3,7 @@ import random
 import re
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Callable, Iterable, Protocol
+from typing import Any, Callable, Iterable, Protocol, Sequence
 
 import pandas as pd
 
@@ -63,6 +63,9 @@ class Problem(Enum):
     FOLLOWER = ("they are traveling with the player", "is traveling with you")
     IN_CONVERSATION = ("they cannot take part right now", "is in a conversation right now")
     IN_A_STORY = ("they are part of another story", "is already in a story")
+    # World Events
+    LEFT_OUT_OF_EVENTS = ("they cannot take part", "is on the list People to Leave Out of Events")
+    IN_AN_EVENT = ("they are part of another event on the same day", "is already in an event on this day")
 
     def for_model(self, name: str) -> str:
         return f"{name} takes part, but {self.value[0]}. Use somebody else."
@@ -217,17 +220,33 @@ class _PeopleList:
         return ids is not None and ("" in ids or not person.base_id or person.base_id in ids)
 
 
+class TakesPart(Protocol):
+    """A story, or an event as World Events sees it: who is in it, and whether they are busy with it"""
+    @property
+    def number(self) -> int: ...
+    @property
+    def title(self) -> str: ...
+    @property
+    def main(self) -> PersonRef: ...
+    def people(self) -> list[PersonRef]: ...
+    def is_over(self) -> bool: ...
+    def end_day(self) -> int | None: ...
+
+
 @dataclass
 class StoryFacts:
     """What the raffle has to know about the playthrough. Read each time, so it is never out of date"""
     day: int
     answers: dict[str, Answer]
-    stories: list[Story]
+    stories: Sequence[TakesPart]
     leave_out: list[str] = field(default_factory=list)
     want: list[str] = field(default_factory=list)
     dead_by_quest_tags: set[str] = field(default_factory=set) # Base identifiers
     in_conversation: Callable[[PersonRef, str], bool] | None = None # (person, name in the game) -> whether they stay out, as they are in the conversation that is running
     names: NamesInGame = field(default_factory=NamesInGame)
+    busy: Problem = Problem.IN_A_STORY # What is wrong with somebody who is part of a running story
+    left_out: Problem = Problem.LEFT_OUT
+    has_more_tickets: bool = True # Whether those from a story that has ended are more likely to be drawn
 
 
 class StoryPeople:
@@ -337,10 +356,14 @@ class StoryPeople:
         answer = self.answer(character.person)
         return character.is_under_eighteen or bool(answer and answer.is_child)
 
+    @property
+    def left_out_problem(self) -> Problem:
+        return self.__facts.left_out
+
     def is_left_out(self, person: PersonRef) -> bool:
         return clean_name(person.name) in self.__left_out
 
-    def story_of(self, person: PersonRef, except_story: int | None = None) -> Story | None:
+    def story_of(self, person: PersonRef, except_story: int | None = None) -> TakesPart | None:
         """The running story this person is part of. One whose steps are waiting for their day counts as running"""
         return next((story for story in self.__facts.stories if story.number != except_story and not story.is_over() and is_among(person, story.people())), None)
 
@@ -364,9 +387,9 @@ class StoryPeople:
         if self.is_under_eighteen(character):
             return Problem.UNDER_EIGHTEEN
         if self.is_left_out(character.person):
-            return Problem.LEFT_OUT
+            return self.left_out_problem
         if self.story_of(character.person, except_story):
-            return Problem.IN_A_STORY
+            return self.__facts.busy
         problem = self.problem_in_game(character.person)
         if problem:
             return problem
@@ -399,7 +422,7 @@ class StoryPeople:
 
     def explain(self, character: Character, problem: Problem, except_story: int | None = None) -> str:
         """For the player: "Ysolda is already in a story: The Silver Bowl." """
-        story = self.story_of(character.person, except_story) if problem == Problem.IN_A_STORY else None
+        story = self.story_of(character.person, except_story) if problem == self.__facts.busy else None
         return problem.for_player(character.name, f": {story.title}" if story else "")
 
     def is_worth_asking(self, character: Character) -> bool:
@@ -416,6 +439,8 @@ class StoryPeople:
     # --- The raffle ---
 
     def tickets(self, character: Character) -> int:
+        if not self.__facts.has_more_tickets:
+            return TICKETS
         ended = [story.end_day() for story in self.__facts.stories if is_among(character.person, story.people())]
         return TICKETS_AFTER_A_STORY if any(day is not None and self.__facts.day - day <= DAYS_WITH_MORE_TICKETS for day in ended) else TICKETS
 
@@ -486,7 +511,7 @@ class StoryPeople:
         names: list[str] = []
         for character in self.__characters:
             problem = self.problem_with(character, except_story)
-            if problem in (Problem.FOLLOWER, Problem.IN_A_STORY, Problem.IN_CONVERSATION) or (problem in (Problem.DEAD, Problem.UNDER_EIGHTEEN, Problem.LEFT_OUT) and hold in character.holds):
+            if problem in (Problem.FOLLOWER, self.__facts.busy, Problem.IN_CONVERSATION) or (problem in (Problem.DEAD, Problem.UNDER_EIGHTEEN, self.__facts.left_out) and hold in character.holds):
                 names.append(character.name)
         in_other_stories = [person.name for story in self.__facts.stories if story.number != except_story and not story.is_over() for person in story.people()]
         return list(dict.fromkeys(names + in_other_stories))

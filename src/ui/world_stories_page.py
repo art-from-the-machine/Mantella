@@ -14,6 +14,7 @@ from src.logs.log_topic import LogTopic
 from src.logs.topic_logger import get_topic_logger
 from src.ui import world_stories_rows as rows
 from src.ui.bio_editor_memory_files import pick_world_id
+from src.world_stories.daily_work import DailyWork
 from src.world_stories.editable_list import ChangeRefused, EditableList
 from src.world_stories.story import PersonRef, Story
 from src.world_stories.story_dice import StepResults
@@ -46,9 +47,9 @@ def needed_world_stories(config: ConfigLoader) -> WorldStories:
     return world_stories
 
 
-def current_world_id(world_stories: WorldStories) -> str:
-    """The playthrough that was played last"""
-    return world_stories.last_world_id or pick_world_id(world_stories.context.game.conversation_folder_path)
+def current_world_id(feature: DailyWork) -> str:
+    """The playthrough that was played last. feature: World Stories or World Events"""
+    return feature.last_world_id or pick_world_id(feature.context.game.conversation_folder_path)
 
 
 def follow(job: Job) -> Iterator[str]:
@@ -220,14 +221,14 @@ class HomesSection:
 
     def build(self) -> tuple[Callable[[], str], gr.Markdown]:
         tags = HoldTags(self.__tables)
-        gr.Markdown("New stories begin in the hold where you are, with people who live there. Mantella knows where somebody lives from their tags. "
-                    "Type your own tags here, separated by commas. Everybody with one of them lives in this hold, and can be in a story together.")
+        gr.Markdown("New stories and events begin in the hold where you are, with people who live there. Mantella knows where somebody lives from their tags. "
+                    "Type your own tags here, separated by commas. Everybody with one of them lives in this hold, and can be in a story or an event together. This counts for both World Stories and World Events.")
         boxes = [gr.Text(value=", ".join(tags.own_tags_of(hold)), label=name, info="Already counted: " + ", ".join([hold, *tags.shipped_tags_of(hold)]), max_lines=2)
                  for hold, name in HOLD_NAMES.items()]
         with gr.Row():
             save = gr.Button("Save Your Tags", variant="primary", size="sm", scale=0, min_width=160)
             message = gr.Markdown()
-        gr.Markdown("#### People Without a Home Tag\nYou wrote their bio, but no tag says where they live, so no story begins with them by itself. Give them a tag from the lists above in the Bio Editor.")
+        gr.Markdown("#### People Without a Home Tag\nYou wrote their bio, but no tag says where they live, so no story or event begins with them by itself. Give them a tag from the lists above in the Bio Editor.")
         people = gr.Markdown(self.people_without_home())
         save.click(self.save, inputs=boxes, outputs=[message], show_progress="hidden").then(self.people_without_home, outputs=[people], show_progress="hidden")
         return self.people_without_home, people

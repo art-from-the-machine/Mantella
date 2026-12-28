@@ -10,11 +10,11 @@ NOTHING_YET = "Nothing yet. This is a new story."
 ENDING_SENTENCE = "Nothing is decided in advance. This is the ending, and it must follow from what has happened."
 NOBODY = "nobody"
 
-_FORMAT_START = ("## Answer Format\n"
-                 "Answer with one JSON object and nothing else. The text in each field below only explains what belongs there. Fill in every field with your own answer instead. "
-                 "Do not use double quotation marks inside the texts. Write the texts in {language}. ")
+FORMAT_START = ("## Answer Format\n"
+                "Answer with one JSON object and nothing else. The text in each field below only explains what belongs there. Fill in every field with your own answer instead. "
+                "Do not use double quotation marks inside the texts. Write the texts in {language}. ")
 
-CREATION_FORMAT = _FORMAT_START + """Leave the names of the fields, the people and the drives exactly as they are given.
+CREATION_FORMAT = FORMAT_START + """Leave the names of the fields, the people and the drives exactly as they are given.
 
 {"stories": [
  {"drive": "the drive of this story",
@@ -33,7 +33,7 @@ CREATION_FORMAT = _FORMAT_START + """Leave the names of the fields, the people a
  the story for the second drive, with the same fields,
  the story for the third drive, with the same fields]}"""
 
-STEP_FORMAT = _FORMAT_START + """Leave the names of the fields and the people exactly as they are given. For story_status, write one of the three given answers in English.
+STEP_FORMAT = FORMAT_START + """Leave the names of the fields and the people exactly as they are given. For story_status, write one of the three given answers in English.
 
 {"versions": [
  {"why_now": "what happened earlier that causes this step, who acts because of it, and what they hope to gain",
@@ -43,7 +43,7 @@ STEP_FORMAT = _FORMAT_START + """Leave the names of the fields and the people ex
  the second version, with the same fields,
  the third version, with the same fields]}"""
 
-JUDGE_FORMAT = _FORMAT_START + """Leave the names of the fields and the people exactly as they are given.
+JUDGE_FORMAT = FORMAT_START + """Leave the names of the fields and the people exactly as they are given.
 In fixed_version, write only the fields that you changed, with the same names as in the version you picked. The drive and the people stay the same. story_status can only change from goal reached to goal not reached, or the other way round. If nothing needs fixing, leave problems and fixed_version empty.
 
 {"pros_and_cons": [

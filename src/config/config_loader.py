@@ -53,7 +53,8 @@ SECRET_WORDS = ("key", "token", "password", "secret") # a setting whose identifi
 TOKEN_COUNT_SETTINGS = ("custom_token_count", "multi_npc_custom_token_count", "game_master_custom_token_count", "summary_custom_token_count",
                         "thoughts_custom_token_count", "reflection_custom_token_count", "npc_event_custom_token_count",
                         "fallback_custom_token_count", "advanced_actions_custom_token_count", "vision_custom_token_count",
-                        "world_stories_writer_custom_token_count", "world_stories_judge_custom_token_count")
+                        "world_stories_writer_custom_token_count", "world_stories_judge_custom_token_count",
+                        "world_events_writer_custom_token_count", "world_events_judge_custom_token_count")
 
 
 class ConfigLoader:
@@ -503,12 +504,38 @@ Summary LLM parameter list must follow the Python dictionary format: https://www
          self.world_stories_judge_llm, self.world_stories_judge_custom_token_count, self.world_stories_judge_llm_params) = \
             self.__read_memory_task_llm_settings("world_stories_judge", "World Stories Judge", has_summary_option=False)
 
+    def __apply_world_events_settings(self) -> None:
+        """World Events: its part of the World tab, and its two models. Nothing here is shared with World Stories"""
+        definitions = self.__definitions
+        self.world_events_enabled = definitions.get_bool_value("world_events_enabled")
+        self.world_events_at_once = definitions.get_int_value("world_events_at_once")
+        self.world_events_additional = definitions.get_int_value("world_events_additional")
+        self.world_events_new_per_day = definitions.get_int_value("world_events_new_per_day")
+        self.world_events_people = definitions.get_int_value("world_events_people")
+        self.world_events_days_shortest = definitions.get_int_value("world_events_days_shortest")
+        self.world_events_days_longest = definitions.get_int_value("world_events_days_longest")
+        self.world_events_pause_minutes = definitions.get_int_value("world_events_pause_minutes")
+        self.world_events_want = definitions.get_string_value("world_events_want")
+        self.world_events_leave_out = definitions.get_string_value("world_events_leave_out")
+        (_, self.apply_profile_world_events_writer, self.world_events_writer_llm_api,
+         self.world_events_writer_llm, self.world_events_writer_custom_token_count, self.world_events_writer_llm_params) = \
+            self.__read_memory_task_llm_settings("world_events_writer", "World Events Writer", has_summary_option=False)
+        (_, self.apply_profile_world_events_judge, self.world_events_judge_llm_api,
+         self.world_events_judge_llm, self.world_events_judge_custom_token_count, self.world_events_judge_llm_params) = \
+            self.__read_memory_task_llm_settings("world_events_judge", "World Events Judge", has_summary_option=False)
+
     def sync_world_stories_settings_from_definitions(self) -> None:
         """Refresh what World Stories reads (its settings, models and prompts) without clearing the config-changed flag.
 
         Used by the buttons for stories, which work without a request from the game that would load the changed settings.
         """
         self.__apply_world_stories_settings()
+        self.__apply_bio_section_filter_settings_from_definitions()
+        self.__apply_prompt_values()
+
+    def sync_world_events_settings_from_definitions(self) -> None:
+        """The same for the buttons for events"""
+        self.__apply_world_events_settings()
         self.__apply_bio_section_filter_settings_from_definitions()
         self.__apply_prompt_values()
 
@@ -878,6 +905,7 @@ Game Master LLM parameter list must follow the Python dictionary format: https:/
                 self.__read_memory_task_llm_settings("proofread", "Proofreading", has_summary_option=False)
 
             self.__apply_world_stories_settings()
+            self.__apply_world_events_settings()
 
             # Multi-NPC prompt content toggles
             self.multi_npc_bios_only = self.__definitions.get_bool_value("multi_npc_bios_only")
@@ -1092,6 +1120,8 @@ LLM parameter list must follow the Python dictionary format: https://www.w3schoo
         self.world_stories_creation_prompt = self.__overlay_prompt("world_stories_creation_prompt", self.__definitions.get_string_value("world_stories_creation_prompt"))
         self.world_stories_step_prompt = self.__overlay_prompt("world_stories_step_prompt", self.__definitions.get_string_value("world_stories_step_prompt"))
         self.world_stories_judge_prompt = self.__overlay_prompt("world_stories_judge_prompt", self.__definitions.get_string_value("world_stories_judge_prompt"))
+        self.world_events_creation_prompt = self.__overlay_prompt("world_events_creation_prompt", self.__definitions.get_string_value("world_events_creation_prompt"))
+        self.world_events_judge_prompt = self.__overlay_prompt("world_events_judge_prompt", self.__definitions.get_string_value("world_events_judge_prompt"))
         self.decensor_handshake_prompt = self.__overlay_prompt(
             "decensor_handshake_prompt",
             self.__definitions.get_string_value("decensor_handshake_prompt"),

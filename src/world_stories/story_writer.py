@@ -3,15 +3,11 @@ from dataclasses import dataclass
 from typing import Any, Callable
 
 from src.config.config_loader import ConfigLoader
-from src.logs.log_topic import LogTopic
-from src.logs.topic_logger import get_topic_logger
 from src.world_stories.story import DriveText, Story, StoryStep
 from src.world_stories.story_checker import Finder, StoryChecker, Version
 from src.world_stories.story_people import Character
-from src.world_stories.story_requests import CREATION_PROMPT, STEP_PROMPT, RequestTooLong, StoryClient, StoryRequest
+from src.world_stories.story_requests import CREATION_PROMPT, STEP_PROMPT, WORLD_STORIES, RequestTooLong, StoryClient, StoryRequest
 from src.world_stories.story_texts import CREATION_FORMAT, ENDING_SENTENCE, NOBODY, STEP_FORMAT, drives_text, form_text, steps_text
-
-log = get_topic_logger(LogTopic.WORLD_STORIES)
 
 WRITER = "World Stories Writer"
 Describe = Callable[[Character], str] # A person as the requests show them: name, bio and memories
@@ -57,7 +53,56 @@ class StepTask:
         return max(0, self.this_day - self.last_day)
 
 
-class StoryWriter:
+class VersionWriter:
+    """What the writers of World Stories and World Events have in common: requests that are not too long, and answers with three versions"""
+    NAME = WRITER
+    TEXTS = WORLD_STORIES
+
+    @staticmethod
+    def _describe_all(people: list[Character], describe: Describe) -> str:
+        return "\n\n".join(describe(person) for person in people) or "Nobody."
+
+    @classmethod
+    def _fit(cls, request: StoryRequest, build: Callable[[list[Character]], str], suggested: list[Character]) -> tuple[str, list[Character]]:
+        """Leaves out people who are only suggested, the last ones first, until the request fits the model. Never somebody who is part of the story"""
+        kept = list(suggested)
+        while True:
+            prompt = build(kept)
+            if request.fits(prompt):
+                if len(kept) < len(suggested):
+                    cls.TEXTS.log.info(f"The request was too long for the {cls.NAME}, so {', '.join(person.name for person in suggested[len(kept):])} "
+                                       f"{'was' if len(suggested) - len(kept) == 1 else 'were'} not suggested")
+                return prompt, kept
+            if not kept:
+                raise RequestTooLong(f"The bios and memories of the people in this {cls.TEXTS.subject} are too long for the {cls.NAME}. Choose a model that can read more, or give it a higher token limit.")
+            kept.pop()
+
+    @classmethod
+    def _read(cls, data: Any, list_name: str, check: Callable[[Any], tuple[Version | None, list[str]]],
+              unique: Callable[[Version], str] | None = None) -> tuple[list[Version] | None, list[str]]:
+        """Checks each version by itself. Those that don't pass are left out
+
+        Args:
+            unique: something only one version may have, the drive of a new story
+        """
+        entries = data.get(list_name) if isinstance(data, dict) else None
+        if not isinstance(entries, list) or not entries:
+            return None, [f'The answer must have a list called "{list_name}" with three entries.']
+        versions: list[Version] = []
+        reasons: list[str] = []
+        for entry in entries:
+            version, problems = check(entry)
+            if version is not None and unique and unique(version) in {unique(other) for other in versions}:
+                version, problems = None, [f"There are two {cls.TEXTS.subjects} for the drive {unique(version)}. Write one {cls.TEXTS.subject} for each of the three drives."]
+            if version is None:
+                cls.TEXTS.log.debug(f"One of the three versions was left out: {' '.join(problems)}")
+                reasons += problems
+            else:
+                versions.append(version)
+        return (versions, []) if versions else (None, list(dict.fromkeys(reasons)))
+
+
+class StoryWriter(VersionWriter):
     def __init__(self, config: ConfigLoader, client: StoryClient | None, language: str, checker: StoryChecker):
         self.__config = config
         self.__client = client
@@ -73,11 +118,11 @@ class StoryWriter:
         }
 
         def build(others: list[Character]) -> str:
-            return request.build(values, {"drives": drives_text(task.drives), "main_person_bio": describe(task.main), "people": self.__describe_all(others, describe)})
+            return request.build(values, {"drives": drives_text(task.drives), "main_person_bio": describe(task.main), "people": self._describe_all(others, describe)})
 
-        prompt, others = self.__fit(request, build, task.others)
+        prompt, others = self._fit(request, build, task.others)
         find = finder_for([task.main, *others])
-        return request.ask(prompt, lambda data: self.__read(data, "stories", lambda entry: self.__checker.check_story(entry, task.drives, task.main.name, find),
+        return request.ask(prompt, lambda data: self._read(data, "stories", lambda entry: self.__checker.check_story(entry, task.drives, task.main.name, find),
                                                             lambda version: version.fields["drive"]), is_cancelled)
 
     def invent_steps(self, task: StepTask, describe: Describe, finder_for: FinderFor, is_cancelled: Callable[[], bool]) -> list[Version]:
@@ -91,51 +136,8 @@ class StoryWriter:
 
         def build(possible_new: list[Character]) -> str:
             return request.build(values, {"story": form_text(task.story), "steps": steps_text(task.steps), "changes": task.changes,
-                                          "people": self.__describe_all(task.people, describe), "possible_new_people": self.__describe_all(possible_new, describe)})
+                                          "people": self._describe_all(task.people, describe), "possible_new_people": self._describe_all(possible_new, describe)})
 
-        prompt, possible_new = self.__fit(request, build, task.possible_new)
+        prompt, possible_new = self._fit(request, build, task.possible_new)
         find = finder_for([*task.people, *possible_new])
-        return request.ask(prompt, lambda data: self.__read(data, "versions", lambda entry: self.__checker.check_step(entry, task.step_number, task.is_last, find)), is_cancelled)
-
-    @staticmethod
-    def __describe_all(people: list[Character], describe: Describe) -> str:
-        return "\n\n".join(describe(person) for person in people) or "Nobody."
-
-    @staticmethod
-    def __fit(request: StoryRequest, build: Callable[[list[Character]], str], suggested: list[Character]) -> tuple[str, list[Character]]:
-        """Leaves out people who are only suggested, the last ones first, until the request fits the model. Never somebody who is part of the story"""
-        kept = list(suggested)
-        while True:
-            prompt = build(kept)
-            if request.fits(prompt):
-                if len(kept) < len(suggested):
-                    log.info(f"The request was too long for the {WRITER}, so {', '.join(person.name for person in suggested[len(kept):])} "
-                             f"{'was' if len(suggested) - len(kept) == 1 else 'were'} not suggested")
-                return prompt, kept
-            if not kept:
-                raise RequestTooLong(f"The bios and memories of the people in this story are too long for the {WRITER}. Choose a model that can read more, or give it a higher token limit.")
-            kept.pop()
-
-    @staticmethod
-    def __read(data: Any, list_name: str, check: Callable[[Any], tuple[Version | None, list[str]]],
-               unique: Callable[[Version], str] | None = None) -> tuple[list[Version] | None, list[str]]:
-        """Checks each version by itself. Those that don't pass are left out
-
-        Args:
-            unique: something only one version may have, the drive of a new story
-        """
-        entries = data.get(list_name) if isinstance(data, dict) else None
-        if not isinstance(entries, list) or not entries:
-            return None, [f'The answer must have a list called "{list_name}" with three entries.']
-        versions: list[Version] = []
-        reasons: list[str] = []
-        for entry in entries:
-            version, problems = check(entry)
-            if version is not None and unique and unique(version) in {unique(other) for other in versions}:
-                version, problems = None, [f"There are two stories for the drive {unique(version)}. Write one story for each of the three drives."]
-            if version is None:
-                log.debug(f"One of the three versions was left out: {' '.join(problems)}")
-                reasons += problems
-            else:
-                versions.append(version)
-        return (versions, []) if versions else (None, list(dict.fromkeys(reasons)))
+        return request.ask(prompt, lambda data: self._read(data, "versions", lambda entry: self.__checker.check_step(entry, task.step_number, task.is_last, find)), is_cancelled)

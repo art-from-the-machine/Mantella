@@ -1,7 +1,8 @@
 import json
 import os
 import re
-from typing import Any, Hashable, TYPE_CHECKING
+import threading
+from typing import Any, Callable, Hashable, TYPE_CHECKING
 import regex
 from src.config.definitions.llm_definitions import NarrationHandlingEnum
 from src.llm.summary_client import SummaryLLMCLient
@@ -43,9 +44,12 @@ from src.heard_lines.heard_lines_store import HeardLinesStore, JsonHeardLinesSto
 from src.heard_lines.heard_lines_text import HeardLinesText, PlainHeardLinesText
 from src.logs.log_topic import LogTopic
 from src.logs.topic_logger import get_topic_logger, show_players_line, spoken_line
+from src.world_events.event_context import EventContext
+from src.world_events.world_events import WorldEvents
 from src.world_stories import game_messages
-from src.world_stories.story_context import StoryContext
-from src.world_stories.world_stories import GameReply, WorldStories
+from src.world_stories.daily_work import DailyWork, GameReply
+from src.world_stories.story_context import StoryContext, WorldContext
+from src.world_stories.world_stories import WorldStories
 
 log = get_topic_logger(LogTopic.CONVERSATION)
 game_master_log = get_topic_logger(LogTopic.GAME_MASTER)
@@ -58,9 +62,8 @@ characters_log = get_topic_logger(LogTopic.CHARACTERS)
 ai_replies_log = get_topic_logger(LogTopic.AI_REPLIES)
 microphone_log = get_topic_logger(LogTopic.MICROPHONE)
 startup_log = get_topic_logger(LogTopic.STARTUP)
-world_stories_log = get_topic_logger(LogTopic.WORLD_STORIES)
 
-STORY_RESPONSE_TIMEOUT = 300 # Seconds. Three long versions of a story take a model a minute or more
+STORY_RESPONSE_TIMEOUT = 300 # Seconds. Three long versions of a story or an event take a model a minute or more
 
 if TYPE_CHECKING:
     from src.conversation.bystanders import EventPerson
@@ -78,10 +81,11 @@ class GameStateManager:
 
     @utils.time_it
     def __init__(self, game: Gameable, chat_manager: ChatManager, config: ConfigLoader, language_info: dict[Hashable, str], client: LLMClient, summary_client:SummaryLLMCLient, stt_api_file: str, api_file: str,
-                 world_stories: WorldStories | None = None):        
+                 world_stories: WorldStories | None = None, world_events: WorldEvents | None = None):
         """
         Args:
             world_stories (WorldStories | None): the one of the game manager this one replaces. It may be writing a story, so it goes on with the new settings
+            world_events (WorldEvents | None): the same for World Events
         """
         self.__game: Gameable = game
         self.__config: ConfigLoader = config
@@ -222,6 +226,9 @@ class GameStateManager:
         self.__should_reload: bool = False
         self.__quest_tags: QuestTagTracker = QuestTagTracker()
         self.__world_stories: WorldStories | None = world_stories
+        self.__world_events: WorldEvents | None = world_events
+        # World Stories and World Events write one after another, so each reads what the other has added to the memories
+        self.__world_turn = next((feature.turn for feature in (world_stories, world_events) if feature), None) or threading.RLock()
         self.__set_up_world_stories()
         self.__reload_present_npcs: bool = False # Set while a catch-up changed quest tags, so NPCs in the conversation get their bios rebuilt
 
@@ -240,61 +247,90 @@ class GameStateManager:
         """The people who live through their own stories. None for Fallout 4"""
         return self.__world_stories
 
+    @property
+    def world_events(self) -> WorldEvents | None:
+        """The things that happen to people in a single day. None for Fallout 4"""
+        return self.__world_events
+
     def __set_up_world_stories(self) -> None:
-        """At the start, and when the settings or the characters were loaded again"""
+        """World Stories and World Events, at the start, and when the settings or the characters were loaded again"""
         if self.__config.game.base_game == GameEnum.FALLOUT4:
-            self.__world_stories = None
+            self.__world_stories = self.__world_events = None
             return
+        self.__world_stories = self.__set_up_world_feature(self.__world_stories, WorldStories, StoryContext, "world_stories")
+        self.__world_events = self.__set_up_world_feature(self.__world_events, WorldEvents, EventContext, "world_events")
+
+    def __set_up_world_feature(self, running: Any, feature: type[DailyWork], context_type: type[WorldContext], key: str) -> Any:
+        """Returns the one that was running, with a new context, or a new one
+
+        Args:
+            key: how the settings of its two models begin
+        """
         try:
-            context = StoryContext(self.__config, self.__game, self.__language_info["language"], lambda: self.__rememberer,
-                                   lambda: self.__get_story_client("world_stories_writer", "World Stories Writer"),
-                                   lambda: self.__get_story_client("world_stories_judge", "World Stories Judge"))
-            if self.__world_stories:
-                self.__world_stories.replace_context(context)
-            else:
-                self.__world_stories = WorldStories(context)
+            context = context_type(self.__config, self.__game, self.__language_info["language"], lambda: self.__rememberer,
+                                   lambda: self.__get_story_client(f"{key}_writer", f"{feature.NAME} Writer"),
+                                   lambda: self.__get_story_client(f"{key}_judge", f"{feature.NAME} Judge"))
+            if running:
+                running.replace_context(context)
+                return running
+            return feature(context, turn=self.__world_turn)
         except Exception as e: # Never stops Mantella from starting
-            world_stories_log.error(f"World Stories could not be started: {e}", exc_info=True)
+            feature.LOG.error(f"{feature.NAME} could not be started: {e}", exc_info=True)
+            return running
+
+    def __with_world_features(self, work: Callable[[DailyWork], GameReply | None]) -> list[GameReply]:
+        """Does something with World Stories and with World Events. A problem in one of them never stops the other. Returns their questions to the game"""
+        replies: list[GameReply] = []
+        for feature in (self.__world_stories, self.__world_events):
+            if feature:
+                try:
+                    reply = work(feature)
+                    if reply:
+                        replies.append(reply)
+                except Exception as e:
+                    feature.LOG.error(f"{feature.NAME} ran into a problem with a message of the game: {e}", exc_info=True)
+        return replies
 
     def __get_story_client(self, key: str, label: str) -> "ClientBase | None":
-        """The model that writes the stories, or the one that picks the best version. Made anew for each story, as a button may be the first
-        to use changed settings or a new key"""
+        """The model that writes the stories or events, or the one that picks the best version. Made anew each time, as a button may be the
+        first to use changed settings or a new key"""
         config = self.__config
+        player2_feature = player2.WORLD_EVENTS if key.startswith("world_events") else player2.WORLD_STORIES
         try:
             return GameStateManager.__create_memory_task_client(
                 label, getattr(config, f"{key}_llm_api"), getattr(config, f"{key}_llm"), getattr(config, f"{key}_llm_params"),
-                getattr(config, f"{key}_custom_token_count"), getattr(config, f"apply_profile_{key}"), config, self.__api_file, "", player2.WORLD_STORIES,
+                getattr(config, f"{key}_custom_token_count"), getattr(config, f"apply_profile_{key}"), config, self.__api_file, "", player2_feature,
                 response_timeout=max(config.llm_response_timeout, STORY_RESPONSE_TIMEOUT), picks_enabled_profile=True)
         except Exception as e:
             models_and_profiles_log.error(f"Could not create the {label} LLM client: {e}")
             return None
 
     def world_stories_day(self, input_json: dict[str, Any]) -> dict[str, Any]:
-        """The daily message of the game, which it also sends when a save loads. Answered at once: the stories are written in the background"""
-        reply = GameReply()
+        """The daily message of the game, which it also sends when a save loads. Answered at once: the stories and events are written in the background"""
         is_without_conversation = game_messages.is_without_conversation(input_json)
         if is_without_conversation:
             self.__talk_left_behind = self.__talk # The save is from before it. Its memories are saved when the next conversation starts
-        if self.__world_stories:
-            reply = self.__world_stories.on_day(self.__get_world_id(input_json), str(input_json.get(comm_consts.KEY_WORLDSTORIES_PLAYERNAME, "")),
-                                                game_messages.read_day(input_json), game_messages.read_hold_id(input_json), is_without_conversation)
-        return game_messages.write_reply(reply)
+        world_id, player_name = self.__get_world_id(input_json), str(input_json.get(comm_consts.KEY_WORLDSTORIES_PLAYERNAME, ""))
+        day, hold_id = game_messages.read_day(input_json), game_messages.read_hold_id(input_json)
+        return game_messages.write_reply(game_messages.merge_replies(
+            self.__with_world_features(lambda feature: feature.on_day(world_id, player_name, day, hold_id, is_without_conversation))))
 
     def world_stories_answers(self, input_json: dict[str, Any]) -> dict[str, Any]:
-        """What the game knows about the people World Stories asked about, and the quest checks"""
-        reply, day = GameReply(), game_messages.read_day(input_json)
-        if self.__world_stories and day is not None:
+        """What the game knows about the people World Stories and World Events asked about, and the quest checks. Both get all the answers"""
+        replies: list[GameReply] = []
+        day = game_messages.read_day(input_json)
+        if (self.__world_stories or self.__world_events) and day is not None:
             world_id = self.__get_world_id(input_json)
             if not self.__talk or self.__talk is self.__talk_left_behind: # Otherwise, the player's next line brings what has changed, so the NPCs are told about it
                 self.__quest_tags.apply_report(self.__game, world_id, input_json, QuestTagTracker.MOMENT_WORLD_STORIES)
-            reply = self.__world_stories.on_answers(world_id, day, game_messages.read_answers(input_json, day))
-        return game_messages.write_reply(reply)
+            answers = game_messages.read_answers(input_json, day)
+            replies = self.__with_world_features(lambda feature: feature.on_answers(world_id, day, answers))
+        return game_messages.write_reply(game_messages.merge_replies(replies))
 
     def __conversation_is_over(self) -> None:
         """After its memories were saved"""
         self.__talk = self.__talk_left_behind = None
-        if self.__world_stories:
-            self.__world_stories.conversation_ended()
+        self.__with_world_features(lambda feature: feature.conversation_ended())
 
     def _attach_sonnet_cache(self, client: Any, config: ConfigLoader, client_context: str) -> None:
         """Attach the Sonnet cache connector to a client when applicable."""
@@ -667,8 +703,9 @@ class GameStateManager:
         self.__chat_manager.reset_sequential_llm_selection()
 
         world_id = self.__get_world_id(input_json)
-        if self.__world_stories: # Before anybody's memories are read: an older save may have been loaded
-            self.__world_stories.conversation_starts(world_id, self.__read_day(input_json.get(comm_consts.KEY_CONTEXT) or {}), game_messages.read_people(input_json))
+        # Before anybody's memories are read: an older save may have been loaded
+        day, people = self.__read_day(input_json.get(comm_consts.KEY_CONTEXT) or {}), game_messages.read_people(input_json)
+        self.__with_world_features(lambda feature: feature.conversation_starts(world_id, day, people))
 
         if input_json.__contains__(comm_consts.KEY_INPUTTYPE):
             self.process_stt_setup(input_json)
@@ -1943,8 +1980,8 @@ class GameStateManager:
         """
         if self.__talk:
             if json.__contains__(comm_consts.KEY_ACTORS):
-                if self.__world_stories: # Before anybody's memories are read
-                    self.__world_stories.joined_conversation(game_messages.read_people(json))
+                people = game_messages.read_people(json)
+                self.__with_world_features(lambda feature: feature.joined_conversation(people)) # Before anybody's memories are read
                 actors_in_json: list[Character] = []
                 loaded_from: list[tuple[dict[str, Any], Character]] = []
                 for actorJson in json[comm_consts.KEY_ACTORS]:

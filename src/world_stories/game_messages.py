@@ -1,4 +1,4 @@
-"""The two messages of the game for World Stories, and the reply to them.
+"""The two messages of the game for World Stories and World Events, and the reply to them.
 
 The daily message says which playthrough, day and hold it is. The reply can ask about people, and for the quest checks. The game answers
 with the second message, and the reply to that can ask about more people. Both can also arrive during a conversation.
@@ -7,9 +7,9 @@ from typing import Any
 
 from src import utils
 from src.http.communication_constants import communication_constants as comm_consts
-from src.world_stories.story import PersonRef, clean_id
+from src.world_stories.daily_work import GameReply
+from src.world_stories.story import PersonRef, clean_id, without_repeats
 from src.world_stories.story_people import Answer
-from src.world_stories.world_stories import GameReply
 
 # What the add-on says about a person, as one number (MantellaQuestChecks.AskAboutPeople)
 EXISTS = 1
@@ -66,6 +66,11 @@ def read_answers(message: dict[str, Any], day: int) -> list[Answer]:
                               is_follower=bool(signs & FOLLOWER), is_hidden=bool(signs & HIDDEN) if signs & NEARBY else None,
                               game_name=parts[2].strip(), game_ref_id="" if found_id == "000000" else found_id))
     return answers
+
+
+def merge_replies(replies: list[GameReply]) -> GameReply:
+    """The questions of World Stories and World Events in one reply. Nobody is asked about twice, as both get every answer"""
+    return GameReply(without_repeats(person for reply in replies for person in reply.people), any(reply.wants_quest_checks for reply in replies))
 
 
 def write_reply(reply: GameReply) -> dict[str, Any]:

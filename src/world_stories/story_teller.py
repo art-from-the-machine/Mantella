@@ -3,7 +3,7 @@
 Nothing is saved before the judge has picked a version, so a request that fails changes nothing.
 """
 from dataclasses import dataclass
-from typing import Callable
+from typing import Any, Callable
 
 from src.logs.log_topic import LogTopic
 from src.logs.topic_logger import get_topic_logger
@@ -14,7 +14,7 @@ from src.world_stories.story_judge import StoryJudge
 from src.world_stories.story_keeper import names_with
 from src.world_stories.story_people import HOLD_NAMES, Character, Problem, StoryPeople
 from src.world_stories.story_requests import RequestCancelled, StoryRequestFailed
-from src.world_stories.story_store import Record, StoryStore
+from src.world_stories.story_store import Record, StoryStore, WorldRecord, WorldStore
 from src.world_stories.story_texts import changes_text
 from src.world_stories.story_writer import CreationTask, StepTask, StoryWriter
 
@@ -22,41 +22,52 @@ log = get_topic_logger(LogTopic.WORLD_STORIES)
 
 
 @dataclass
-class NewStory:
-    """What Mantella has drawn for a new story"""
+class Beginning:
+    """What Mantella has drawn for a new story, or for an event"""
     main: Character
     others: list[Character]
     hold: str # Where the people who can join later live
     drives: list[DriveText]
     tag: str | None = "" # The one everybody who is suggested shares with the main person. '' if they come from the whole hold, None if not known any more
-    replaces: int | None = None # The number of a story that is invented again from its first step, with the same people
+    replaces: int | None = None # The number of a story that is invented again from its first step, or of an event, with the same people
 
-    def describe(self) -> str:
+    def describe(self, a_kind: str) -> str:
         """For the log"""
         if self.replaces is not None:
             tag = "no new one, the same people as before"
         else:
             tag = self.tag or f"{self.hold} (the whole hold, as {self.main.name} shares no tag for a place or group with anybody)"
-        return (f"Inventing a story about {self.main.name}. Hold: {HOLD_NAMES.get(self.hold, 'unknown')}. Tag: {tag}. "
+        return (f"Inventing {a_kind} about {self.main.name}. Hold: {HOLD_NAMES.get(self.hold, 'unknown')}. Tag: {tag}. "
                 f"Suggested: {', '.join(person.name for person in self.others) or 'nobody'}. Drives: {', '.join(drive.name for drive in self.drives)}")
 
 
 @dataclass(frozen=True)
-class _Ticket:
+class Ticket:
     """What the playthrough looked like when a request was sent. The answer is only used if it still looks like this"""
     times_gone_back: int
-    story: int | None = None
+    number: int | None = None
     version: int = 0
 
     @staticmethod
-    def of(record: Record, story: Story | None) -> "_Ticket":
-        return _Ticket(record.times_gone_back, story.number if story else None, story.version if story else 0)
+    def of(record: WorldRecord, item: Any) -> "Ticket":
+        """item: the story or event that is changed by the answer, None for a new one"""
+        return Ticket(record.times_gone_back, item.number if item else None, item.version if item else 0)
 
-    def is_valid(self, record: Record) -> bool:
+    def is_valid(self, record: WorldRecord) -> bool:
         if record.times_gone_back != self.times_gone_back:
             return False
-        story = record.story(self.story) if self.story is not None else None
-        return self.story is None or (story is not None and story.version == self.version)
+        item = record.item(self.number) if self.number is not None else None
+        return self.number is None or (item is not None and item.version == self.version)
+
+    def cancel_check(self, store: WorldStore) -> Callable[[], bool]:
+        def is_cancelled() -> bool:
+            with store.reading() as record:
+                return not self.is_valid(record)
+        return is_cancelled
+
+
+def without(people: list[Character], names: list[str]) -> list[str]:
+    return [name for name in names if name not in {person.name for person in people}]
 
 
 class StoryTeller:
@@ -66,7 +77,7 @@ class StoryTeller:
 
     # --- A new story ---
 
-    def create(self, store: StoryStore, new_story: NewStory, is_by_itself: bool = False) -> Story:
+    def create(self, store: StoryStore, new_story: Beginning, is_by_itself: bool = False) -> Story:
         """Invents a story with its first step. Raises StoryRequestFailed if nothing came of it
 
         Args:
@@ -76,23 +87,23 @@ class StoryTeller:
         settings = context.settings
         with store.reading() as record:
             replaced = record.story(new_story.replaces) if new_story.replaces is not None else None
-            ticket = _Ticket.of(record, replaced)
+            ticket = Ticket.of(record, replaced)
             player_name = record.player_name
         people = context.people(store, is_by_itself)
         bios = StoryBios(context, store, people, replaced)
-        task = CreationTask(new_story.main, new_story.others, new_story.drives, self.__without([new_story.main, *new_story.others], people.unavailable_names(new_story.hold, new_story.replaces)),
+        task = CreationTask(new_story.main, new_story.others, new_story.drives, without([new_story.main, *new_story.others], people.unavailable_names(new_story.hold, new_story.replaces)),
                             player_name, settings.people_for_new_story, settings.shortest, settings.longest)
         writer, judge = self.__writer_and_judge()
         finder_for = context.finder_for(people, new_story.replaces)
-        is_cancelled = self.__cancel_check(store, ticket)
-        log.info(new_story.describe())
+        is_cancelled = ticket.cancel_check(store)
+        log.info(new_story.describe("a story"))
         versions = writer.invent_stories(task, bios.describe, finder_for, is_cancelled)
         verdict = judge.pick_story(task, versions, bios.describe, finder_for, is_cancelled)
         with store.changing() as record:
             self.__check_still_wanted(record, ticket)
             return self.__save_story(store, record, new_story, verdict, is_by_itself)
 
-    def __save_story(self, store: StoryStore, record: Record, new_story: NewStory, verdict: Verdict, is_by_itself: bool) -> Story:
+    def __save_story(self, store: StoryStore, record: Record, new_story: Beginning, verdict: Verdict, is_by_itself: bool) -> Story:
         context = self.__get_context()
         settings = context.settings
         fields, now, today = verdict.version.fields, context.now(), record.current_day or 0
@@ -145,7 +156,7 @@ class StoryTeller:
             if original is None:
                 raise RequestCancelled("The story no longer exists.")
             story = Story.from_dict(original.to_dict()) # Stays as it is now while the language models are writing
-            ticket = _Ticket.of(record, story)
+            ticket = Ticket.of(record, story)
             player_name, today = record.player_name, record.current_day or 0
         kept = len(story.steps) if replaces_step is None else replaces_step - 1
         steps, step_number = story.steps[:kept], kept + 1
@@ -164,11 +175,11 @@ class StoryTeller:
         gone = names_with(people, members, Problem.NOT_IN_GAME) + [person.name for person in members if people.is_left_out(person) or people.find(person) is None]
         dead, followers = names_with(people, members, Problem.DEAD), names_with(people, members, Problem.FOLLOWER)
         task = StepTask(story, steps, step_number, last_step, this_day, result.sentence if result else "", changes_text(dead, followers, player_name), in_story,
-                        [*mentioned, *drawn], self.__without([], list(dict.fromkeys(people.unavailable_names(story.hold, number) + dead + gone))), player_name)
+                        [*mentioned, *drawn], without([], list(dict.fromkeys(people.unavailable_names(story.hold, number) + dead + gone))), player_name)
         bios = StoryBios(context, store, people, story, kept)
         writer, judge = self.__writer_and_judge()
         finder_for = context.finder_for(people, number)
-        is_cancelled = self.__cancel_check(store, ticket)
+        is_cancelled = ticket.cancel_check(store)
         log.info(f"Writing step {step_number} of {story.title} for Day {this_day}. Result: {result.name if result else 'the ending'}. "
                  f"Could join: {', '.join(person.name for person in task.possible_new) or 'nobody'}")
         versions = writer.invent_steps(task, bios.describe, finder_for, is_cancelled)
@@ -216,14 +227,7 @@ class StoryTeller:
                          quest_outcomes={person.key: context.outcomes_of(person, outcomes) for person in with_entry})
 
     @staticmethod
-    def __cancel_check(store: StoryStore, ticket: _Ticket) -> Callable[[], bool]:
-        def is_cancelled() -> bool:
-            with store.reading() as record:
-                return not ticket.is_valid(record)
-        return is_cancelled
-
-    @staticmethod
-    def __check_still_wanted(record: Record, ticket: _Ticket) -> None:
+    def __check_still_wanted(record: Record, ticket: Ticket) -> None:
         if not ticket.is_valid(record):
             raise RequestCancelled("The story has changed in the meantime.")
 
@@ -233,7 +237,3 @@ class StoryTeller:
             for person in persons:
                 if story.number != except_story and any(person.is_same(other) for other in story.people()):
                     raise StoryRequestFailed(f"{person.name} has become part of another story in the meantime: {story.title}.")
-
-    @staticmethod
-    def __without(people: list[Character], names: list[str]) -> list[str]:
-        return [name for name in names if name not in {person.name for person in people}]

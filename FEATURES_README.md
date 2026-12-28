@@ -49,6 +49,7 @@ My question:
 - [NPC Initiative](#npc-initiative)
 - [NPC Events](#npc-events)
 - [World Stories](#world-stories)
+- [World Events](#world-events)
 
 **Models and prompts Management**
 
@@ -1147,11 +1148,12 @@ There are two ways a slot is chosen:
 | Personal reflection                                                 | **Apply Profile for Personal Reflection** (on by default)                                      | Its own model. While it follows the summary model, the summary client and **Apply Profile for Summaries** are used   | Profile 1                    |
 | [Proofread What You Said](#proofread-what-you-said)                 | **Apply Profile for Proofreading** (on by default)                                             | The Proofreading model                                                                                                | Profile 1                    |
 | [World Stories](#world-stories)                                     | **Apply Profile for World Stories Writer** and **Apply Profile for World Stories Judge** (on by default) | The World Stories Writer model and the World Stories Judge model                                            | Weighted pick, for each new story and each step |
+| [World Events](#world-events)                                       | **Apply Profile for World Events Writer** and **Apply Profile for World Events Judge** (on by default) | The World Events Writer model and the World Events Judge model                                                | Weighted pick, for each event |
 | Bio Editor LLM request                                              | **Apply model profile for this request** checkbox in the Bio Editor                           | The service / model selected there                                                                                    | Profile 1                    |
 
 See [Private thoughts model](#private-thoughts-model) and [Personal reflection model](#personal-reflection-model) for when those tasks have their own model.
 
-Example: Profile 1 is disabled and Profile 2 is enabled for a model. One-on-one, multi-NPC, NPC Event Generator, and World Stories requests use Profile 2. A summary with the same model uses Profile 1.
+Example: Profile 1 is disabled and Profile 2 is enabled for a model. One-on-one, multi-NPC, NPC Event Generator, World Stories, and World Events requests use Profile 2. A summary with the same model uses Profile 1.
 
 ### Example parameters JSON (glm 5.2)
 
@@ -3352,7 +3354,7 @@ You find out by talking to people. Everybody in a story remembers their own part
 
 ### Quick start
 
-1. **Large Language Model** tab: check that **World Stories Writer** and **World Stories Judge** use a service you have a key for.
+1. **Large Language Model** tab: check that **World Stories Writer** and **World Stories Judge** use a service you have a key for. Both start with OpenRouter's free model, `openrouter/free`. A stronger model usually writes better stories, but costs money.
 2. **World** tab: turn on **Enable World Stories**.
 3. Load your save. Mantella now knows the day and the hold you are in, and the first stories begin within a few minutes.
 4. Open the **World** tab again and click a story to read it. Or don't, and find out by talking to people.
@@ -3386,6 +3388,64 @@ The list on the **World** tab shows who is in each story, what drives the main p
 - When you turn World Stories off, nothing is written by itself. The buttons still work, and people still remember what has happened.
 - A story can contradict the game. Somebody who fell out with the innkeeper in a story may still sit in the inn every evening.
 - Short Mantella conversations (fewer than five messages) aren't saved as a memory, so stories don't notice them.
+- Skyrim only.
+
+## World Events
+
+### What it does
+
+Things happen to people in Skyrim in a single day, without you. Somebody wants something, somebody else is in the way, and by the evening it's settled: they got it, or they didn't. Nothing follows by itself, but everybody who was there remembers it.
+
+You find out by talking to them. Each person only knows their own part. One tells you proudly how they got the better price, another would rather not talk about it.
+
+- **World Events or World Stories?** A [world story](#world-stories) goes on for several days, and what you tell people can change how it continues. A world event is over on the same day. Use one, the other, or both: they have separate settings, and people remember what happens in either of them.
+- **Everything is text.** Nobody walks anywhere because of an event, and nothing in the game world changes.
+- **Events happen in the hold where you are**, to people who live there. NPCs from mods take part too, if they have a bio and a tag that says where they live.
+- **Not always the same people.** Nobody is in two events on one day, and whoever an event was about isn't drawn again for 30 days, unless nobody else is left.
+- **Never part of an event:** children and teenagers, people who are dead, your followers, nameless crowds such as guards, and everybody on your **People to Leave Out of Events** list.
+- **Older saves work.** Load a save from an earlier day, and people forget what hasn't happened yet. When the day comes again, the same event happens again, without a new request. If you've talked to somebody from it in the meantime, it's deleted instead.
+
+These aren't the events of [Talk, Nearby and Random Events](#talk-nearby-and-random-events), which happen in front of you during a conversation, or of [NPC Events](#npc-events), which are scenes between people near you.
+
+### Where to find it
+
+- **World** tab: **Enable World Events**, all its settings, and the list of your events, below World Stories.
+- **Large Language Model** tab: **World Events Writer** and **World Events Judge**, the two models. The Writer invents three versions of every event. The Judge picks the best one, fixes what doesn't make sense in it, and writes what everybody remembers.
+- **Prompts** tab: **World Events: New Event Prompt** and **World Events: Judge Prompt**.
+- **Bio Editor** -> **Start an Event About This NPC**, and **Tag Editor** -> **Start an Event with This Tag**.
+- **Other** tab -> **Log** -> **World Events**: at Short, which requests were sent, which event happened, and what went wrong. At Full, also what happens in the events, why the Judge picked them, and the whole requests and answers.
+
+### Quick start
+
+1. **Large Language Model** tab: check that **World Events Writer** and **World Events Judge** use a service you have a key for. Both start with OpenRouter's free model, `openrouter/free`. A stronger model usually writes better events, but costs money.
+2. **World** tab: turn on **Enable World Events**.
+3. Load your save. The first events happen within a few minutes.
+4. Open the **World** tab again and click an event to read it. Or don't, and find out by talking to people.
+
+### Reading and changing events
+
+The list on the **World** tab shows the day of each event, who was in it, what drove the main person, and how it ended. Click an event, and you see what happened and what everybody remembers of it. You can change every text, add somebody to an event, or remove them from it.
+
+- **Start an Event** makes one right away, also if the number in **Events at the Same Time** is reached.
+- **Write This Event Again** replaces it with a new event for the same main person, with the same suggested people and drives. Everybody's memories change with it. If the AI service doesn't answer, you keep the old one.
+- **Delete This Event** removes it, also from people's memories.
+
+### Settings worth knowing
+
+- **How many events you get:** with the numbers that come with Mantella, about two for each day in the game. **Events at the Same Time** is the number of places. An event keeps its place for one or two days, then a new one can happen.
+- **To spend less:** lower **Events at the Same Time**, raise the two times between events, or pick cheaper models.
+- **You often skip many days?** Set **Pause Between Event Checks (Real Minutes)**, so you don't pay for every skipped day.
+- **Drives for Events: Why Somebody Acts** is the list of what can drive a main person. It's separate from the one for stories: what you untick here can still come up in a story.
+- **Where People Live**, in the World Stories part of the page, counts for events too.
+
+### Good to know
+
+- **After every check, the World tab says what happened, or why nothing did.** Look there first if no event happens.
+- **If the AI service doesn't answer**, Mantella tries again on the next day in the game. To try again sooner, load a save from the same day, or press **Start an Event**.
+- **Empty answers?** The World Events models need room for three whole events and their thinking, about 35,000 tokens. A profile with a lower **max_tokens** cuts them off. Raise it there, or turn off **Apply Profile for World Events Writer** and **Apply Profile for World Events Judge** on the **Model Profiles** tab.
+- **If you use Player2 for it:** Player2 first has to add Mantella's new "world-events" feature. Until then, you can't pick a model for events in the Player2 app.
+- When you turn World Events off, nothing is written by itself. The buttons still work, and people still remember what has happened.
+- An event can contradict the game. Somebody who was robbed in an event still has everything on them.
 - Skyrim only.
 
 ## Talk, Nearby and Random Events

@@ -10,6 +10,7 @@ from src.world_stories.story import ENDINGS, GOES_ON, GOAL_NOT_REACHED, GOAL_REA
 from src.world_stories.story_people import Character, Problem
 
 FORM_FIELDS = ("just_happened", "goal", "reason", "loses_if_fails", "obstacle", "why_no_easy_way_out", "first_step", "title")
+OTHERS_AFTER = "why_no_easy_way_out" # The field of the form after which the others come
 OTHER_FIELDS = ("name", "wants", "part_in_story")
 STEP_FIELDS = ("why_now", "what_happens", "story_status", "people")
 JUDGE_FIELDS = ("why_best", "best", "problems", "fixed_version", "memories")
@@ -49,24 +50,33 @@ def read_status(value: Any) -> str | None:
     return text if text in (GOES_ON, GOAL_REACHED, GOAL_NOT_REACHED) else None
 
 
-class StoryChecker:
-    def check_story(self, data: Any, drives: list[DriveText], main_person: str, find: Finder) -> tuple[Version | None, list[str]]:
-        """One of the three new stories. Returns it, or the reasons why it is left out"""
+class VersionChecker:
+    """The checks that World Stories and World Events both need"""
+
+    def _check_form(self, data: Any, a_kind: str, form_fields: tuple[str, ...], drives: list[DriveText], main_person: str, find: Finder) \
+            -> tuple[dict[str, Any], list[Character], list[str]]:
+        """The form of a new story or event, with its fields in the order of the form, as the judge sees it. Also returns the other people, and what is wrong
+
+        Args:
+            a_kind: "A story" or "An event"
+            form_fields: every field that needs a text. The other people come after the field OTHERS_AFTER
+        """
         if not isinstance(data, dict):
-            return None, ["A story does not have the fields that were asked for."]
+            return {}, [], [f"{a_kind} does not have the fields that were asked for."]
         problems: list[str] = []
-        name = as_text(data.get("title")) or "A story"
+        name = as_text(data.get("title")) or a_kind
         drive = self.__read_drive(as_text(data.get("drive")), drives)
         if drive is None:
             problems.append(f"{name}: the drive must be one of {', '.join(drive.name for drive in drives)}.")
         fields: dict[str, Any] = {"drive": drive.name if drive else ""}
-        fields.update({field_name: as_text(data.get(field_name)) for field_name in FORM_FIELDS})
-        problems += [f"{name}: the field {field_name} is empty." for field_name in FORM_FIELDS if not fields[field_name]]
         others, people, other_problems = self.__check_others(data.get("others"), name, main_person, find)
+        for field_name in form_fields:
+            fields[field_name] = as_text(data.get(field_name))
+            if field_name == OTHERS_AFTER:
+                fields["others"] = others
+        problems += [f"{name}: the field {field_name} is empty." for field_name in form_fields if not fields[field_name]]
         problems += other_problems
-        # The order of the form, as the judge sees it
-        fields = {"drive": fields["drive"], **{f: fields[f] for f in FORM_FIELDS[:6]}, "others": others, "first_step": fields["first_step"], "title": fields["title"]}
-        return (None, problems) if problems else (Version(fields, people), [])
+        return fields, people, problems
 
     @staticmethod
     def __read_drive(text: str, drives: list[DriveText]) -> DriveText | None:
@@ -98,35 +108,6 @@ class StoryChecker:
         if not others and not problems:
             problems.append(f"{name}: nobody besides {main_person} takes part. There must be at least one other person.")
         return others, people, problems
-
-    def check_step(self, data: Any, step_number: int, is_last: bool, find: Finder) -> tuple[Version | None, list[str]]:
-        """One of the three versions of a step"""
-        if not isinstance(data, dict):
-            return None, ["A version does not have the fields that were asked for."]
-        problems: list[str] = []
-        fields: dict[str, Any] = {name: as_text(data.get(name)) for name in ("why_now", "what_happens")}
-        problems += [f"The field {name} is empty." for name, text in fields.items() if not text]
-        status = read_status(data.get("story_status"))
-        if status is None:
-            problems.append(f"The field story_status must be {GOES_ON}, {GOAL_REACHED} or {GOAL_NOT_REACHED}.")
-        elif is_last and status == GOES_ON:
-            problems.append(f"Step {step_number} is the last possible step, but the story goes on in this version. It must end with this step, "
-                            f"so story_status must be {GOAL_REACHED} or {GOAL_NOT_REACHED}.")
-        people: list[Character] = []
-        names = data.get("people")
-        for entry in names if isinstance(names, list) else []:
-            name = as_text(entry.get("name")) if isinstance(entry, dict) else as_text(entry)
-            if not name:
-                continue
-            found = find(name)
-            if isinstance(found, tuple):
-                problems.append(found[1].for_model(found[0]))
-            elif found.key not in {person.key for person in people}:
-                people.append(found)
-        if not people and not problems:
-            problems.append("The field people is empty. At least one person must take part.")
-        fields.update(story_status=status, people=[person.name for person in people])
-        return (None, problems) if problems else (Version(fields, people), [])
 
     def check_verdict(self, data: Any, versions: list[Version], recheck: Callable[[dict[str, Any]], tuple[Version | None, list[str]]],
                       needed: Callable[[Version], list[str]], allowed: Callable[[Version], list[str]]) -> tuple[Verdict | None, list[str]]:
@@ -218,3 +199,39 @@ class StoryChecker:
     def __read_pros_and_cons(data: Any) -> list[tuple[str, str, str]]:
         return [(as_text(entry.get("version")), as_text(entry.get("pros")), as_text(entry.get("cons"))) for entry in data if isinstance(entry, dict)] \
             if isinstance(data, list) else []
+
+
+class StoryChecker(VersionChecker):
+    def check_story(self, data: Any, drives: list[DriveText], main_person: str, find: Finder) -> tuple[Version | None, list[str]]:
+        """One of the three new stories. Returns it, or the reasons why it is left out"""
+        fields, people, problems = self._check_form(data, "A story", FORM_FIELDS, drives, main_person, find)
+        return (None, problems) if problems else (Version(fields, people), [])
+
+    def check_step(self, data: Any, step_number: int, is_last: bool, find: Finder) -> tuple[Version | None, list[str]]:
+        """One of the three versions of a step"""
+        if not isinstance(data, dict):
+            return None, ["A version does not have the fields that were asked for."]
+        problems: list[str] = []
+        fields: dict[str, Any] = {name: as_text(data.get(name)) for name in ("why_now", "what_happens")}
+        problems += [f"The field {name} is empty." for name, text in fields.items() if not text]
+        status = read_status(data.get("story_status"))
+        if status is None:
+            problems.append(f"The field story_status must be {GOES_ON}, {GOAL_REACHED} or {GOAL_NOT_REACHED}.")
+        elif is_last and status == GOES_ON:
+            problems.append(f"Step {step_number} is the last possible step, but the story goes on in this version. It must end with this step, "
+                            f"so story_status must be {GOAL_REACHED} or {GOAL_NOT_REACHED}.")
+        people: list[Character] = []
+        names = data.get("people")
+        for entry in names if isinstance(names, list) else []:
+            name = as_text(entry.get("name")) if isinstance(entry, dict) else as_text(entry)
+            if not name:
+                continue
+            found = find(name)
+            if isinstance(found, tuple):
+                problems.append(found[1].for_model(found[0]))
+            elif found.key not in {person.key for person in people}:
+                people.append(found)
+        if not people and not problems:
+            problems.append("The field people is empty. At least one person must take part.")
+        fields.update(story_status=status, people=[person.name for person in people])
+        return (None, problems) if problems else (Version(fields, people), [])

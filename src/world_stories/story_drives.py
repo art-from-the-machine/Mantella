@@ -15,13 +15,15 @@ NOT_REPEATED_FOR = 3 # The drives of this many last stories are left out
 class StoryDrives(EditableList[ListItem]):
     KIND = "drive"
     FILE_NAME = DRIVES
+    DRAWN_FOR = "story"
+    LOG = log
 
     def _make(self, row: Row, is_own: bool) -> ListItem:
         return ListItem(row["id"], row["name"], row["sentence"], is_own=is_own)
 
     def _check_enough_left(self, items: list[ListItem]) -> None:
         if sum(1 for item in items if item.is_used) < DRIVES_PER_STORY:
-            raise ChangeRefused(f"At least {DRIVES_PER_STORY} drives must stay ticked, because every new story needs {DRIVES_PER_STORY}.")
+            raise ChangeRefused(f"At least {DRIVES_PER_STORY} drives must stay ticked, because every new {self.DRAWN_FOR} needs {DRIVES_PER_STORY}.")
 
     def draw(self, used_before: list[str], rng: random.Random) -> list[DriveText]:
         """Three drives for a new story.
@@ -31,7 +33,7 @@ class StoryDrives(EditableList[ListItem]):
         """
         available = self.used()
         if len(available) < DRIVES_PER_STORY: # Only possible if the file was changed by hand
-            log.warning(f"Fewer than {DRIVES_PER_STORY} drives are ticked, so the drives that come with Mantella are used")
+            self.LOG.warning(f"Fewer than {DRIVES_PER_STORY} drives are ticked, so the drives that come with Mantella are used")
             available = self.shipped_items()
         recent = used_before[-NOT_REPEATED_FOR:]
         fresh = [drive for drive in available if drive.id not in recent]

@@ -34,7 +34,7 @@ EMPTY_NAMES = {"none", "nan", "null", "na", "n/a", "#n/a", "#na", "#n/an/a", "<n
 # The LLM Service lists that offer saved services. Not game_master_decision_service: decision models are a different kind of model
 SERVICE_SETTINGS = ("llm_api", "multi_npc_llm_api", "game_master_llm_api", "summary_llm_api", "thoughts_llm_api", "reflection_llm_api",
                     "npc_event_llm_api", "fallback_llm_api", "advanced_actions_llm_api", "proofread_llm_api", "world_stories_writer_llm_api", "world_stories_judge_llm_api",
-                    "vision_llm_api", "bio_llm_api")
+                    "world_events_writer_llm_api", "world_events_judge_llm_api", "vision_llm_api", "bio_llm_api")
 # What a model list says when it has no model yet: not a model name to send
 PLACEHOLDER_MODELS = {"", "custommodel", "error"} # as normalized() writes them
 LISTED_FOR_SECONDS = 300 # a service's model list is asked for again after this long, or when the service is picked in a list

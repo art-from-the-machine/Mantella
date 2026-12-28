@@ -97,7 +97,8 @@ class SettingConfig(NamedTuple):
 # Model dropdowns where no selection (empty value) means "use the active Summary model".
 SUMMARY_FALLBACK_MODEL_IDS = {"thoughts_model", "reflection_model"}
 # Lists that grow long: a text box of a few lines that players can stretch by dragging its corner, instead of one long line
-STRETCHABLE_LISTS = {"heard_lines_menu_only", "heard_lines_ignored_npcs", "heard_lines_story_quests", "heard_lines_chatter_quests", "world_stories_want", "world_stories_leave_out"}
+STRETCHABLE_LISTS = {"heard_lines_menu_only", "heard_lines_ignored_npcs", "heard_lines_story_quests", "heard_lines_chatter_quests", "world_stories_want", "world_stories_leave_out",
+                     "world_events_want", "world_events_leave_out"}
 STRETCHABLE_LIST_LINES = 4
 
 # The preview under a prompt (Prompts tab and Prompt Profiles editor): the text sent in a situation, to a model
@@ -261,6 +262,14 @@ class SettingsUIConstructor(ConfigValueVisitor):
             },
             "world_stories_judge_model": {
                 "dependent_config": "world_stories_judge_llm_api",
+                "model_list_getter": ClientBase.get_model_list,
+            },
+            "world_events_writer_model": {
+                "dependent_config": "world_events_writer_llm_api",
+                "model_list_getter": ClientBase.get_model_list,
+            },
+            "world_events_judge_model": {
+                "dependent_config": "world_events_judge_llm_api",
                 "model_list_getter": ClientBase.get_model_list,
             },
             "profile_selected_model": {
@@ -2530,6 +2539,14 @@ class SettingsUIConstructor(ConfigValueVisitor):
             },
             "world_stories_judge_model": {
                 "dependent_config": "world_stories_judge_llm_api",
+                "model_list_getter": ClientBase.get_model_list,
+            },
+            "world_events_writer_model": {
+                "dependent_config": "world_events_writer_llm_api",
+                "model_list_getter": ClientBase.get_model_list,
+            },
+            "world_events_judge_model": {
+                "dependent_config": "world_events_judge_llm_api",
                 "model_list_getter": ClientBase.get_model_list,
             },
             "profile_selected_model": {

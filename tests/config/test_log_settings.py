@@ -12,7 +12,7 @@ def test_one_setting_per_topic_in_the_other_tabs_log_part(tmp_path):
     log_settings = [value for value in other.value if value.shown_in == LOG_PART]
 
     assert [value.identifier for value in log_settings] == [topic.setting_id for topic in LogTopic]
-    assert len(log_settings) == 19
+    assert len(log_settings) == 20
     for value in log_settings:
         assert isinstance(value, ConfigValueSelection)
         with_prompt = value.identifier in (LogTopic.AI_REPLIES.setting_id, LogTopic.MEMORIES.setting_id)

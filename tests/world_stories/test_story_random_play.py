@@ -103,7 +103,7 @@ class RandomPlayer:
         if self.talking:
             name = self.rng.choice([name for name in NAMES if name not in self.talking])
             self.talking.append(name)
-            self.world.stories.joined_conversation([self.world.in_game(name)])
+            self.world.join_talk(name)
 
     def end_talk(self) -> None:
         if self.talking:

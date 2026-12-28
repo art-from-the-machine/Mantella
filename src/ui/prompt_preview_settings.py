@@ -109,6 +109,8 @@ PROMPT_MODELS: dict[str, IModelRule] = {
     "world_stories_creation_prompt": ModelSetting("world_stories_writer_model"), # Also sent while World Stories is off, by the buttons
     "world_stories_step_prompt": ModelSetting("world_stories_writer_model"),
     "world_stories_judge_prompt": ModelSetting("world_stories_judge_model"),
+    "world_events_creation_prompt": ModelSetting("world_events_writer_model"), # Also sent while World Events is off, by the buttons
+    "world_events_judge_prompt": ModelSetting("world_events_judge_model"),
 }
 
 

@@ -13,7 +13,6 @@ class WorldDefinitions:
     WRITER_LABEL = "World Stories Writer"
     JUDGE_KEY = "world_stories_judge"
     JUDGE_LABEL = "World Stories Judge"
-    DEFAULT_MODEL = "google/gemini-helium" # Complete stories have been tested with it
     DEFAULT_PARAMS = {"max_tokens": 32000} # Three long versions, and the model's thinking
     PAGE_DESCRIPTION = """# World Stories
 People in Skyrim live through their own stories, without you. Somebody wants something, somebody else is in the way, and every day or two something happens. Everybody in a story remembers their part of it, so you can hear about it when you talk to them, and what you tell them can change how it goes on."""
@@ -53,4 +52,50 @@ People in Skyrim live through their own stories, without you. Somebody wants som
             ConfigValueString("world_stories_want", "People I Want Stories About", """Names, separated by commas. The main person of a new story is drawn from this list, if somebody on it lives in the hold where you are.
                               Empty: anybody can be the main person.""", "", tags=side_by_side),
             ConfigValueString("world_stories_leave_out", "People to Leave Out", """Names, separated by commas. These people are never part of a story.""", "", tags=side_by_side),
+        ]
+
+
+class WorldEventsDefinitions:
+    """World Events: its settings, below those of World Stories on the World tab. Its two models are on the LLM tab, its two prompts on the Prompts tab.
+    None of them has anything to do with those of World Stories"""
+    WRITER_KEY = "world_events_writer"
+    WRITER_LABEL = "World Events Writer"
+    JUDGE_KEY = "world_events_judge"
+    JUDGE_LABEL = "World Events Judge"
+    DEFAULT_PARAMS = {"max_tokens": 35000} # Three whole events, and the model's thinking
+    GROUP = "World Events" # Shown at the end of the World tab
+    PAGE_DESCRIPTION = """# World Events
+Things happen to people in Skyrim in a single day, without you. Somebody wants something, somebody else is in the way, and by the evening it is settled. Everybody who was there remembers it, so you can hear about it when you talk to them. World Events and World Stories have nothing to do with each other: use one, both or neither."""
+
+    @staticmethod
+    def model_note(key: str) -> str:
+        """What the World Events model of this kind does"""
+        return ("Invents three versions of every event." if key == WorldEventsDefinitions.WRITER_KEY
+                else "Picks the best of the three versions, fixes what doesn't make sense in it, and writes what everybody remembers.")
+
+    @staticmethod
+    def get_config_values() -> list[ConfigValue]:
+        """In the order of the page"""
+        side_by_side = [ConfigValueTag.share_row]
+        return [
+            ConfigValueBool("world_events_enabled", "Enable World Events", """Events happen by themselves, once a day in the game.
+                            Choose the models on the Large Language Model tab (World Events Writer and World Events Judge).
+                            Off: nothing is written by itself, but the buttons for events still work. People still remember what has already happened.""", False),
+            ConfigValueInt("world_events_at_once", "Events at the Same Time", """How many places there are for events. An event keeps its place until the time between two events has passed. Then a new one happens in the hold where you are.
+                           With the numbers that come with Mantella, there are about two events for each day in the game.""", 3, 0, NO_UPPER_LIMIT, tags=side_by_side),
+            ConfigValueInt("world_events_additional", "Additional Events in a New Hold", """How many more events can happen when you move to a hold where none has happened lately, although all places are taken.
+                           0: a new hold has to wait until a place is free.""", 2, 0, NO_UPPER_LIMIT, tags=side_by_side),
+            ConfigValueInt("world_events_new_per_day", "Most New Events per Day", """How many events can happen by themselves on one day in the game. The rest follow on the next days, so the costs are spread out.
+                           0: no limit.""", 0, 0, NO_UPPER_LIMIT, tags=side_by_side),
+            ConfigValueInt("world_events_people", "People Suggested for an Event", """How many people the Writer can pick from, besides the main person. From 1 to 20.
+                           More people give it more choice, but every one adds their whole bio and memories to the request.""", 7, 1, 20, tags=side_by_side),
+            ConfigValueInt("world_events_days_shortest", "Shortest Time Between Events", """In days in the game. Each event keeps its place for a time that is drawn at random between the shortest and the longest.
+                           0: its place can be free again on the next check.""", 1, 0, NO_UPPER_LIMIT, tags=side_by_side),
+            ConfigValueInt("world_events_days_longest", "Longest Time Between Events", """In days in the game. Longer times make fewer events, which costs less.
+                           If it is below the shortest time, the shortest time counts.""", 2, 0, NO_UPPER_LIMIT, tags=side_by_side),
+            ConfigValueInt("world_events_pause_minutes", "Pause Between Event Checks (Real Minutes)", """For players who often skip many days and don't want to pay for every one of them. With 15, at least 15 minutes on your own clock pass before new events are written.
+                           0: no pause. The buttons below never wait.""", 0, 0, NO_UPPER_LIMIT),
+            ConfigValueString("world_events_want", "People I Want Events About", """Names, separated by commas. The main person of an event is drawn from this list, if somebody on it lives in the hold where you are.
+                              Empty: anybody can be the main person.""", "", tags=side_by_side),
+            ConfigValueString("world_events_leave_out", "People to Leave Out of Events", """Names, separated by commas. These people are never part of an event.""", "", tags=side_by_side),
         ]

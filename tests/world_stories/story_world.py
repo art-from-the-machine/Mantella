@@ -15,6 +15,7 @@ from src.quest_tags import history
 from src.quest_tags.conditions import CheckList
 from src.remember.summaries import Summaries
 from src.world_stories import game_messages
+from src.world_stories.daily_work import DailyWork
 from src.world_stories.story import PersonRef, Story
 from src.world_stories.story_context import StoryContext
 from src.world_stories.story_dice import StepResults
@@ -151,6 +152,7 @@ class FakeWriter(FakeModel):
 
 class FakeJudge(FakeModel):
     """Picks the first version, and fixes nothing"""
+    MAIN_PERSON = r"a new story about (.+?), each with its first step"
 
     def __init__(self) -> None:
         super().__init__()
@@ -165,7 +167,7 @@ class FakeJudge(FakeModel):
         if people:
             names = people.group(1).split(", ")
         else:
-            main = re.search(r"a new story about (.+?), each with its first step", prompt)
+            main = re.search(self.MAIN_PERSON, prompt)
             assert main
             names = [main.group(1), *re.findall(r"^- name: (.+)$", version.group(1), re.MULTILINE)]
         return {"pros_and_cons": [{"version": "1", "pros": "good", "cons": "bad"}], "why_best": "it is better", "best": str(self.best), "problems": [], "fixed_version": {},
@@ -215,6 +217,11 @@ class World:
     def changed_characters(self) -> None:
         self.stories.replace_context(self.make_context())
 
+    @property
+    def features(self) -> list[DailyWork]:
+        """Everything that gets the messages of the game"""
+        return [self.stories]
+
     # --- The game ---
 
     def is_like(self, name: str, **values: Any) -> None:
@@ -232,7 +239,7 @@ class World:
     def send_day(self, day: int, hold: str | None = None, is_without_conversation: bool = False) -> GameReply:
         self.hold = self.hold if hold is None else hold
         self.today = day
-        return self.stories.on_day(WORLD_ID, PLAYER, day, HOLD_IDS.get(self.hold, ""), is_without_conversation)
+        return game_messages.merge_replies([feature.on_day(WORLD_ID, PLAYER, day, HOLD_IDS.get(self.hold, ""), is_without_conversation) for feature in self.features])
 
     def answer_questions(self, reply: GameReply) -> int:
         """Returns the number of rounds"""
@@ -240,10 +247,13 @@ class World:
         while reply.people:
             rounds += 1
             assert rounds < 20, "The questions never end"
-            reply = self.stories.on_answers(WORLD_ID, self.today, [self.answer(person) for person in reply.people])
+            reply = self.send_answers([self.answer(person) for person in reply.people])
         if reply.wants_quest_checks and not rounds:
-            self.stories.on_answers(WORLD_ID, self.today, [])
+            self.send_answers([])
         return rounds
+
+    def send_answers(self, answers: list[Answer]) -> GameReply:
+        return game_messages.merge_replies([feature.on_answers(WORLD_ID, self.today, answers) for feature in self.features])
 
     def day(self, day: int, hold: str | None = None) -> None:
         """The day begins, or a save from this day is loaded"""
@@ -258,7 +268,8 @@ class World:
         self.work()
 
     def work(self) -> None:
-        self.stories.run_waiting_work()
+        for feature in self.features:
+            feature.run_waiting_work()
 
     def conversation(self, *names: str, day: int | None = None, text: str = "They talked about the weather.") -> None:
         """A conversation with these people, which is saved like any other"""
@@ -268,7 +279,12 @@ class World:
 
     def talk_to(self, *names: str, day: int | None = None) -> None:
         """A conversation with these people starts, and is not over yet"""
-        self.stories.conversation_starts(WORLD_ID, self.today if day is None else day, [self.in_game(name) for name in names])
+        for feature in self.features:
+            feature.conversation_starts(WORLD_ID, self.today if day is None else day, [self.in_game(name) for name in names])
+
+    def join_talk(self, name: str) -> None:
+        for feature in self.features:
+            feature.joined_conversation([self.in_game(name)])
 
     def end_talk(self, *names: str, text: str = "They talked about the weather.") -> None:
         """It ends, and is saved for these people. Then the waiting work is done"""
@@ -282,7 +298,8 @@ class World:
             with open(path, "a", encoding="utf-8", newline="") as f:
                 f.write(f"ts={int(self.time)}\n[Day {self.today}, noon]\n{text}\n\n")
         self.time += 10
-        self.stories.conversation_ended()
+        for feature in self.features:
+            feature.conversation_ended()
 
     def quest(self, tag: str, outcome: int) -> None:
         """A quest reaches a new point"""

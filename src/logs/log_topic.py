@@ -52,6 +52,9 @@ class LogTopic(Enum):
     WORLD_STORIES = ("world_stories", "World Stories", _GREEN, LogDetail.SHORT,
                      "Who a new story is about, each request that is sent, which story began or got a step, and what went wrong.",
                      "Also what happens in each story, what the judge liked and fixed, why a version was left out, and the whole requests and answers.")
+    WORLD_EVENTS = ("world_events", "World Events", _GREEN + _DIM, LogDetail.SHORT,
+                    "Who a new event is about, each request that is sent, which event happened, and what went wrong.",
+                    "Also what happens in each event, what the judge liked and fixed, why a version was left out, and the whole requests and answers.")
     QUEST_TAGS = ("quest_tags", "Quest tags", _YELLOW + _DIM, LogDetail.SHORT,
                   "A quest outcome changing (like who holds Whiterun), and whether NPCs were told.",
                   "Quest conditions the game couldn't check, and other details.")

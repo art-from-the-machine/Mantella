@@ -164,7 +164,7 @@ def test_every_request_carries_the_game_key_and_a_chat_request_its_feature_and_s
 def test_the_feature_names_never_change():
     """Player2 registers them for Mantella: a renamed one would lose every player's model picks for that feature"""
     assert player2.FEATURES == ("conversation", "group-conversation", "vision", "summaries", "thoughts", "reflections", "game-master",
-                                "npc-events", "fallback", "actions", "bio-editor", "proofreading", "world-stories")
+                                "npc-events", "fallback", "actions", "bio-editor", "proofreading", "world-stories", "world-events")
 
 
 # ---- AI replies ----

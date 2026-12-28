@@ -15,10 +15,10 @@ from src.world_stories.story_checker import Finder
 from src.world_stories.story_dice import StepResults, StoryDice
 from src.world_stories.story_drives import StoryDrives
 from src.world_stories.story_mark import read_mark
-from src.world_stories.story_memories import MemoryFile, StoryMemories
-from src.world_stories.story_people import Character, Problem, StoryFacts, StoryPeople, split_names
+from src.world_stories.story_memories import StoryMemories
+from src.world_stories.story_people import Character, Problem, StoryFacts, StoryPeople, TakesPart, split_names
 from src.world_stories.story_requests import StoryClient
-from src.world_stories.story_store import Record, Removal, StoryStore
+from src.world_stories.story_store import Record, Removal, StoryStore, WorldRecord, WorldStore
 from src.world_stories.story_tables import StoryTables, TableFolders
 from src.world_stories.story_texts import person_text
 
@@ -42,6 +42,10 @@ class StorySettings:
     pause_minutes: int
     want: list[str]
     leave_out: list[str]
+
+    @property
+    def people_suggested(self) -> int:
+        return self.people_for_new_story
 
     @staticmethod
     def from_config(config: ConfigLoader) -> "StorySettings":
@@ -67,8 +71,10 @@ def people_dead_by_quest_tags(check_list: CheckList, outcomes: Outcomes) -> set[
             for base_id in dead_in(check_list.tags[tag].outcomes[outcome])}
 
 
-class StoryContext:
-    """Replaced as a whole when the settings or the characters are loaded again"""
+class WorldContext:
+    """What World Stories and World Events need alike. Each has its own. Replaced as a whole when the settings or the characters are loaded again"""
+    DRIVES: type[StoryDrives] = StoryDrives
+    MEMORIES: type[StoryMemories] = StoryMemories
 
     def __init__(self, config: ConfigLoader, game: Any, language: str, rememberer: Callable[[], Any], writer_client: Callable[[], StoryClient | None],
                  judge_client: Callable[[], StoryClient | None], rng: random.Random | None = None, clock: Callable[[], float] = time.time, folders: TableFolders | None = None):
@@ -87,45 +93,51 @@ class StoryContext:
         self.rng = rng or random.Random()
         self.clock = clock
         self.tables = StoryTables(folders or TableFolders.from_config(config))
-        self.drives = StoryDrives(self.tables)
-        self.results = StepResults(self.tables)
-        self.dice = StoryDice(self.results, self.rng)
-        self.memories = StoryMemories(game.conversation_folder_path)
+        self.drives = self.DRIVES(self.tables)
+        self.memories = self.MEMORIES(game.conversation_folder_path)
         self.conversation = CurrentConversation() # Handed on to the next context
         self.__quest_tags = QuestTagTracker()
 
     @property
-    def settings(self) -> StorySettings:
-        return StorySettings.from_config(self.config)
+    def settings(self) -> Any:
+        raise NotImplementedError
+
+    def _who_is_busy(self, record: Any, day: int) -> dict[str, Any]:
+        """The part of StoryFacts that says who takes part in what on this day. stories: everything somebody is or was part of"""
+        raise NotImplementedError
 
     def now(self) -> int:
         return int(self.clock())
 
-    def quest_outcomes(self, store: StoryStore) -> Outcomes:
+    def quest_outcomes(self, store: WorldStore) -> Outcomes:
         return self.__quest_tags.get_outcomes(self.game, store.world_id)
 
-    def people(self, store: StoryStore, is_by_itself: bool = False) -> StoryPeople:
+    def people(self, store: WorldStore, is_by_itself: bool = False) -> StoryPeople:
         """Everybody who has a bio, with what is known about them now. See people_for"""
         with store.reading() as record:
             return self.people_for(record, store, is_by_itself)
 
-    def people_for(self, record: Record, store: StoryStore, is_by_itself: bool = False) -> StoryPeople:
+    def people_for(self, record: WorldRecord, store: WorldStore, is_by_itself: bool = False, day: int | None = None) -> StoryPeople:
         """
         Args:
             is_by_itself: for a story that begins or goes on without a button. Whoever is in a conversation at this moment stays out of it.
                 Whoever joins the conversation later does not, so what is being written is not thrown away
+            day: who is busy on this day, for an event on another day than today
         """
         settings = self.settings
+        today = record.current_day or 0
         in_conversation = CurrentConversation()
         in_conversation.starts(self.conversation.people if is_by_itself else [])
-        return StoryPeople(self.game, self.tables, StoryFacts(record.current_day or 0, dict(record.answers), list(record.stories), settings.leave_out, settings.want,
-                                                              people_dead_by_quest_tags(self.game.quest_check_list, self.quest_outcomes(store)), in_conversation.has, record.names.copy()))
+        return StoryPeople(self.game, self.tables, StoryFacts(
+            day=today, answers=dict(record.answers), leave_out=settings.leave_out, want=settings.want,
+            dead_by_quest_tags=people_dead_by_quest_tags(self.game.quest_check_list, self.quest_outcomes(store)),
+            in_conversation=in_conversation.has, names=record.names.copy(), **self._who_is_busy(record, today if day is None else day)))
 
     def is_in_conversation(self, people: StoryPeople, person: PersonRef) -> bool:
         """Whether somebody is in the conversation that is running now, or was"""
         return self.conversation.has(person, people.name_in_game(person))
 
-    def who_is_in_conversation(self, people: StoryPeople, story: Story) -> str:
+    def who_is_in_conversation(self, people: StoryPeople, story: TakesPart) -> str:
         """The first person of a story who is in the conversation that is running now. '' if nobody is"""
         return next((person.name for person in story.people() if self.is_in_conversation(people, person)), "")
 
@@ -138,7 +150,7 @@ class StoryContext:
         """What the game calls somebody. The folder of their memories is named after this"""
         return people.name_in_game(person) or person.name, people.ref_id_in_game(person)
 
-    def memory_file(self, store: StoryStore, people: StoryPeople, person: PersonRef, written: MemoryEntry | Removal | None = None) -> MemoryFile:
+    def memory_file(self, store: WorldStore, people: StoryPeople, person: PersonRef, written: MemoryEntry | Removal | None = None) -> Any:
         """
         Args:
             written: an entry that is in the file already. The person may have had another name in the game then
@@ -163,21 +175,30 @@ class StoryContext:
         return with_asked_about
 
 
-class StoryBios:
+class StoryContext(WorldContext):
+    """What World Stories needs"""
+
+    def __init__(self, *args: Any, **values: Any):
+        super().__init__(*args, **values)
+        self.results = StepResults(self.tables)
+        self.dice = StoryDice(self.results, self.rng)
+
+    @property
+    def settings(self) -> StorySettings:
+        return StorySettings.from_config(self.config)
+
+    def _who_is_busy(self, record: Record, day: int) -> dict[str, Any]:
+        return {"stories": list(record.stories)}
+
+
+class WorldBios:
     """What the requests say about a person: the whole bio, and everything they remember. The same text as in a conversation, except for
     the size of the headings, and for the days of the memories, which are always there. Made for one job, and remembers each person"""
 
-    def __init__(self, context: StoryContext, store: StoryStore, people: StoryPeople, story: Story | None = None, steps_kept: int = 0):
-        """
-        Args:
-            story: the story that is being written, None for a new one
-            steps_kept: its later steps are being written again, so nobody remembers them in the request
-        """
+    def __init__(self, context: WorldContext, store: WorldStore, people: StoryPeople):
         self.__context = context
         self.__store = store
         self.__people = people
-        self.__story = story
-        self.__steps_kept = steps_kept
         self.__outcomes = context.quest_outcomes(store)
         self.__texts: dict[str, str] = {}
 
@@ -192,34 +213,63 @@ class StoryBios:
             player_name = record.player_name
         bio = context.game.expand_bio_with_tags(character.bio, tags, self.__outcomes)
         bio = apply_bio_section_filter(bio, character.name, context.config, enabled=bool(getattr(context.config, "enable_bio_section_filter", False)))
-        entries, replaced_marks = self.__entries_not_in_file(character.person)
+        entries, replaced = self.__entries_not_in_file(character.person)
         name, ref_id = context.name_and_ref_id(self.__people, character.person)
         memories = context.rememberer().get_memories_for_story(name, ref_id, self.__store.world_id, context.game.extract_dynamic_events(tags, self.__outcomes), entries,
-                                                               lambda block: self.__is_left_out(block, replaced_marks))
+                                                               lambda block: (key := self._key_of(block)) is not None and (key in replaced or self._is_replaced(key)))
         return person_text(character.name, utils.resolve_player_name_placeholder(bio, player_name) or "", utils.resolve_player_name_placeholder(memories, player_name) or "")
 
-    def __is_left_out(self, block: str, replaced_marks: set[tuple[int, int]]) -> bool:
-        mark = next((mark for line in block.split("\n") if (mark := read_mark(line))), None)
-        if not mark:
-            return False
-        return mark in replaced_marks or (self.__story is not None and mark[0] == self.__story.number and mark[1] > self.__steps_kept)
+    # --- For subclasses ---
 
-    def __entries_not_in_file(self, person: PersonRef) -> tuple[list[tuple[int, str]], set[tuple[int, int]]]:
+    def _key_of(self, block: str) -> tuple[int, ...] | None:
+        """What an entry of the own feature is called, by its mark. None for every other memory"""
+        raise NotImplementedError
+
+    def _is_replaced(self, key: tuple[int, ...]) -> bool:
+        """Whether this is being written again, so nobody remembers it in the request"""
+        raise NotImplementedError
+
+    def _happens_now(self, key: tuple[int, ...]) -> bool:
+        """Whether this counts already, although its day hasn't come"""
+        return False
+
+    # --- Inside ---
+
+    def __entries_not_in_file(self, person: PersonRef) -> tuple[list[tuple[int, str]], set[tuple[int, ...]]]:
         """Entries that belong into this person's memories, but are not in the file yet: those of steps that were written ahead in this
         story, those that wait for the end of a conversation, and texts the player has just changed"""
         entries: list[tuple[int, str]] = []
-        replaced: set[tuple[int, int]] = set()
+        replaced: set[tuple[int, ...]] = set()
         now = self.__context.now()
         with self.__store.reading() as record:
-            for story in record.stories:
-                is_this_story = self.__story is not None and story.number == self.__story.number
-                for number, step in enumerate(story.steps, start=1):
-                    entry = step.entry_of(person)
-                    if entry is None or (is_this_story and number > self.__steps_kept) or (step.is_waiting and not is_this_story):
-                        continue
-                    if entry.state == WAITING or (entry.state == WRITTEN and entry.is_changed):
-                        entries.append((entry.saved_at or now, f"[Day {step.day}]\n- {entry.text}"))
-                        replaced.add((story.number, number))
+            for key, happening in record.happenings():
+                entry = next((entry for entry in happening.memories if entry.person.is_same(person)), None)
+                if entry is None or self._is_replaced(key) or (happening.is_waiting and not self._happens_now(key)):
+                    continue
+                if entry.state == WAITING or (entry.state == WRITTEN and entry.is_changed):
+                    entries.append((entry.saved_at or now, f"[Day {happening.day}]\n- {entry.text}"))
+                    replaced.add(key)
         return entries, replaced
 
 
+class StoryBios(WorldBios):
+    """The bios for the requests of World Stories"""
+
+    def __init__(self, context: StoryContext, store: StoryStore, people: StoryPeople, story: Story | None = None, steps_kept: int = 0):
+        """
+        Args:
+            story: the story that is being written, None for a new one
+            steps_kept: its later steps are being written again, so nobody remembers them in the request
+        """
+        super().__init__(context, store, people)
+        self.__story = story
+        self.__steps_kept = steps_kept
+
+    def _key_of(self, block: str) -> tuple[int, ...] | None:
+        return next((mark for line in block.split("\n") if (mark := read_mark(line))), None)
+
+    def _is_replaced(self, key: tuple[int, ...]) -> bool:
+        return self.__story is not None and key[0] == self.__story.number and key[1] > self.__steps_kept
+
+    def _happens_now(self, key: tuple[int, ...]) -> bool:
+        return self.__story is not None and key[0] == self.__story.number

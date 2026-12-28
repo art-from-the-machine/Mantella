@@ -30,13 +30,32 @@ def new_stories_wanted(record: Record, people: StoryPeople, settings: StorySetti
     made (is_rest), no additional one"""
     if not hold:
         return 0
-    running = counted_as_running(record, people)
-    wanted = settings.stories_at_once - len(running) + stories_about_to_end
-    if wanted <= 0 and not is_rest and record.last_check_hold == hold and not any(story.hold == hold for story in running) \
-            and len(running) < settings.stories_at_once + settings.additional_in_new_hold:
+    may_add = not is_rest and record.last_check_hold == hold
+    return new_ones_wanted(Places(settings.stories_at_once, settings.additional_in_new_hold, settings.most_new_per_day), [story.hold for story in counted_as_running(record, people)],
+                           hold, may_add, record.new_stories if record.new_stories_day == day else 0, stories_about_to_end)
+
+
+@dataclass(frozen=True)
+class Places:
+    """The settings that say how many stories or events there can be"""
+    at_once: int
+    additional_in_new_hold: int
+    most_new_per_day: int | None # None for no limit
+
+
+def new_ones_wanted(places: Places, taken: list[str], hold: str, may_add: bool, new_today: int, about_to_be_free: int = 0) -> int:
+    """How many can begin in this hold.
+
+    Args:
+        taken: the hold of each one that takes up a place
+        may_add: whether one can begin although all places are taken, if the player has moved to a hold without any
+        new_today: how many have begun by themselves today
+    """
+    wanted = places.at_once - len(taken) + about_to_be_free
+    if wanted <= 0 and may_add and hold not in taken and len(taken) < places.at_once + places.additional_in_new_hold:
         wanted = 1 # The player has moved here, and would find nothing for many days
-    if settings.most_new_per_day is not None:
-        wanted = min(wanted, settings.most_new_per_day - (record.new_stories if record.new_stories_day == day else 0))
+    if places.most_new_per_day is not None:
+        wanted = min(wanted, places.most_new_per_day - new_today)
     return max(0, wanted)
 
 
@@ -51,33 +70,31 @@ class DrawnPeople:
 
 
 class Questions:
-    """The questions for one check"""
+    """The questions for one check: about everybody who is needed in any case, and about those who are drawn for what is new"""
 
-    def __init__(self, record: Record, people: StoryPeople, settings: StorySettings, day: int, hold: str, rng: random.Random):
+    def __init__(self, people: StoryPeople, people_suggested: int, day: int, hold: str, rng: random.Random, first: list[PersonRef], wanted: int):
+        """
+        Args:
+            people_suggested: how many people are suggested besides each main person
+            first: who is asked about in any case
+            wanted: how many new stories or events could begin in this check
+        """
         self.drawn = DrawnPeople(day, hold)
-        self.__settings = settings
+        self.__people_suggested = people_suggested
         self.__rng = rng
         self.__asked: list[PersonRef] = []
         self.__rounds = 0
         self.__skipped_tags: dict[str, list[str]] = {}
-        due = [story for story in record.running() if is_due(story, day)]
-        self.__first: list[PersonRef] = [person for story in record.running() if story in due or any(step.day <= day for step in story.waiting_steps()) for person in story.people()]
-        # Whoever travels with the player may have stopped, so their story can go on
-        self.__first += [story.main for story in record.running() if story not in due]
-        for story in due:
-            mentioned = people.mentioned_in(story.texts(), story.hold, story.people())
-            drawn = people.draw_for_step(story, mentioned, rng)[:settings.people_for_step + SPARES] if settings.people_for_step else []
-            self.drawn.for_steps[story.number] = drawn
-            self.__first += [character.person for character in [*mentioned, *drawn]]
-        self.__new_stories = new_stories_wanted(record, people, settings, day, hold, stories_about_to_end=len(due))
-        if self.__new_stories:
-            self.drawn.mains = people.draw_mains(people.of_hold(hold), rng)[:MAINS_ASKED * self.__new_stories]
+        self.__first = list(first)
+        self.__wanted = wanted
+        if wanted:
+            self.drawn.mains = people.draw_mains(people.of_hold(hold), rng)[:MAINS_ASKED * wanted]
             self.__first += [character.person for character in self.drawn.mains]
 
     @property
     def is_anything_needed(self) -> bool:
         """Whether this check has anything to do, so the game is also asked about its quests"""
-        return bool(self.__first) or self.__new_stories > 0
+        return bool(self.__first) or self.__wanted > 0
 
     def next_round(self, people: StoryPeople) -> list[PersonRef]:
         """Whom to ask about now. Empty once everybody who could be needed is known"""
@@ -87,22 +104,40 @@ class Questions:
         if self.__rounds == 1:
             questions = without_repeats(self.__first)
         else:
-            questions = self.__others_of_new_stories(people)
+            questions = self.__others(people)
         questions = [person for person in questions if not any(person.is_same(asked) for asked in self.__asked)]
         self.__asked += questions
         return questions
 
-    def __others_of_new_stories(self, people: StoryPeople) -> list[PersonRef]:
+    def __others(self, people: StoryPeople) -> list[PersonRef]:
         """The people for the main persons that were found. If nobody with a tag can take part, the next tag is drawn"""
         questions: list[PersonRef] = []
-        for main in people.who_can(self.drawn.mains, self.__new_stories):
+        for main in people.who_can(self.drawn.mains, self.__wanted):
             chosen = self.drawn.others.get(main.key)
             if chosen and (not chosen[0] or people.who_can(chosen[1], 1)):
                 continue
             if chosen:
                 self.__skipped_tags.setdefault(main.key, []).append(chosen[0])
             tag, others = people.draw_others(main, self.drawn.hold, self.__rng, self.__skipped_tags.get(main.key, []))
-            others = others[:self.__settings.people_for_new_story + SPARES]
+            others = others[:self.__people_suggested + SPARES]
             self.drawn.others[main.key] = (tag, others)
             questions += [character.person for character in others]
         return without_repeats(questions)
+
+
+class StoryQuestions(Questions):
+    """Also about everybody in the stories that go on today, and those who could join them"""
+
+    def __init__(self, record: Record, people: StoryPeople, settings: StorySettings, day: int, hold: str, rng: random.Random):
+        due = [story for story in record.running() if is_due(story, day)]
+        first: list[PersonRef] = [person for story in record.running() if story in due or any(step.day <= day for step in story.waiting_steps()) for person in story.people()]
+        # Whoever travels with the player may have stopped, so their story can go on
+        first += [story.main for story in record.running() if story not in due]
+        for_steps: dict[int, list[Character]] = {}
+        for story in due:
+            mentioned = people.mentioned_in(story.texts(), story.hold, story.people())
+            drawn = people.draw_for_step(story, mentioned, rng)[:settings.people_for_step + SPARES] if settings.people_for_step else []
+            for_steps[story.number] = drawn
+            first += [character.person for character in [*mentioned, *drawn]]
+        super().__init__(people, settings.people_for_new_story, day, hold, rng, first, new_stories_wanted(record, people, settings, day, hold, stories_about_to_end=len(due)))
+        self.drawn.for_steps = for_steps

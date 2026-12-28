@@ -157,7 +157,7 @@ class mantella_route(routeable):
         chat_manager = ChatManager(self._config, tts, llm_client, None, self.__secret_key_file, game)
         chat_manager.start_backup_voice_service()
         self.__game = GameStateManager(game, chat_manager, self._config, self.__language_info, llm_client, summary_client, self.__stt_secret_key_file, self.__secret_key_file,
-                                       world_stories=self.__game.world_stories if self.__game else None)
+                                       world_stories=self.__game.world_stories if self.__game else None, world_events=self.__game.world_events if self.__game else None)
 
         # Set the global reference for UI access
         try:
@@ -348,7 +348,7 @@ class mantella_route(routeable):
         return reply
 
     def __process_world_stories(self, received_json: dict[str, Any]) -> dict[str, Any]:
-        """The daily message of World Stories, and the game's answers. Never replies with an error: the game would end a running conversation"""
+        """The daily message for World Stories and World Events, and the game's answers. Never replies with an error: the game would end a running conversation"""
         self._log_received(received_json)
         reply = {comm_consts.KEY_REPLYTYPE: comm_consts.KEY_REPLYTYPE_WORLDSTORIES, comm_consts.KEY_WORLDSTORIES_ASKQUESTS: False}
         try:

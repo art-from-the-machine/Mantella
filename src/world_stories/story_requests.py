@@ -1,7 +1,9 @@
 """Sends a request that expects a filled-in form, reads the answer, and asks once more if it can't be used"""
 import json
+import logging
 import re
 import time
+from dataclasses import dataclass
 from typing import Any, Callable, Protocol, TypeVar
 
 from src.config.config_loader import ConfigLoader
@@ -24,6 +26,19 @@ STEP_PROMPT = "world_stories_step_prompt"
 JUDGE_PROMPT = "world_stories_judge_prompt"
 
 T = TypeVar("T")
+
+
+@dataclass(frozen=True)
+class RequestTexts:
+    """What the messages of a request say about the feature it is for"""
+    feature: str # "World Stories"
+    subject: str # "story"
+    subjects: str # "stories"
+    tokens: str # How many tokens its models need for an answer
+    log: logging.Logger
+
+
+WORLD_STORIES = RequestTexts("World Stories", "story", "stories", "32,000", log)
 
 
 class StoryRequestFailed(Exception):
@@ -95,7 +110,8 @@ def read_json(text: str | None) -> Any:
 class StoryRequest:
     """One prompt with its variables, for one language model"""
 
-    def __init__(self, config: ConfigLoader, client: StoryClient | None, model_name: str, prompt_type: str, prompt_text: str, format_template: str, language: str):
+    def __init__(self, config: ConfigLoader, client: StoryClient | None, model_name: str, prompt_type: str, prompt_text: str, format_template: str, language: str,
+                 texts: RequestTexts = WORLD_STORIES):
         """
         Args:
             model_name: how the World tab calls the model, "World Stories Writer" or "World Stories Judge"
@@ -108,6 +124,7 @@ class StoryRequest:
         self.__prompt_type = prompt_type
         self.__prompt_text = prompt_text
         self.__format = answer_format(format_template, language)
+        self.__texts = texts
 
     def build(self, values: dict[str, str], texts: dict[str, str]) -> str:
         """The filled prompt.
@@ -119,7 +136,7 @@ class StoryRequest:
         try:
             prompt = self.__config.prompt_profile_manager.resolve_prompt(self.__prompt_type, self.__prompt_text)
         except PromptSectionError as e:
-            raise StoryRequestFailed(f"A prompt of World Stories can't be used: {e}") from e
+            raise StoryRequestFailed(f"A prompt of {self.__texts.feature} can't be used: {e}") from e
         prompt = fill_prompt_variables(PromptDefinitions.apply_prompt_conditions(self.__prompt_type, prompt, set()), values)
         pattern = "|".join(re.escape("{" + name + "}") for name in texts)
         return tidy(re.sub(pattern, lambda match: texts[match.group(0)[1:-1]], prompt) if pattern else prompt)
@@ -143,15 +160,15 @@ class StoryRequest:
         reasons: list[str] = []
         for attempt in range(2):
             if is_cancelled():
-                raise RequestCancelled("The story has changed in the meantime.")
+                raise RequestCancelled(f"The {self.__texts.subject} has changed in the meantime.")
             answer = self.__call(client, request)
             if is_cancelled():
-                raise RequestCancelled("The story has changed in the meantime.")
+                raise RequestCancelled(f"The {self.__texts.subject} has changed in the meantime.")
             data = read_json(answer)
             result, reasons = (None, [UNREADABLE]) if data is None else read(data)
             if result is not None:
                 return result
-            log.info(f"The answer of the {self.__model_name} can't be used" + (", so it is asked once more: " if attempt == 0 else " either: ") + " ".join(reasons))
+            self.__texts.log.info(f"The answer of the {self.__model_name} can't be used" + (", so it is asked once more: " if attempt == 0 else " either: ") + " ".join(reasons))
             request.add_message(_EarlierAnswer(answer, self.__config)) # type: ignore[arg-type]
             request.add_message(_PlainMessage(rejection_text(reasons), self.__config)) # type: ignore[arg-type]
             if attempt == 1 and data is None and client.reply_end and client.reply_end.cause == ReplyCause.LIMIT:
@@ -166,9 +183,9 @@ class StoryRequest:
     def __call(self, client: StoryClient, request: message_thread) -> str:
         started_at = time.time()
         try:
-            answer = client.request_call(request, topic_log=log)
+            answer = client.request_call(request, topic_log=self.__texts.log)
         except Exception as e:
-            log.error(f"The request to the {self.__model_name} failed: {e}")
+            self.__texts.log.error(f"The request to the {self.__model_name} failed: {e}")
             raise NoAnswer(f"The {self.__model_name} did not answer: {str(e).strip()[:300]}") from e
         finally:
             timings_log.debug(f"{self.__model_name} request took {time.time() - started_at:.2f} seconds")
@@ -182,7 +199,7 @@ class StoryRequest:
         if end and cause == ReplyCause.LIMIT:
             limit = f"of {end.limit:,} tokens " if end.limit else ""
             return (f"It used up its limit {limit}for thinking and writing. Set a higher max_tokens: in the profile of its model on the Model Profiles tab, "
-                    f"or in {self.__model_name} LLM Parameters if it uses no profile. World Stories needs about 32,000.")
+                    f"or in {self.__model_name} LLM Parameters if it uses no profile. {self.__texts.feature} needs about {self.__texts.tokens}.")
         if cause == ReplyCause.FILTER:
             return "The content filter of its service blocked it. Another model may write it."
         if cause == ReplyCause.RATE_LIMIT:

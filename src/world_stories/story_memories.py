@@ -14,9 +14,10 @@ import re
 import tempfile
 import time
 from dataclasses import dataclass
+from typing import Any
 
 from src.remember.npc_folder import NpcFolder
-from src.world_stories.story_mark import mark_line, read_mark
+from src.world_stories.story_mark import is_mark, mark_line
 
 _TS_RE = re.compile(r"^ts=(\d+)$")
 _DAY_RE = re.compile(r"^\[Day \d+(?:, [^\]]+)?\]$")
@@ -36,11 +37,12 @@ class _Block:
         return int(match.group(1)) if match else None
 
     @property
-    def mark(self) -> tuple[int, int] | None:
-        return next((mark for line in self.lines if (mark := read_mark(line))), None)
+    def mark(self) -> str | None:
+        """The line that says where it comes from. None for a memory of a conversation"""
+        return next((line for line in self.lines if is_mark(line)), None)
 
     def is_text(self, line: str) -> bool:
-        return not (_TS_RE.match(line) or _DAY_RE.match(line) or read_mark(line))
+        return not (_TS_RE.match(line) or _DAY_RE.match(line) or is_mark(line))
 
     @property
     def text(self) -> str:
@@ -48,8 +50,9 @@ class _Block:
         return text[1:].strip() if text.startswith("-") else text
 
 
-class MemoryFile:
-    """One summary file. Line ends stay as they are"""
+class MarkedFile:
+    """One summary file. Line ends stay as they are. An entry is found by its mark, the line that says where it comes from. The subclasses know
+    what the marks look like"""
 
     def __init__(self, path: str):
         self.path = path
@@ -75,38 +78,38 @@ class MemoryFile:
                 blocks[-1].end = number + 1
         return blocks
 
-    def __find(self, story: int, step: int) -> _Block | None:
-        return next((block for block in self.__blocks() if block.mark == (story, step)), None)
+    def __find(self, mark: str) -> _Block | None:
+        return next((block for block in self.__blocks() if block.mark == mark), None)
 
-    def has(self, story: int, step: int) -> bool:
-        return self.__find(story, step) is not None
+    def _has(self, mark: str) -> bool:
+        return self.__find(mark) is not None
 
-    def text_of(self, story: int, step: int) -> str | None:
-        block = self.__find(story, step)
+    def _text_of(self, mark: str) -> str | None:
+        block = self.__find(mark)
         return block.text if block else None
 
-    def add(self, story: int, step: int, day: int, saved_at: int, text: str) -> None:
+    def _add(self, mark: str, day: int, saved_at: int, text: str) -> None:
         """Adds an entry where it belongs by its real time. Does nothing if it is there already"""
-        if self.has(story, step):
+        if self._has(mark):
             return
-        entry = self.__line_end.join([f"ts={saved_at}", f"[Day {day}]", mark_line(story, step), f"- {self.__one_line(text)}", "", ""])
+        entry = self.__line_end.join([f"ts={saved_at}", f"[Day {day}]", mark, f"- {self.__one_line(text)}", "", ""])
         position = next((block.start for block in self.__blocks() if block.saved_at is not None and block.saved_at > saved_at), len(self.__lines))
         before = "".join(self.__lines[:position])
         if before and not before.endswith(("\n\n", "\r\n\r\n")): # An older file may not end with an empty line
             before += self.__line_end if before.endswith("\n") else self.__line_end * 2
         self.__save(before + entry + "".join(self.__lines[position:]))
 
-    def remove(self, story: int, step: int) -> str | None:
+    def _remove(self, mark: str) -> str | None:
         """Removes an entry and returns its text, which the player may have changed. None if it isn't there"""
-        block = self.__find(story, step)
+        block = self.__find(mark)
         if not block:
             return None
         self.__save("".join(self.__lines[:block.start] + self.__lines[block.end:]))
         return block.text
 
-    def change(self, story: int, step: int, text: str) -> bool:
+    def _change(self, mark: str, text: str) -> bool:
         """Changes the text of an entry. False if it isn't there"""
-        block = self.__find(story, step)
+        block = self.__find(mark)
         if not block:
             return False
         lines = self.__lines[block.start:block.end]
@@ -124,7 +127,7 @@ class MemoryFile:
         return True
 
     def newest_conversation(self) -> int:
-        """The real time of the newest memory that doesn't come from a story. 0 if there is none"""
+        """The real time of the newest memory that comes from a conversation. 0 if there is none"""
         return max((block.saved_at or 0 for block in self.__blocks() if not block.mark), default=0)
 
     @staticmethod
@@ -154,13 +157,33 @@ class MemoryFile:
         self.__lines = text.splitlines(keepends=True)
 
 
+class MemoryFile(MarkedFile):
+    """One summary file, with the entries of stories"""
+
+    def has(self, story: int, step: int) -> bool:
+        return self._has(mark_line(story, step))
+
+    def text_of(self, story: int, step: int) -> str | None:
+        return self._text_of(mark_line(story, step))
+
+    def add(self, story: int, step: int, day: int, saved_at: int, text: str) -> None:
+        self._add(mark_line(story, step), day, saved_at, text)
+
+    def remove(self, story: int, step: int) -> str | None:
+        return self._remove(mark_line(story, step))
+
+    def change(self, story: int, step: int, text: str) -> bool:
+        return self._change(mark_line(story, step), text)
+
+
 class StoryMemories:
     """Finds the memory file of a person"""
+    FILE: type[MarkedFile] = MemoryFile
 
     def __init__(self, conversation_folder_path: str):
         self.__conversation_folder_path = conversation_folder_path
 
-    def file_of(self, world_id: str, name: str, ref_id: str, folder: str = "", name_in_file: str = "") -> MemoryFile:
+    def file_of(self, world_id: str, name: str, ref_id: str, folder: str = "", name_in_file: str = "") -> Any:
         """The newest summary file of a person.
 
         Args:
@@ -175,8 +198,8 @@ class StoryMemories:
         else:
             name = name_in_file or name
         numbers = [int(match.group(1)) for file in (os.listdir(path) if os.path.isdir(path) else []) if (match := _FILE_RE.search(file))]
-        return MemoryFile(f"{path}/{NpcFolder.base_name(name)}_summary_{max(numbers, default=1)}.txt".replace(os.sep, "/"))
+        return self.FILE(f"{path}/{NpcFolder.base_name(name)}_summary_{max(numbers, default=1)}.txt".replace(os.sep, "/"))
 
     @staticmethod
-    def folder_name(file: MemoryFile) -> str:
+    def folder_name(file: MarkedFile) -> str:
         return os.path.basename(os.path.dirname(file.path))

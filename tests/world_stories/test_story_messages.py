@@ -288,6 +288,12 @@ def test_the_quest_checks_reach_the_record(manager: GameStateManager, default_co
 
 # --- The two models ---
 
+def test_the_models_that_come_with_mantella(default_config):
+    for key in ("world_stories_writer", "world_stories_judge"):
+        assert getattr(default_config, f"{key}_llm") == "openrouter/free" and getattr(default_config, f"{key}_llm_api") == "OpenRouter"
+        assert getattr(default_config, f"{key}_llm_params") == {"max_tokens": 32000}
+
+
 def test_each_model_has_its_own_settings(manager: GameStateManager, default_config, monkeypatch):
     made = []
     monkeypatch.setattr(GameStateManager, "_GameStateManager__create_memory_task_client", staticmethod(lambda label, api, llm, params, *args, **kwargs: made.append((label, llm, kwargs))))
