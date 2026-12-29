@@ -158,7 +158,7 @@ class PromptDefinitions:
                                                        "shortest", "longest", "language"]
     ALLOWED_PROMPT_VARIABLES_WORLD_STORIES_STEP = ["player_name", "step_number", "last_step", "last_day", "this_day", "days_since", "result", "story", "steps", "changes",
                                                    "people", "possible_new_people", "unavailable_people", "language"]
-    ALLOWED_PROMPT_VARIABLES_WORLD_STORIES_JUDGE = ["task", "story_so_far", "versions", "people", "language"]
+    ALLOWED_PROMPT_VARIABLES_WORLD_STORIES_JUDGE = ["player_name", "task", "story_so_far", "versions", "people", "language"]
 
     # World Events: the Writer's prompt, and the Judge's
     ALLOWED_PROMPT_VARIABLES_WORLD_EVENTS_CREATION = ["player_name", "main_person", "main_person_bio", "drives", "people", "most_people", "unavailable_people", "language"]
@@ -1617,7 +1617,7 @@ Reply with the proofread text only, with no quotes and nothing before or after i
             ("world_stories_step_prompt", "World Stories: Next Step Prompt", STEP_PROMPT, PromptDefinitions.ALLOWED_PROMPT_VARIABLES_WORLD_STORIES_STEP,
              "Asks the World Stories Writer for three different versions of the next step of a story."),
             ("world_stories_judge_prompt", "World Stories: Judge Prompt", JUDGE_PROMPT, PromptDefinitions.ALLOWED_PROMPT_VARIABLES_WORLD_STORIES_JUDGE,
-             "Asks the World Stories Judge to pick the best of the three versions, fix what doesn't make sense in it, and write what everybody remembers."),
+             "Asks the World Stories Judge to pick the best of the three versions, fix what doesn't make sense in it, write what everybody remembers, and say who wants to talk to you afterwards."),
         ):
             values.append(ConfigValueString(identifier, name, f"{description}\n{answer_format} The language model copies ideas it is given, so describe what a story needs in broad words.",
                                             text, [PromptDefinitions.PromptChecker(allowed, identifier)]))
@@ -1851,7 +1851,7 @@ Reply with the proofread text only, with no quotes and nothing before or after i
             "When the next step of a story is due, or with the buttons next to a story on the World tab.",
             "Enable World Stories on (World tab)."),
         "world_stories_judge_prompt": (
-            "Compares the three versions of a new story or of a step, picks the best one, fixes what doesn't make sense in it, and writes what everybody in it remembers.",
+            "Compares the three versions of a new story or of a step, picks the best one, fixes what doesn't make sense in it, and writes what everybody in it remembers. It also says who wants to talk to you afterwards.",
             "Right after the three versions have been written.",
             "Enable World Stories on (World tab)."),
         "world_events_creation_prompt": (
@@ -2048,7 +2048,7 @@ Reply with the proofread text only, with no quotes and nothing before or after i
                     "- `{people}`: everybody who has been part of the story, with their whole bio and everything they remember\n"
                     "- `{possible_new_people}`: the same for people who could join\n"
                     "- `{unavailable_people}`: the names of those who can't take part, for example because they travel with you, are dead or are in another story\n"
-                    "- `{changes}`: who in the story has died or travels with you now. Empty if nobody\n"
+                    "- `{changes}`: who wanted to talk to you since the last step but did not get to, and who in the story has died or travels with you now. Empty if nobody\n"
                     "- `{this_day}`, `{last_day}`, `{days_since}`: the day of this step, the day of the last one, and the days between them")
         if prompt_type == "world_stories_judge_prompt":
             return ("- `{task}`: what was asked for, for example \"step 3 of the story below\"\n"

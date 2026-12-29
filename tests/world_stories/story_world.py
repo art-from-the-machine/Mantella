@@ -158,6 +158,7 @@ class FakeJudge(FakeModel):
         super().__init__()
         self.best = 1
         self.skips: set[str] = set() # Who gets no entry
+        self.wants: dict[str, str] = {} # Who wants to talk to the player after every step -> why
 
     def good_answer(self, prompt: str) -> dict[str, Any]:
         number = len(self.prompts)
@@ -171,7 +172,8 @@ class FakeJudge(FakeModel):
             assert main
             names = [main.group(1), *re.findall(r"^- name: (.+)$", version.group(1), re.MULTILINE)]
         return {"pros_and_cons": [{"version": "1", "pros": "good", "cons": "bad"}], "why_best": "it is better", "best": str(self.best), "problems": [], "fixed_version": {},
-                "memories": [{"name": name, "text": f"{name} remembers {number}."} for name in names if name not in self.skips]}
+                "memories": [{"name": name, "text": f"{name} remembers {number}."} for name in names if name not in self.skips],
+                "wants_to_talk_to_player": [{"name": name, "reason": reason} for name, reason in self.wants.items()] or [{"name": "", "reason": ""}]}
 
 
 class SummaryModel(FakeModel):
@@ -202,7 +204,8 @@ class World:
         self.folders = TableFolders((SHIPPED_LISTS,), os.path.join(folder, "lists"))
         self.hold = "whiterun_hold"
         self.today = 0
-        self.stories = WorldStories(self.make_context(), runs_in_background=False)
+        self.is_add_on_new = True # Whether the add-on can let people come to the player
+        self.stories =WorldStories(self.make_context(), runs_in_background=False)
         self.editor = StoryEditor(self.stories)
 
     def make_context(self) -> StoryContext:
@@ -239,7 +242,8 @@ class World:
     def send_day(self, day: int, hold: str | None = None, is_without_conversation: bool = False) -> GameReply:
         self.hold = self.hold if hold is None else hold
         self.today = day
-        return game_messages.merge_replies([feature.on_day(WORLD_ID, PLAYER, day, HOLD_IDS.get(self.hold, ""), is_without_conversation) for feature in self.features])
+        return game_messages.merge_replies([feature.on_day(WORLD_ID, PLAYER, day, HOLD_IDS.get(self.hold, ""), is_without_conversation, self.is_add_on_new)
+                                            for feature in self.features])
 
     def answer_questions(self, reply: GameReply) -> int:
         """Returns the number of rounds"""
@@ -299,7 +303,38 @@ class World:
                 f.write(f"ts={int(self.time)}\n[Day {self.today}, noon]\n{text}\n\n")
         self.time += 10
         for feature in self.features:
+            feature.conversation_ended([self.in_game(name).name for name in names])
+
+    def short_talk(self, *names: str) -> list[str]:
+        """A conversation that is too short to be remembered. Returns what it was told about the people in it"""
+        self.talk_to(*names)
+        events = self.tell(*names)
+        for feature in self.features:
             feature.conversation_ended()
+        self.work()
+        return events
+
+    def tell(self, *names: str) -> list[str]:
+        """What the conversation with these people is told about who wants to talk to the player"""
+        return self.stories.tell_conversation([self.in_game(name) for name in names])
+
+    def talk(self, *names: str) -> list[str]:
+        """A conversation with the player that is remembered. Returns what it was told about the people in it"""
+        self.time += 1000
+        self.talk_to(*names)
+        events = self.tell(*names)
+        self.end_talk(*names)
+        return events
+
+    @property
+    def wanting(self) -> list[str]:
+        """Who wants to talk to the player now, whoever has wanted to for the longest time first"""
+        return [person.name for person in self.stories.news(WORLD_ID).can_come]
+
+    @property
+    def shown(self) -> list[str]:
+        """The messages in the game"""
+        return list(self.stories.news(WORLD_ID).messages)
 
     def quest(self, tag: str, outcome: int) -> None:
         """A quest reaches a new point"""

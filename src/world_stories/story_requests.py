@@ -111,19 +111,20 @@ class StoryRequest:
     """One prompt with its variables, for one language model"""
 
     def __init__(self, config: ConfigLoader, client: StoryClient | None, model_name: str, prompt_type: str, prompt_text: str, format_template: str, language: str,
-                 texts: RequestTexts = WORLD_STORIES):
+                 texts: RequestTexts = WORLD_STORIES, player_name: str = ""):
         """
         Args:
             model_name: how the World tab calls the model, "World Stories Writer" or "World Stories Judge"
             prompt_text: the prompt from the settings
             format_template: the answer format, which is always added after the prompt
+            player_name: only needed if the answer format names the player
         """
         self.__config = config
         self.__client = client
         self.__model_name = model_name
         self.__prompt_type = prompt_type
         self.__prompt_text = prompt_text
-        self.__format = answer_format(format_template, language)
+        self.__format = answer_format(format_template, language, player_name)
         self.__texts = texts
 
     def build(self, values: dict[str, str], texts: dict[str, str]) -> str:

@@ -81,7 +81,8 @@ def test_lists_that_do_not_fit_together():
 
 def test_the_reply():
     empty = game_messages.write_reply(GameReply())
-    assert empty == {comm_consts.KEY_REPLYTYPE: comm_consts.KEY_REPLYTYPE_WORLDSTORIES, comm_consts.KEY_WORLDSTORIES_ASKQUESTS: False}
+    assert empty == {comm_consts.KEY_REPLYTYPE: comm_consts.KEY_REPLYTYPE_WORLDSTORIES, comm_consts.KEY_WORLDSTORIES_ASKQUESTS: False, comm_consts.KEY_WORLDSTORIES_ASKNEWS: False,
+                     comm_consts.KEY_WORLDSTORIES_ASKPLACES: False}
     reply = game_messages.write_reply(GameReply([PersonRef("Anna", "00A001", "00B001"), PersonRef("Bjorn")], True))
     assert reply[comm_consts.KEY_WORLDSTORIES_NAMES] == ["Anna", "Bjorn"] and reply[comm_consts.KEY_WORLDSTORIES_BASEIDS] == ["00A001", ""]
     assert reply[comm_consts.KEY_WORLDSTORIES_REFIDS] == ["00B001", ""] and reply[comm_consts.KEY_WORLDSTORIES_ASKQUESTS] is True

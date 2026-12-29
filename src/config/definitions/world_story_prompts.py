@@ -5,9 +5,9 @@ formats are not part of them: they are always added after the prompt (src/world_
 """
 
 CREATION_PROMPT = """## Core Task
-You are creating three different stories that take place in Skyrim. {player_name} should not be involved.
-The main person of each story is {main_person}. Write one story for each of the three drives below. The drive is what makes the main person act. It is only a starting point: the rest of the story comes from who these people are.
-The stories are alternatives to each other: only one of them will be used, and none of them knows about the others.
+- You are creating three different stories that take place in Skyrim.
+- The main person of each story is {main_person}. Write one story for each of the three drives below. The drive is what makes the main person act. It is only a starting point: the rest of the story comes from who these people are.
+- The stories are alternatives to each other: only one of them will be used, and none of them knows about the others.
 
 ## Possible Drives
 {drives}
@@ -17,6 +17,7 @@ The stories are alternatives to each other: only one of them will be used, and n
 - Under "Other People" are up to {most_people} people who have something in common with the main person, such as where they live or a group they belong to. Use those who fit, and leave the others out.
 - You may also use people who are not on that list, if they fit better. They must be people who really exist in Skyrim or are mentioned below. Never invent a person. Write their full names.
 - These people cannot take part: {unavailable_people}.
+- {player_name} is the player's character. Only involve {player_name} if somebody in the story already has a clear reason in what they know or remember; otherwise, leave {player_name} out. {player_name} is never present during the first step. During this step, somebody may mention {player_name} or set up involving {player_name} after the first step, but the first step must still play out to its full end without {player_name}. Never invent or assume what {player_name} says or does.
 
 ## What Makes a Good Story
 - A good story has a person who wants something specific, for a reason that comes from their own life or their own motivation, and a real obstacle or conflict that makes it hard to get. You can be creative about the obstacle or conflict. Characters act from believable motives, not cartoonish villainy.
@@ -44,25 +45,15 @@ The stories are alternatives to each other: only one of them will be used, and n
 {people}"""
 
 STEP_PROMPT = """## Core Task
-You are continuing a story that takes place in Skyrim. {player_name} should not be involved in this step.
-Write three different versions of the next step of the story. Each version is one event that follows from what has happened so far. The versions are alternatives to each other: only one of them will be used, and none of them knows about the others. The events themselves must be different, not only the way they are told.
-This is step {step_number}. The story can have {last_step} steps at most, so step {last_step} is always the ending.
-The last step happened on Day {last_day}. This step happens on Day {this_day}, {days_since} days later.
-What happens in this step: {result}
-
-## The Story
-{story}
-
-## What Has Happened So Far
-{steps}
-
-{changes}
+- You are continuing a story that takes place in Skyrim.
+- Write three different versions of the next step of the story. Each version is one event that follows from what has happened so far. The versions are alternatives to each other: only one of them will be used, and none of them knows about the others. The events themselves must be different, not only the way they are told.
 
 ## Who Takes Part
 - Take as many people as this step needs. Not everybody from the story has to take part. Nobody is there only to be mentioned.
 - Bring in new people only if this step needs them. Under "Other People that might get involved" are some who live in the same region. Use those who fit, and leave the others out.
 - You may also use people who are not on that list, if they fit better. They must be people who really exist in Skyrim or are mentioned below. Never invent a person. Write their full names.
 - These people cannot take part: {unavailable_people}.
+- {player_name} is the player's character. Only involve {player_name} if somebody in the story already has a clear reason in what they know or remember; otherwise, leave {player_name} out. {player_name} is never present during this step. During this step, somebody may mention {player_name} or set up involving {player_name} after this step, but this step must still play out to its full end without {player_name}. Never invent or assume what {player_name} says or does.
 
 ## What Makes a Good Story
 - Use common sense and don't make the plot feel forced. Events must happen naturally. Every character needs a real reason to be in a location and must act in a way that fits their personality, desires, and background as defined in their bio—never make someone show up somewhere or do something just because the story needs it.
@@ -82,6 +73,9 @@ What happens in this step: {result}
 ## This Step
 - Tell this step in full, like a summary of a conversation: a whole paragraph with the important details, the result, and more if it needs more. Be concrete about where it happens and what happens.
 - Do not plan any steps after this one.
+- This is step {step_number}. The story can have {last_step} steps at most, so step {last_step} is always the ending.
+- The last step happened on Day {last_day}. This step happens on Day {this_day}, {days_since} days later.
+- What happens in this step: {result}
 
 ## When the Story Ends
 The story has to wrap up and end with this step if one of these is true:
@@ -96,6 +90,14 @@ If it ends:
 - The ending must follow from what has happened. The main person may get what they wanted, fail, get it but pay a price, or see somebody else benefit instead. Do not choose the ending that is nicest for them.
 - Do not let everybody make peace, unless the story has earned it.
 - Something stays behind, good or bad, that somebody will still care about later.
+
+## The Story
+{story}
+
+## What Has Happened So Far
+{steps}
+
+{changes}
 
 ## People in the Story
 {people}
@@ -121,6 +123,7 @@ First, list the pros and cons of each version. Then compare all of them and pick
 - Smart and minimal changes, if any. Change only what needs fixing.
 - Loose ends may stay open while the story goes on. If the story ends with this version, tie them up.
 - If the story ends on this step, check the ending: make sure no one permanently changes their location.
+- {player_name} is the player's character, and is not around when this happens. If a version makes up or assumes what {player_name} does or says, change that.
 
 ## What People Remember
 - For everybody who took part in the version you picked or learned something from it, write what they experienced from their pov, in the third person and with names. This is a whole paragraph, like a summary of a conversation. If they would keep it to themselves, say so.

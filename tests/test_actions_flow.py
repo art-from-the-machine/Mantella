@@ -765,7 +765,7 @@ BASIC_ACTIONS = sorted(name for name, definition in ACTION_FILES.items() if defi
 PICKABLE_ACTIONS = sorted(name for name in ACTION_FILES if name not in NEVER_SENT)
 PYTHON_TYPES = {"array": list, "string": str, "integer": int, "boolean": bool, "number": (int, float)}
 SAMPLE_VALUES = {"location": "Whiterun", "spellName": "Flames", "crime_gold": 100, "leave_now": True,
-                 "recipient": YSOLDA.name} # Someone not in the conversation, in the game's character list
+                 "place": "Bannered Mare", "recipient": YSOLDA.name} # Someone not in the conversation, in the game's character list
 ADD_TO_CONVERSATION = "mantella_npc_addtoconversation" # Names who gets called over, not who does it
 SHARE_CONVERSATION = "mantella_npc_shareconversation"
 
@@ -799,15 +799,18 @@ def details_sent(definition: dict[str, Any]) -> dict[str, Any]:
         if resolve:
             sent[f"{key}_id"] = int if resolve == "idle" else str
             sent[f"{key}_succeeded"] = bool
+        if resolve == "place":
+            sent["places_missing"] = bool
     if definition["identifier"] == SHARE_CONVERSATION:
         sent["debug_message"] = str
     return sent
 
 
 def use_the_real_game(manager: GameStateManager, game: ActionGame):
-    """The actions are read with the game's lists (Emote's animations, ShareConversation's recipient), and someone stands nearby whom
-    AddToConversation can call over"""
+    """The actions are read with the game's lists (Emote's animations, ShareConversation's recipient, MeetAt's place), and someone stands
+    nearby whom AddToConversation can call over"""
     manager._GameStateManager__chat_manager._ChatManager__game = manager._GameStateManager__game
+    manager._GameStateManager__game.places.take(["Skyrim.esm:01605E|The Bannered Mare|Whiterun Hold|Whiterun"])
     game.nearby_actors = [{"name": YSOLDA.name, "distance": 300}]
 
 

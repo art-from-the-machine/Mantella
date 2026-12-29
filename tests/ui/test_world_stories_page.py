@@ -267,3 +267,42 @@ def test_the_tags_of_the_holds(world: World, tables: StoryTables):
     world.game.add("Olga Nowhere", tags="")
     world.game.with_bio_from_player.add("Olga Nowhere")
     assert "**1:** Olga Nowhere" in HomesSection.people_without_home()
+
+
+# --- Who wants to talk to the player ---
+
+def test_who_wants_to_talk_to_you(world: World, section: StoriesSection):
+    world.judge.wants = {ANNA: "Anna hopes that you know who did it"}
+    list(section.start(0, 0))
+    main = world.story.main.name
+    world.judge.wants = {main: "They need a good lie"}
+    header = last(section.next_step(1, 0))[HEADER]
+    assert f"**{main} wants to talk to you.** They need a good lie" in header
+    world.judge.wants = {main: ""}
+    assert f"**{main} wants to talk to you.**\n\n**Main person:**" in last(section.next_step(1, 0))[HEADER]
+    world.talk_to(main)
+    world.tell(main)
+    world.save_talk(main)
+    assert "wants to talk to you" not in section.show(1)[HEADER]
+
+
+def test_why_nobody_comes_to_talk(world: World, section: StoriesSection):
+    list(section.start(0, 0))
+    main = world.story.main.name
+    world.judge.wants = {main: "a reason"}
+    list(section.next_step(1, 0))
+    assert "Nobody in a story comes" not in section.show(1)[STATUS] and main in section.show(1)[HEADER].split("**Main person:**")[0]
+    for name, value, expected in (("world_stories_talks_are_remembered", False, "Enable Conversation Summaries"), ("world_stories_enabled", False, "World Stories is turned off")):
+        before = getattr(world.config, name)
+        setattr(world.config, name, value)
+        shown_now = section.show(1)
+        assert expected in shown_now[STATUS] and "wants to talk to you" not in shown_now[HEADER]
+        setattr(world.config, name, before)
+    world.is_add_on_new = False
+    world.answer_questions(world.send_day(11))
+    assert world.stories.wait_until_idle() and "add-on in your game is too old" in section.show(1)[STATUS]
+
+
+def test_nothing_is_said_about_it_without_stories(world: World, section: StoriesSection):
+    world.config.world_stories_enabled = False
+    assert "turned off" not in section.show()[STATUS]

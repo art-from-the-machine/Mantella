@@ -2,7 +2,7 @@ import configparser
 import logging
 import os
 import sys
-from typing import Any
+from typing import Any, Callable
 from src.config.definitions.llm_definitions import AutoQuestTagOutcomesEnum, DecensorPlacementEnum, NarrationHandlingEnum, NarrationIndicatorsEnum
 from src.config.definitions.conversation_definitions import (AT_REPLY_LIMIT, DIRECTOR, EXTRA_ROUNDS, GROUP, MAX_NPC_TURNS_KINDS, NPC_EVENT,
                                                              REPLIES_IN_BETWEEN, SHARED, SHOUT, TALK_KINDS, WHEN_NPC_TALKS, WHEN_YOU_TALK, WHO_MUST_SPEAK,
@@ -67,6 +67,7 @@ class ConfigLoader:
         self.__log_setup: ILogSetup | None = None
         self.__is_initial_load: bool = True
         self.__loaded_settings_logged: bool = False
+        self.on_setting_changed: Callable[[], None] | None = None # Called after every change on the settings page. World Stories uses it: the game waits for its news, and sends nothing that would load the change
         self.__file_name = os.path.join(mygame_folder_path, file_name)
         self.__game_override = game_override
         self.__prompt_profile_manager = PromptProfileManager(prompt_profiles_path)
@@ -486,6 +487,7 @@ Summary LLM parameter list must follow the Python dictionary format: https://www
         """World Stories: the World tab, and its two models. Each one is always used for its own task, never the Summary model"""
         definitions = self.__definitions
         self.world_stories_enabled = definitions.get_bool_value("world_stories_enabled")
+        self.world_stories_talks_are_remembered = definitions.get_bool_value("conversation_summary_enabled") # Of its own, so the running conversation keeps the settings it began with
         self.world_stories_at_once = definitions.get_int_value("world_stories_at_once")
         self.world_stories_additional = definitions.get_int_value("world_stories_additional")
         self.world_stories_new_per_day = definitions.get_int_value("world_stories_new_per_day")
@@ -532,6 +534,13 @@ Summary LLM parameter list must follow the Python dictionary format: https://www
         self.__apply_world_stories_settings()
         self.__apply_bio_section_filter_settings_from_definitions()
         self.__apply_prompt_values()
+
+    def sync_who_can_come_from_definitions(self) -> None:
+        """The settings that decide whether people in stories come to talk to the player, right after a change. Nothing else, so a running
+        conversation keeps the settings it began with"""
+        self.world_stories_enabled = self.__definitions.get_bool_value("world_stories_enabled")
+        self.world_stories_talks_are_remembered = self.__definitions.get_bool_value("conversation_summary_enabled")
+        self.world_stories_leave_out = self.__definitions.get_string_value("world_stories_leave_out")
 
     def sync_world_events_settings_from_definitions(self) -> None:
         """The same for the buttons for events"""
@@ -582,6 +591,8 @@ Summary LLM parameter list must follow the Python dictionary format: https://www
             self.__write_config_state(self.__definitions)
         if self.__log_setup:
             self.__log_setup.apply(self.__chosen_log_choices()) # Right away, not with the game's next request
+        if self.on_setting_changed:
+            self.on_setting_changed()
 
     def __chosen_log_choices(self) -> LogChoices:
         return {topic: LogDetail.from_setting(self.__definitions.get_string_value(topic.setting_id), topic.default, topic.details) for topic in LogTopic}

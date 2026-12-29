@@ -6,6 +6,8 @@ import re
 
 import pytest
 
+from src.http.communication_constants import communication_constants
+
 SPELL_PATH = os.environ.get("MANTELLA_SPELL_PATH", os.path.join(os.path.dirname(__file__), "..", "..", "Mantella-Spell"))
 SCRIPTS = os.path.join(SPELL_PATH, "Scripts", "Source", "Mantella*.psc")
 ARRAY_DECLARATION = re.compile(r"\b\w+\[\]\s+(\w+)", re.IGNORECASE)
@@ -95,7 +97,8 @@ def test_the_games_timings_go_with_each_conversation_request(function):
 TIMED_SCRIPTS = ["MantellaConversation", "MantellaShout", "MantellaEquipmentDescriber", "MantellaListenerScript"]
 TIMING_FUNCTIONS = {"timingnow", "mssince", "settimingon", "addtiming"} # They check for Full themselves
 CLOCK_USERS_BEFORE_TIMINGS = {"oneventscan", "takeeventscan", "addingameeventwithcooldown", # Not measuring: they keep how old something is,
-                              "onplayerloadgame", "onupdate", "runnpcinitiativecheck", "runnpceventcheck"} # or when the last check ran
+                              "onplayerloadgame", "onupdate", "runnpcinitiativecheck", "runnpceventcheck", # or when the last check ran,
+                              "takestorynews", "lookwhocomesonarrival", "startstoryvisit"} # or when somebody from a story can come, and came last
 VOICE_CHECK_FUNCTIONS = {"checkline", "checklineend"} # Called only while the Voices log is at Full (voice checks)
 FUNCTION_START = re.compile(r"\s*(?:[\w\[\]]+\s+)?(?:function|event)\s+(\w+)", re.IGNORECASE)
 GUARD = re.compile(r"^if\s+(_?istimingon|measure|_?isvoicecheckon|checking)$", re.IGNORECASE) # The Timings log at Full, or the Voices log (voice checks)
@@ -205,8 +208,8 @@ def test_the_answers_of_npc_initiative_and_npc_events_keep_their_steps_for_the_s
     assert "if !isRoomStart && !isNpcInitiative && !IsNpcEvent() && _isTimingOn" in start
     answer = _function("MantellaListenerScript", "OnNpcEventResult")
     assert answer.index('AddTiming("NPC Event\'s answer: getting ready to start", MsSince(startedAt))') < answer.index("conversation.StartConversation(participants)")
-    reply = _function("MantellaListenerScript", "OnHttpReplyReceived")
-    assert reply.index('AddTiming("NPC Initiative\'s answer: getting ready to start", MsSince(startedAt))') < reply.index("conversation.StartConversation(actors)")
+    approach = _function("MantellaListenerScript", "StartApproach")
+    assert approach.index('AddTiming("NPC Initiative\'s answer: getting ready to start", MsSince(startedAt))') < approach.index("conversation.StartConversation(actors)")
 
 
 def test_npc_initiative_and_npc_events_ask_the_game_once_for_everyone_with_a_new_skse_http():
@@ -493,9 +496,11 @@ def test_npc_initiatives_start_uses_the_details_its_check_built():
     assert check.index("people[0] = PlayerRef") < check.index("int[] actorHandles = conversation.BuildActorSettings(people)")
     assert check.index("int[] actorHandles = conversation.BuildActorSettings(people)") < check.index("_initiativeHandles = actorHandles")
     answer = _function("MantellaListenerScript", "OnHttpReplyReceived")
-    start = answer.index("conversation.SetNpcInitiative()")
-    assert answer[start - 1] == "conversation.Start()" # Its values reset at each start
-    assert answer[start + 1] == "conversation.SetNpcInitiativeBuilt(builtActors, builtHandles)"
+    assert answer[-1] == "StartApproach(chosen, builtActors, builtHandles, false, startedAt, checkMs)"
+    approach = _function("MantellaListenerScript", "StartApproach")
+    started = approach.index("conversation.Start()") # Its values reset at each start
+    assert started < approach.index("conversation.SetNpcInitiative()") < approach.index("conversation.SetNpcInitiativeBuilt(builtActors, builtHandles)") \
+        < approach.index("conversation.StartConversation(actors)")
     assert "builtHandles[1] = _initiativeHandles[at + 1]" in answer and "builtHandles[0] = _initiativeHandles[0]" in answer
     assert "if _initiativeHandles && _initiativeHandles.Length > at + 1" in answer
     conversation = _function("MantellaConversation", "StartConversation")
@@ -967,3 +972,149 @@ def test_the_replies_to_world_stories_dont_touch_the_conversation():
     at = next(i for i, line in enumerate(listener) if "consts.KEY_REPLYTYPE_WORLDSTORIES" in line)
     assert listener[at + 1:at + 3] == ["AnswerWorldStories(typedDictionaryHandle, consts)", "return"]
     assert not any("IsRunning()" in line for line in listener[:at])
+
+
+# --- World Stories: people who want to talk to the player ---
+
+WORLD_STORIES_KEYS = re.compile(r"^\s*string property (KEY_\w*WORLDSTORIES\w*) = \"([^\"]+)\"", re.IGNORECASE)
+
+
+def test_the_keys_of_world_stories_are_the_same_in_the_game_and_in_mantella():
+    _scripts_or_skip()
+    in_game = {match.group(1): match.group(2) for match in map(WORLD_STORIES_KEYS.match, _code("MantellaConstants")) if match}
+    in_mantella = {name: value for name, value in vars(communication_constants).items() if "WORLDSTORIES" in name}
+    assert in_game == in_mantella and "KEY_WORLDSTORIES_NEWSNUMBER" in in_game
+
+
+def test_the_daily_message_says_whether_people_can_come():
+    _scripts_or_skip()
+    assert any("consts.KEY_WORLDSTORIES_CANCOME, repository.CanStoryPeopleCome()" in line for line in _function("MantellaListenerScript", "SendWorldStoriesDay"))
+    assert _function("MantellaRepository", "CanStoryPeopleCome") == [f'return SKSE.GetPluginVersion("MantellaQuestChecks") >= {(1 << 24) + (2 << 16)}'] # 1.2.0
+
+
+def _callers(function):
+    """In which functions of the listener script this one is called"""
+    name, found = "", []
+    for raw in _code("MantellaListenerScript"):
+        start = FUNCTION_START.match(raw)
+        if start and not raw.strip().lower().startswith(("endfunction", "endevent")):
+            name = start.group(1)
+        elif re.search(rf"\b{function}\(", raw):
+            found.append(name)
+    return found
+
+
+def test_news_are_only_asked_for_when_mantella_says_so_and_never_at_intervals():
+    """Mantella answers the request once there is something new. The game asks after the daily message, and after each answer"""
+    _scripts_or_skip()
+    assert _callers("AskForStoryNews") == ["AnswerWorldStories", "TakeStoryNews"]
+    for function in ("AnswerWorldStories", "TakeStoryNews"):
+        body = _function("MantellaListenerScript", function)
+        assert "KEY_WORLDSTORIES_ASKNEWS, false)" in body[body.index("AskForStoryNews(consts)") - 1]
+
+
+def test_the_reply_to_an_earlier_request_for_news_is_ignored():
+    """Also to one from before a save was loaded, as the numbers begin anew somewhere else"""
+    _scripts_or_skip()
+    ask = _function("MantellaListenerScript", "AskForStoryNews")
+    assert ask.index("_storyNewsNumber += 1") < next(i for i, line in enumerate(ask) if "KEY_WORLDSTORIES_NEWSNUMBER, _storyNewsNumber" in line)
+    take = _function("MantellaListenerScript", "TakeStoryNews")
+    assert "KEY_WORLDSTORIES_NEWSNUMBER, 0) != _storyNewsNumber" in take[0] and take[1] == "return"
+    load = _function("MantellaListenerScript", "OnPlayerLoadGame")
+    assert load.index("ForgetStoryNews()") < load.index("SendWorldStoriesDay(isWithoutConversation)")
+    forget = _function("MantellaListenerScript", "ForgetStoryNews")
+    assert {"_storyMessages = _noCheckStrings", "_storyNames = _noCheckStrings", '_storyNewsId = ""', "_storyVisitDueAt = 0.0"} <= set(forget)
+    assert any(line.startswith("_storyNewsNumber = Utility.RandomInt(") for line in forget)
+
+
+def test_nothing_is_looked_for_while_nobody_wants_to_talk_to_the_player():
+    """Arriving somewhere asks the plugin only if somebody wants to come, the ticks only if a visit is due, and neither sends a request"""
+    _scripts_or_skip()
+    assert _callers("MantellaQuestChecks.FindWhoCanCome") == ["StartStoryVisit"]
+    visit = _function("MantellaListenerScript", "StartStoryVisit")
+    assert visit[0] == "if !DoesSomebodyWantToCome()" and visit.index("return false") < next(i for i, line in enumerate(visit) if "FindWhoCanCome" in line)
+    assert sorted(_callers("TryStoryVisit")) == ["LookWhoComesOnArrival", "OnUpdate"]
+    assert any(line.startswith("elseIf _storyVisitDueAt > 0.0 && now >= _storyVisitDueAt && TryStoryVisit()") for line in _function("MantellaListenerScript", "OnUpdate"))
+    assert _function("MantellaListenerScript", "RememberWhoTalksToPlayer")[:2] == ["if !DoesSomebodyWantToCome()", "return"]
+    for function in ("LookWhoComesOnArrival", "StartStoryVisit", "ShowStoryMessage", "RememberWhoTalksToPlayer"):
+        assert not any(SEND in line for line in _function("MantellaListenerScript", function))
+
+
+def test_the_person_from_a_story_comes_before_npc_initiative():
+    """On arrival and on a tick. NPC Initiative's own switch only decides about NPC Initiative"""
+    _scripts_or_skip()
+    assert _callers("LookWhoComesOnArrival") == ["OnLocationChange", "OnMenuClose"]
+    arrival = _function("MantellaListenerScript", "LookWhoComesOnArrival")
+    story = next(i for i, line in enumerate(arrival) if "TryStoryVisit()" in line)
+    assert arrival[story + 1] == "return" and story < arrival.index("TryNpcInitiative()")
+    assert arrival[arrival.index("TryNpcInitiative()") - 1] == "if canInitiative"
+    tick = _function("MantellaListenerScript", "OnUpdate")
+    assert next(i for i, line in enumerate(tick) if "TryStoryVisit()" in line) < next(i for i, line in enumerate(tick) if "TryNpcInitiative()" in line)
+    visit = "\n".join([line for name in ("TryStoryVisit", "StartStoryVisit", "StartApproach") for line in _function("MantellaListenerScript", name)])
+    assert "npcInitiativeEnabled" not in visit and "CanPlayerBeApproached()" in visit and "MantellaActorChecks.UnavailableReasons(people)" in visit
+
+
+def test_each_person_from_a_story_comes_at_most_once_a_day():
+    """Whoever talks to the player counts as well: they are saved only after the conversation, and would come once more until then"""
+    _scripts_or_skip()
+    visit = _function("MantellaListenerScript", "StartStoryVisit")
+    assert visit.index("RememberStoryVisitor(visitor)") < next(i for i, line in enumerate(visit) if line.startswith("StartApproach("))
+    assert "if _storyVisitors.Find(people[i]) >= 0" in visit
+    tick = _function("MantellaListenerScript", "OnUpdate")
+    assert tick.index("if conversation.IsPlayerInConversation()") < tick.index("RememberWhoTalksToPlayer()") < tick.index("if conversation.IsNpcEvent() && !conversation.IsEnding()")
+
+
+def test_somebody_from_a_story_walks_up_whatever_the_settings_about_walking_are():
+    _scripts_or_skip()
+    approach = _function("MantellaListenerScript", "StartApproach")
+    assert approach.index("conversation.Start()") < approach.index("conversation.SetStoryVisit()") < approach.index("conversation.StartConversation(actors)")
+    assert approach[approach.index("conversation.SetStoryVisit()") - 1] == "if isFromStory"
+    walk = _function("MantellaConversation", "WalkOverToPlayer")
+    assert walk[0] == "if !_isStoryVisit && (repository.NPCWalkOverOff || !repository.NPCPackage)"
+    start = _function("MantellaConversation", "StartConversation")
+    assert start.index("AddActors(actorsToStartConversationWith)") < start.index("_isStoryVisit = false") # Whoever joins later follows the settings
+
+
+def test_the_messages_of_world_stories():
+    """Every ten seconds, not during a conversation or a fight, and not with Show Story Messages off. People come all the same"""
+    _scripts_or_skip()
+    show = _function("MantellaListenerScript", "ShowStoryMessage")
+    assert "elseIf repository.hideStoryMessages || conversation.IsRunning() || PlayerRef.IsInCombat()" in show
+    assert _callers("ShowStoryMessage") == ["OnUpdate"]
+    assert not any("hideStoryMessages" in line for name in ("StartStoryVisit", "LookWhoComesOnArrival", "OnUpdate") for line in _function("MantellaListenerScript", name))
+    assert 'mcm.oid_showStoryMessages = mcm.AddToggleOption("Show Story Messages", !repository.hideStoryMessages)' in _function("MantellaMCM_GeneralSettings", "LeftColumn")
+
+
+def test_somebody_from_the_other_end_of_the_town_is_put_near_the_player():
+    """Only with a plugin that finds a spot where the player doesn't see them appear, and only once the player can be approached. If there is
+    no such spot, they can come another time on the same day"""
+    _scripts_or_skip()
+    assert _function("MantellaRepository", "CanStoryPeopleComeFromAfar") == [f'return SKSE.GetPluginVersion("MantellaQuestChecks") >= {(1 << 24) + (3 << 16)}'] # 1.3.0
+    visit = _function("MantellaListenerScript", "StartStoryVisit")
+    anywhere = visit.index("distance = 0.0")
+    assert visit[anywhere - 1] == "if repository.CanStoryPeopleComeFromAfar()"
+    put = next(i for i, line in enumerate(visit) if "!PutNearPlayer(visitor)" in line)
+    assert "distance == 0.0 && (!visitor.Is3DLoaded() || " in visit[put] and visit[put + 2] == "return false"
+    assert visit.index("if !visitor || !CanPlayerBeApproached()") < put < visit.index("RememberStoryVisitor(visitor)")
+    assert _callers("PutNearPlayer") == ["StartStoryVisit"]
+
+
+# --- Meetings ---
+
+def test_meetings_begin_with_the_game_and_with_each_save():
+    """How a meeting works is checked in tests/world_stories/test_story_meetings.py"""
+    _scripts_or_skip()
+    load = _function("MantellaListenerScript", "OnPlayerLoadGame")
+    assert load[load.index("meetings.OnGameLoaded()") - 1] == "if meetings" # None with an older Mantella.esp
+    assert any("consts.KEY_WORLDSTORIES_CANMEET, MantellaMeetings.CanMeet()" in line for line in _function("MantellaListenerScript", "SendWorldStoriesDay"))
+    answer = _function("MantellaListenerScript", "AnswerWorldStories")
+    assert "KEY_WORLDSTORIES_ASKPLACES, false)" in answer[answer.index("MantellaMeetings.Get().SendPlaces()") - 1]
+    assert _callers("SendPlaces") == ["AnswerWorldStories"]
+
+
+def test_meetings_look_at_nothing_on_a_timer():
+    _scripts_or_skip()
+    code = [line.strip() for line in _code("MantellaMeetings")]
+    assert not any(re.search(r"RegisterForUpdate(?:GameTime)?\(", line) and "Unregister" not in line for line in code)
+    tries = code.index("RegisterForSingleUpdate(10.0)")
+    assert code[tries - 1] == "if triesAgain" and sum("RegisterForSingleUpdate(" in line for line in code) == 1

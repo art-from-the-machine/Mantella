@@ -56,7 +56,10 @@ In fixed_version, write only the fields that you changed, with the same names as
  "fixed_version": {"the name of a field that you changed": "the whole new text of this field"},
  "memories": [
   {"name": "full name of somebody who took part in this version or learned something from it",
-   "text": "what this person experienced from their pov, in the third person and with names, as a whole paragraph"}]}"""
+   "text": "what this person experienced from their pov, in the third person and with names, as a whole paragraph"}],
+ "wants_to_talk_to_player": [
+   {"name": "usually empty. Only the full name of somebody who has a real reason of their own to talk to {player_name} in private after this step and before the next step, whatever it is",
+    "reason": "why this person wants to talk to {player_name}. Leave it empty if the name above is empty"}]}"""
 
 REJECTION = """## Your Last Answer Was Rejected
 It was rejected for this reason:
@@ -69,8 +72,8 @@ UNREADABLE = "The answer could not be read. It must be one JSON object with exac
 _HEADING_RE = re.compile(r"^(\s*)(#+)(?=\s)", re.MULTILINE)
 
 
-def answer_format(template: str, language: str) -> str:
-    return template.replace("{language}", language)
+def answer_format(template: str, language: str, player_name: str = "") -> str:
+    return template.replace("{language}", language).replace("{player_name}", player_name)
 
 
 def rejection_text(reasons: list[str]) -> str:
@@ -115,6 +118,22 @@ def step_result_text(number: int, step: StoryStep) -> str:
 def steps_text(steps: list[StoryStep]) -> str:
     return "\n\n".join(f"Step {number}, Day {step.day}\nHow it turned out: {step_result_text(number, step)}\nWhat happened: {step.what_happens}"
                        for number, step in enumerate(steps, start=1))
+
+
+def names_text(names: list[str], most: int | None = None) -> str:
+    """"Jon", "Jon and Idolaf", or "Jon, Idolaf and Brenuin"
+
+    Args:
+        most: with more names than this, it says how many others there are instead of the last ones: "Jon, Idolaf and 2 others"
+    """
+    if most is not None and len(names) > most:
+        names = [*names[:most - 1], f"{len(names) - most + 1} others"]
+    return " and ".join([", ".join(names[:-1]), names[-1]] if len(names) > 1 else names)
+
+
+def since_last_step_text(names: list[str], player_name: str) -> str:
+    """Who wanted to talk to the player after the last step, but has not. It says nothing about how they feel or what they do about it"""
+    return f"## Since the Last Step\n- {names_text(names)} wanted to talk to {player_name}, but could not find {player_name}." if names else ""
 
 
 def changes_text(dead: list[str], followers: list[str], player_name: str, heading: str = "##") -> str:

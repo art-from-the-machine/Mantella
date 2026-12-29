@@ -11,7 +11,7 @@ from src.games.external_character_info import external_character_info
 from src.games.gameable import Gameable
 from src.llm.sentence import Sentence
 from src.llm.sentence_content import has_action
-from src.actions.action_rules import LISTEN
+from src.actions.action_rules import LISTEN, is_meet_at_used
 from src.actions.function_manager import FunctionManager
 from src.output_manager import ChatManager
 from src.remember.remembering import Remembering
@@ -48,10 +48,13 @@ from src.world_events.event_context import EventContext
 from src.world_events.world_events import WorldEvents
 from src.world_stories import game_messages
 from src.world_stories.daily_work import DailyWork, GameReply
+from src.world_stories.game_news import GameNews
+from src.world_stories.story import PersonRef
 from src.world_stories.story_context import StoryContext, WorldContext
 from src.world_stories.world_stories import WorldStories
 
 log = get_topic_logger(LogTopic.CONVERSATION)
+actions_log = get_topic_logger(LogTopic.ACTIONS)
 game_master_log = get_topic_logger(LogTopic.GAME_MASTER)
 models_and_profiles_log = get_topic_logger(LogTopic.MODELS_AND_PROFILES)
 memories_log = get_topic_logger(LogTopic.MEMORIES)
@@ -259,6 +262,7 @@ class GameStateManager:
             return
         self.__world_stories = self.__set_up_world_feature(self.__world_stories, WorldStories, StoryContext, "world_stories")
         self.__world_events = self.__set_up_world_feature(self.__world_events, WorldEvents, EventContext, "world_events")
+        self.__config.on_setting_changed = self.__world_stories_setting_changed
 
     def __set_up_world_feature(self, running: Any, feature: type[DailyWork], context_type: type[WorldContext], key: str) -> Any:
         """Returns the one that was running, with a new context, or a new one
@@ -312,8 +316,24 @@ class GameStateManager:
             self.__talk_left_behind = self.__talk # The save is from before it. Its memories are saved when the next conversation starts
         world_id, player_name = self.__get_world_id(input_json), str(input_json.get(comm_consts.KEY_WORLDSTORIES_PLAYERNAME, ""))
         day, hold_id = game_messages.read_day(input_json), game_messages.read_hold_id(input_json)
-        return game_messages.write_reply(game_messages.merge_replies(
-            self.__with_world_features(lambda feature: feature.on_day(world_id, player_name, day, hold_id, is_without_conversation))))
+        can_people_come = game_messages.can_people_come(input_json)
+        replies = self.__with_world_features(lambda feature: feature.on_day(world_id, player_name, day, hold_id, is_without_conversation, can_people_come))
+        # MeetAt needs the places, also while World Stories and World Events are off
+        needs_places = game_messages.can_meet(input_json) and not self.__game.places.are_known and is_meet_at_used(self.__config)
+        return game_messages.write_reply(game_messages.merge_replies([*replies, GameReply(wants_places=needs_places)]))
+
+    def world_stories_places(self, input_json: dict[str, Any]) -> dict[str, Any]:
+        """The indoor places of the game, also those from mods, after Mantella asked for them. The game also sends them by itself for a meeting
+        that was agreed on before the list was there, and learns which place was meant"""
+        self.__game.places.take(game_messages.read_places(input_json))
+        WorldStories.LOG.debug(f"The game knows {len(self.__game.places)} indoor places where people can meet")
+        name = game_messages.read_place_question(input_json)
+        if name is None:
+            return game_messages.write_reply(GameReply())
+        place = self.__game.places.find(name)
+        if not place:
+            actions_log.warning(f"Nobody can meet you at {name}: there is no building with that name in the game")
+        return game_messages.write_place(input_json, place)
 
     def world_stories_answers(self, input_json: dict[str, Any]) -> dict[str, Any]:
         """What the game knows about the people World Stories and World Events asked about, and the quest checks. Both get all the answers"""
@@ -329,8 +349,33 @@ class GameStateManager:
 
     def __conversation_is_over(self) -> None:
         """After its memories were saved"""
+        remembered_by = self.__talk.remembered_by if self.__talk else set()
         self.__talk = self.__talk_left_behind = None
-        self.__with_world_features(lambda feature: feature.conversation_ended())
+        self.__with_world_features(lambda feature: feature.conversation_ended(remembered_by))
+
+    def world_stories_news(self, input_json: dict[str, Any]) -> GameNews:
+        """What the game shows and does now, because of the people in stories who want to talk to the player"""
+        return self.__world_stories.news(self.__get_world_id(input_json)) if self.__world_stories else GameNews(is_over=True)
+
+    def __world_stories_setting_changed(self) -> None:
+        """A setting was changed on the settings page. The game hears about it at once, if it matters for the people who want to talk to the player"""
+        if self.__world_stories:
+            self.__config.sync_who_can_come_from_definitions()
+            self.__world_stories.settings_changed()
+
+    def __tell_conversation_who_wants_to_talk(self, people: list[PersonRef]) -> None:
+        """World Stories: why somebody in the conversation wants to talk to the player. Not in one without the player, where they could not talk to them
+
+        Args:
+            people: everybody in it besides the player, as the game names them
+        """
+        talk = self.__talk
+        if not self.__world_stories or not talk or talk.hides_player() or not talk.context.npcs_in_conversation.get_player_character():
+            return
+        try:
+            talk.context.add_story_events(self.__world_stories.tell_conversation(people))
+        except Exception as e: # Never stops a conversation
+            WorldStories.LOG.error(f"World Stories could not look at who wants to talk to the player: {e}", exc_info=True)
 
     def _attach_sonnet_cache(self, client: Any, config: ConfigLoader, client_context: str) -> None:
         """Attach the Sonnet cache connector to a client when applicable."""
@@ -1991,6 +2036,7 @@ class GameStateManager:
                             actors_in_json.append(actor)
                             loaded_from.append((actorJson, actor))
                 self.__talk.add_or_update_character(actors_in_json)
+                self.__tell_conversation_who_wants_to_talk(people)
                 self.__get_voices_ready(actors_in_json)
                 self.__save_bios_for_new_npcs(loaded_from)
             
@@ -2023,6 +2069,8 @@ class GameStateManager:
                 ingame_events = self.__without_player_events(ingame_events)
             if quest_events:
                 ingame_events = list(ingame_events or []) + quest_events
+            if location:
+                self.__game.places.current = location
             self.__talk.update_context(location, time, ingame_events, weather, custom_context_values, day)
 
     @staticmethod

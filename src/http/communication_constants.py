@@ -123,6 +123,19 @@ class communication_constants:
     KEY_WORLDSTORIES_BASEIDS: str = PREFIX + "world_stories_base_ids" # The last six digits, as text. Empty if Mantella doesn't know it
     KEY_WORLDSTORIES_REFIDS: str = PREFIX + "world_stories_ref_ids"
     KEY_WORLDSTORIES_ANSWERS: str = PREFIX + "world_stories_answer_texts" # What the game knows about each of them (src/world_stories/game_messages.py)
+    KEY_WORLDSTORIES_CANCOME: str = PREFIX + "world_stories_can_people_come" # In the daily message: the add-on can let people come to the player
+    KEY_WORLDSTORIES_ASKNEWS: str = PREFIX + "world_stories_ask_news" # In the replies: the game sends KEY_REQUESTTYPE_WORLDSTORIES_NEWS now, which is answered once there is news
+    KEY_REQUESTTYPE_WORLDSTORIES_NEWS: str = PREFIX + "world_stories_news"
+    KEY_WORLDSTORIES_NEWSNUMBER: str = PREFIX + "world_stories_news_number" # A new one for each request. The game ignores the reply to an earlier one
+    KEY_WORLDSTORIES_NEWSID: str = PREFIX + "world_stories_news_id" # Which news the game has, and which are in the reply. The people who can come are in the same lists as those asked about
+    KEY_WORLDSTORIES_MESSAGES: str = PREFIX + "world_stories_messages" # Finished texts the game shows in turns. Missing for none
+    KEY_WORLDSTORIES_CANMEET: str = PREFIX + "world_stories_can_meet" # In the daily message: the add-on can let people wait for the player in a building
+    KEY_WORLDSTORIES_ASKPLACES: str = PREFIX + "world_stories_ask_places" # In the replies: the game sends KEY_REQUESTTYPE_WORLDSTORIES_PLACES now
+    KEY_REQUESTTYPE_WORLDSTORIES_PLACES: str = PREFIX + "world_stories_places"
+    KEY_WORLDSTORIES_PLACES: str = PREFIX + "world_stories_place_list" # All of the game's indoor places (src/world_stories/places.py)
+    KEY_WORLDSTORIES_PLACENAME: str = PREFIX + "world_stories_place_name" # With the list: the place of a meeting that waits for the list. In the reply: its name as the game writes it
+    KEY_WORLDSTORIES_PLACEID: str = PREFIX + "world_stories_place_id" # In that reply. Empty if there is no such place
+    KEY_WORLDSTORIES_PLACENUMBER: str = PREFIX + "world_stories_place_number" # A new one for each question. The game ignores the reply to an earlier one
 
     # Voice clips: lines copied from the game for the voice services that copy voices
     KEY_VOICECLIP_REQUESTS: str = PREFIX + "voice_clip_requests" # On any reply: a list of JSON texts, each handed to MantellaVoiceClips.FetchClips
@@ -222,6 +235,7 @@ class communication_constants:
     ACTION_NPC_TRAVELTO: str = PREFIX + "npc_travelto"
     ACTION_NPC_LEADTO: str = PREFIX + "npc_leadto"
     ACTION_NPC_CANCELTRAVEL: str = PREFIX + "npc_canceltravel"
+    ACTION_NPC_MEETAT: str = PREFIX + "npc_meetat"
     ACTION_NPC_TELEPORT: str = PREFIX + "npc_teleport"
     ACTION_NPC_WAIT: str = PREFIX + "npc_wait"
     ACTION_NPC_LOOT: str = PREFIX + "npc_loot"

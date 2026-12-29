@@ -130,6 +130,7 @@ class context:
         self.__ingame_day: int | None = None # Whole days passed in the game, sent with the hour
         self.__ingame_events: list[str] = []
         self.__heard_dialogue: list[HeardLine] = [] # Vanilla Dialogues: lines heard nearby, waiting for the next message. Apart from the in-game events
+        self.__story_events: list[str] = [] # World Stories: why somebody wants to talk to the player, waiting for the next message
         self.__vision_hints: str = ''
         self.__have_actors_changed: bool = False
         self.npc_initiative: bool = False # The NPC walked up to the player: their first reply uses the NPC Initiative Prompt until the player answers
@@ -335,6 +336,16 @@ class context:
 
     def clear_heard_dialogue(self):
         self.__heard_dialogue.clear()
+
+    def add_story_events(self, events: list[str]):
+        """World Stories: why somebody in the conversation wants to talk to the player. Never cut by Max Count Events or matched by
+        Ignored In-Game Events: without it, they wouldn't know what they came for"""
+        self.__story_events.extend(events)
+
+    def take_story_events(self) -> list[str]:
+        """Those that wait for the next message. They are part of it from now on"""
+        events, self.__story_events = self.__story_events, []
+        return events
 
     @utils.time_it
     def add_or_update_characters(self, new_list_of_npcs: list[Character]) -> add_or_update_result:

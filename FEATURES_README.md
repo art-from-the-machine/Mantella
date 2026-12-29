@@ -3338,7 +3338,9 @@ People in Skyrim live through their own stories, without you. Somebody wants som
 
 You find out by talking to people. Everybody in a story remembers their own part of it, and only that: one person knows the whole plan, another only overheard a sentence. What you tell them in a Mantella conversation can change how the story goes on, because every step is written from what its people remember.
 
-- **Everything is text.** Nobody walks anywhere because of a story, and nothing in the game world changes. NPCs know about it and talk about it.
+Sometimes somebody has a reason to come to you: to ask you for help, for example, or to tell you what they have found out. A message in the game says who wants to talk to you, and when you are in their town, they walk up to you.
+
+- **Everything else is text.** Nobody walks anywhere else because of a story, and nothing in the game world changes. NPCs know about it and talk about it.
 - **Stories begin in the hold where you are**, with people who live there. NPCs from mods take part too, if they have a bio and a tag that says where they live.
 - **Success isn't certain.** For every step after the first, Mantella draws whether it succeeds, fails or takes an unexpected turn. You set the chances.
 - **Never part of a story:** children and teenagers, people who are dead, your followers, nameless crowds such as guards, and everybody on your **People to Leave Out** list.
@@ -3350,6 +3352,7 @@ You find out by talking to people. Everybody in a story remembers their own part
 - **Large Language Model** tab: **World Stories Writer** and **World Stories Judge**, the two models. The Writer invents three versions of everything. The Judge picks the best one, fixes what doesn't make sense in it, and writes what everybody remembers.
 - **Prompts** tab: **World Stories: New Story Prompt**, **World Stories: Next Step Prompt** and **World Stories: Judge Prompt**.
 - **Bio Editor** -> **Start a Story About This NPC**, and **Tag Editor** -> **Start a Story with This Tag**.
+- In game: **MCM → Mantella → General → Show Story Messages** turns the messages about who wants to talk to you on or off.
 - **Other** tab -> **Log** -> **World Stories**: at Short, which requests were sent, which story began or got a step, and what went wrong. At Full, also what happens in the stories, why the Judge picked it, and the whole requests and answers.
 
 ### Quick start
@@ -3358,6 +3361,17 @@ You find out by talking to people. Everybody in a story remembers their own part
 2. **World** tab: turn on **Enable World Stories**.
 3. Load your save. Mantella now knows the day and the hold you are in, and the first stories begin within a few minutes.
 4. Open the **World** tab again and click a story to read it. Or don't, and find out by talking to people.
+
+### When somebody wants to talk to you
+
+After each step, the AI decides whether somebody in the story has a reason to talk to you. Most of the time, nobody does: people only come to you if something they know or remember about you gives them a reason. You are never part of a step yourself, and stories don't make up what you say or do.
+
+- **In the game:** "Jon Battle-Born wants to talk to you." appears every ten seconds until you have talked, but not during a conversation or a fight. Turn it off with **Show Story Messages**. People come all the same.
+- **They come to you** when you arrive in the town, city or village where they live, also from the other end of it or from inside a building. They know why they came and bring it up first. You can also go to them.
+- **Nobody comes** while you are in a dungeon or in the wilderness, fighting, sneaking or talking to somebody. One person comes at each arrival, and each one at most once a day. This doesn't depend on [NPC Initiative](#npc-initiative) or **NPCs Walk Over to Talk**.
+- **The story doesn't wait.** If you haven't talked before the next step, the story goes on, and the AI knows that they couldn't find you. After the last step, they want to talk to you until you have.
+- **On the World tab,** a story shows who wants to talk to you and why.
+- **It needs** **Enable Conversation Summaries**, because people have to remember what you tell them, and the newest Mantella add-on in your game. The **World** tab says if one of them is missing.
 
 ### Reading and changing stories
 
@@ -3387,7 +3401,7 @@ The list on the **World** tab shows who is in each story, what drives the main p
 - **Stories go on while you talk to somebody.** Only a story with somebody from your conversation waits until you're done, so what you tell them counts in its next step.
 - When you turn World Stories off, nothing is written by itself. The buttons still work, and people still remember what has happened.
 - A story can contradict the game. Somebody who fell out with the innkeeper in a story may still sit in the inn every evening.
-- Short Mantella conversations (fewer than five messages) aren't saved as a memory, so stories don't notice them.
+- Short Mantella conversations (fewer than five messages) aren't saved as a memory, so stories don't notice them. Somebody who wanted to talk to you still does afterwards.
 - Skyrim only.
 
 ## World Events
@@ -3568,13 +3582,14 @@ With **Advanced Actions** on, NPCs can also use these. They are off by default:
 | Emote | Plays an animation: laughs, bows, drinks... | Make them laugh, ask them to bow, raise a toast... |
 | CheckDirections | Looks up the way to a place, then tells you | Ask how to get somewhere, e.g. "How do I get to Dawnstar?" |
 | TravelTo | Leaves for a place on the map | Ask them to go somewhere, e.g. "Go wait for me in Riverwood" |
-| CancelTravel | Drops those travel plans | Ask them not to go after all |
+| MeetAt | Waits for you in a building at a time you both agree on, see below | Agree on a place and a time, e.g. "Meet me at the Bannered Mare tomorrow at eight" |
+| CancelTravel | Drops those travel plans, and a meeting with you | Ask them not to go after all, or call off the meeting |
 | LeadTo | Leads you or an NPC to a place | Ask them to take you (or someone else) somewhere |
 | ReportCrime | Gives you a bounty (needs a guard nearby) | Confess a crime to them, or tell them about one you did |
 | AbsolveCrime | Clears a small bounty (needs a guard nearby) | Talk them into letting a small crime go, e.g. a theft |
 | ShareConversation | Tells someone who isn't there about this conversation, once it ends | Ask them to pass on what you said to someone, e.g. "Tell Jarl Balgruuf what I found" |
 
-These are the original Mantella's actions, with its defaults. Its EndConversation isn't offered: only you end a conversation (the end conversation keyword, or in game), so an NPC never ends a scene on you. Offended and Forgiven are now called Attack and StandDown. Actions other mods add show up in the same lists.
+Except for MeetAt, these are the original Mantella's actions, with its defaults. Its EndConversation isn't offered: only you end a conversation (the end conversation keyword, or in game), so an NPC never ends a scene on you. Offended and Forgiven are now called Attack and StandDown. Actions other mods add show up in the same lists.
 
 **Actions from other mods.** The original Actions For Mantella (Sex, Trade, Undress) works as before. Mods made for Advanced Actions, such as Actions For Mantella - Expanded Sex Actions (SexWithPlayer, SexWithNPC, GroupSexWithPlayer, Undress, Redress), work with Advanced Actions on or off:
 
@@ -3598,8 +3613,16 @@ How actions fit the kinds of conversation:
 - **Still only for themselves.** Whoever the model names to do an action, only the NPC speaking does it. AddToConversation is the exception: it names who gets called over. So are actions from other mods that several NPCs do together, such as a group scene: everyone the model names takes part. Without Game Master Mode, one reply speaks for every NPC in a group (and in radiant conversations), so there the model names which of them does each action; never you. If it names none of them, the last NPC who spoke does it (with a separate model picking the actions, nobody has spoken yet: the NPC who joined last). The NPC whose action answers back speaks first with the answer.
 - **Asking twice works.** An NPC can do the same thing again, with the same details: follow you again after you dismissed them, open their inventory a second time. Only not in two replies in a row: the model doesn't see what it picked before, so without this it could open the trade menu again with every reply. Emote and MoveTo can always repeat.
 - **Actions that bring an answer back** (CheckDirections, ReportCrime, AbsolveCrime, ShareConversation, Inventory): the NPC speaks again with the game's answer. You ask "How do I get to Dawnstar?"; Faendal looks it up, then says "Three days north on foot." Looking it up and his line count as one reply: in a group nobody else speaks in between, and that line can't use another action that answers back.
-- **Without you:** while you watch an NPC Event, in Director Mode and in radiant conversations, Attack, Flee, Teleport and MoveTo stay, aimed only at NPCs, and so do the advanced ones, except AbsolveCrime and ReportCrime. Nothing can name you. Barter, Brawl, Follow, Inventory and Unfollow are still left out.
+- **Without you:** while you watch an NPC Event, in Director Mode and in radiant conversations, Attack, Flee, Teleport and MoveTo stay, aimed only at NPCs, and so do the advanced ones, except AbsolveCrime, ReportCrime and MeetAt. Nothing can name you. Barter, Brawl, Follow, Inventory and Unfollow are still left out.
 - **CastSpell:** while Advanced Actions is on, each NPC is told which spells they know, so they only offer what they can cast. That's up to 20 spells, the ones given to this NPC first, then those of their kind. Spells that can't be cast are left out: always-on abilities (other mods give NPCs many, often without a name) and hidden spells mods use behind the scenes. A spell you give an NPC yourself (e.g. with `addspell`) is on the list from your next conversation with them.
+- **MeetAt:** you say "Meet me at the Bannered Mare tomorrow at eight." Hulda agrees, and a note says "Hulda will meet you at the Bannered Mare tomorrow at 8 PM."
+  - **She waits for three hours,** standing near the door. Come at any time during these hours, walk up to her and talk to her. She knows why you wanted to meet. When you leave, she goes back to where she was before.
+  - **Your journal** shows when and where, with an arrow to the door.
+  - **If you don't come,** she waited in vain, and knows it the next time you talk.
+  - **A new time** replaces the old one. To call the meeting off, talk to her again.
+  - **Only in buildings and other indoor places,** also those from mods. The market in Whiterun doesn't work, for example, because it has no name in the game. If two places have the same name, it's the one in the town or hold you are in.
+  - **You can have twelve meetings at once.** If nothing could be agreed on, a note says why.
+  - **It needs** the newest Mantella add-on in your game. It works with World Stories on or off.
 - **Most People in Conversation:** AddToConversation never goes past it (Conversation page, Shout section), and isn't offered once the conversation is full. In [Shout](#shout), an NPC who calls someone by name in their line still brings them in.
 - **ShareConversation** works with summaries off too: when the conversation ends, the person it was shared with remembers what they were told. A conversation under 5 lines shares nothing, as for summaries.
 - If the model only picks actions and writes no line, it is asked again for the line, now told what the NPC does. That also happens when none of the actions it picked can be done (someone who isn't nearby) or are needed (asking someone to join who is already in the conversation), so the NPC never stays silent. With a separate model picking the actions, the NPC's model is told the same way, so the line fits what the NPC does.

@@ -7,6 +7,7 @@ import pytest
 from src.world_stories import story_keeper, world_stories
 from src.world_stories.editable_list import ChangeRefused
 from src.world_stories.names_in_game import NamesInGame
+from src.world_stories.player_talks import wishes
 from src.world_stories.story import WAITING, WRITTEN, Story
 from tests.world_stories.story_world import RIFTEN, WHITERUN, WORLD_ID, World
 
@@ -19,7 +20,7 @@ class RandomPlayer:
 
     ACTIONS = ["next_day"] * 5 + ["skip_days", "older_save", "older_save", "same_day", "load_save", "load_save", "start_talk", "start_talk", "start_talk", "join_talk",
                                   "end_talk", "next_step", "to_the_end", "rewind", "write_again", "start_story", "delete", "end_story", "service_fails", "change_step",
-                                  "change_memory", "restart", "somebody_dies", "somebody_follows", "somebody_is_renamed"]
+                                  "change_memory", "restart", "somebody_dies", "somebody_follows", "somebody_is_renamed", "somebody_wants_to_talk", "somebody_wants_to_talk"]
     DURING_A_REQUEST = ["next_day", "older_save", "load_save", "start_talk", "join_talk", "end_talk", "rewind", "delete", "end_story", "change_step", "change_memory"]
 
     def __init__(self, world: World, seed: int):
@@ -27,6 +28,7 @@ class RandomPlayer:
         self.rng = random.Random(seed)
         self.day = 10
         self.talking: list[str] = []
+        self.told: set[tuple[str, str]] = set() # Whom the running conversation was told about, and the text of the step
         self.done: list[str] = [] # For the message of a test that fails
         world.rng.seed(seed)
         world.config.world_stories_at_once = self.rng.choice([1, 2, 3])
@@ -85,7 +87,7 @@ class RandomPlayer:
 
     def load_save(self) -> None:
         """One without a conversation, also in the middle of one"""
-        self.talking = []
+        self.talking, self.told = [], set()
         self.go_to(self.day - self.rng.randint(0, 4), is_without_conversation=True)
 
     def restart(self) -> None:
@@ -97,18 +99,47 @@ class RandomPlayer:
     def start_talk(self) -> None:
         if not self.talking:
             self.talking = self.rng.sample(NAMES, self.rng.randint(1, 3))
+            if self.world.wanting and self.rng.random() < 0.7: # They come to the player
+                self.talking = [self.name_of(self.world.wanting[0])]
+            self.told = set()
             self.world.talk_to(*self.talking)
+            self.tell()
+
+    def name_of(self, name_in_game: str) -> str:
+        """Everybody has a first name of their own"""
+        return next(name for name in NAMES if name.split(" ")[0] == name_in_game.split(" ")[0])
+
+    def tell(self) -> None:
+        """What the conversation is told about the people in it: each of them once, and everything they want now. That can be two things at
+        once, because of a story that is over and because of the next one"""
+        already_told = {name for name, _ in self.told}
+        names = [self.name_of(event) for event in self.world.tell(*self.talking) if " wants to talk to " in event]
+        assert not already_told & set(names) and set(names) <= set(self.talking), f"{names} {self.told}"
+        wanted = [(name, text) for name, _, text in wishes_now(self.world) if name in names]
+        assert sorted(names) == sorted(name for name, _ in wanted)
+        self.told |= set(wanted)
 
     def join_talk(self) -> None:
         if self.talking:
             name = self.rng.choice([name for name in NAMES if name not in self.talking])
             self.talking.append(name)
             self.world.join_talk(name)
+            self.tell()
 
     def end_talk(self) -> None:
+        """Whoever was told about and remembers it has talked to the player. Everybody else still wants to"""
         if self.talking:
             talking, self.talking = self.talking, []
-            self.world.save_talk(*talking)
+            before = wishes_now(self.world)
+            remembered = talking if self.rng.random() < 0.7 else []
+            self.world.save_talk(*remembered)
+            have_talked = {(name, text) for name, text in self.told if name in remembered}
+            assert wishes_now(self.world) == [wish for wish in before if (wish[0], wish[2]) not in have_talked], f"{before} {self.told} {remembered}"
+            self.told = set()
+
+    def somebody_wants_to_talk(self) -> None:
+        """After every step from now on, or nobody any more"""
+        self.world.judge.wants = {name: "a reason" for name in self.rng.sample(NAMES, self.rng.choice([0, 5, 14]))}
 
     # --- Buttons ---
 
@@ -174,6 +205,28 @@ def check_stories(stories: list[Story], today: int, is_talking: bool) -> None:
     assert len(people) == len(set(people)), f"Somebody is in two stories: {[(story.number, [person.name for person in story.people()]) for story in unfinished]}"
 
 
+def wishes_now(world: World) -> list[tuple[str, int, str]]:
+    """Who wants to talk to the player: name, number of the story, and the text of the step"""
+    with world.store.reading() as record:
+        return [(wish.person.name, wish.story, wish.what_happened) for wish in wishes(record)]
+
+
+def check_wishes(world: World, today: int) -> None:
+    """Only the newest step of a story counts, nothing comes from a day the loaded save does not know, and the game hears exactly this"""
+    expected: list[str] = []
+    for story in world.all:
+        happened = [step for step in story.steps if step.day <= today]
+        for step in story.steps:
+            assert all(wants.talked_day is None or wants.talked_day <= today for wants in step.wants_to_talk), f"Somebody in story {story.number} has talked in the future"
+            assert not (step.is_written_ahead and step.wants_to_talk)
+        if happened and not any(step.is_written_ahead for step in story.steps if step not in happened):
+            expected += [wants.person.name for wants in happened[-1].wants_to_talk if wants.talked_day is None]
+    assert sorted(name for name, _, _ in wishes_now(world)) == sorted(expected)
+    news = world.stories.news(WORLD_ID)
+    assert {person.name.split(" ")[0] for person in news.can_come} <= {name.split(" ")[0] for name in expected}
+    assert len(news.can_come) == len(set(news.can_come)) and len(news.messages) <= 1 and (news.messages or not news.can_come)
+
+
 def check_memories(stories: list[Story], files: dict[str, list[tuple[int, int]]], names: NamesInGame, is_talking: bool) -> None:
     """Every entry is in the file of the right person exactly once, and nothing else is"""
     expected: dict[str, list[tuple[int, int]]] = {}
@@ -202,6 +255,8 @@ def play(world: World, seed: int, monkeypatch: pytest.MonkeyPatch, actions: int 
             names = record.names.copy()
         try:
             check_stories(world.all, player.day, bool(player.talking))
+            if not player.talking: # Otherwise, a story can wait for the end of the conversation
+                check_wishes(world, player.day)
             check_memories(world.all, world.entries_in_files(), names, bool(player.talking))
         except AssertionError as e:
             raise AssertionError(f"{e}\n{last}") from e

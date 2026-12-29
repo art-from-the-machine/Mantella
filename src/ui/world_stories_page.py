@@ -266,7 +266,9 @@ class StoriesSection:
             status = STILL_LOADING
         else:
             last = StoryEditor(world_stories).last_message(world_id) or "The game has not sent a message for World Stories in this playthrough yet. It does once a day in the game, and when a save loads."
-            status = f"**Playthrough:** {world_id}\n\n{last}" + (f"\n\n**{world_stories.activity}...**" if world_stories.activity else "")
+            why_nobody_comes = world_stories.why_nobody_comes(world_id) if stories else ""
+            status = "\n\n".join([f"**Playthrough:** {world_id}", last, *([why_nobody_comes] if why_nobody_comes else []),
+                                  *([f"**{world_stories.activity}...**"] if world_stories.activity else [])])
         step = story.steps[step_number - 1] if story and 1 <= step_number <= len(story.steps) else None
         steps_after = len(story.steps) - step_number if story and step else 0
         return [
@@ -278,7 +280,7 @@ class StoriesSection:
             step_number if step else 0,
             "", "", # Which text and which memory is open: none after every change
             gr.update(visible=story is not None),
-            rows.story_header(story, today) if story else "",
+            rows.story_header(story, today, world_stories.who_wants_to_talk(world_id, story.number)) if story and world_stories else "",
             _table(rows.text_rows(story) if story else [], rows.TEXT_HEADERS),
             gr.update(visible=False),
             _table(rows.step_rows(story, world_stories.context.results) if story and world_stories else [], rows.STEP_HEADERS),

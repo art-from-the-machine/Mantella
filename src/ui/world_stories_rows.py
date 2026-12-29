@@ -1,5 +1,6 @@
 """What the World tab shows: the rows of its tables and its short texts. Nothing here knows about Gradio"""
 from src.world_stories.editable_list import EditableList
+from src.world_stories.player_talks import Wish
 from src.world_stories.story import GOAL_REACHED, GONE, MAIN_DIED, MAIN_GONE, OtherPerson, Story, StoryStep
 from src.world_stories.story_dice import StepResults
 from src.world_stories.story_people import HOLD_NAMES
@@ -101,6 +102,8 @@ def memory_rows(step: StoryStep) -> list[list[str]]:
     return [[entry.person.name + (" (no longer in their memories)" if entry.state == GONE else ""), entry.text] for entry in step.memories]
 
 
-def story_header(story: Story, today: int | None) -> str:
+def story_header(story: Story, today: int | None, who_wants_to_talk: list[Wish] | None = None) -> str:
     drive = f"{story.drive.name}: {story.drive.sentence}"
-    return f"### {story.title}\n**{state_text(story, today)}**\n\n**Main person:** {story.main.name} · **Others:** {others_text(story)} · **Drive:** {drive}"
+    lines = [f"**{wish.person.name} wants to talk to you.**" + (f" {wish.reason}" if wish.reason else "") for wish in who_wants_to_talk or []]
+    return "\n\n".join([f"### {story.title}\n**{state_text(story, today)}**", *lines,
+                        f"**Main person:** {story.main.name} · **Others:** {others_text(story)} · **Drive:** {drive}"])

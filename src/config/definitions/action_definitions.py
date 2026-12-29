@@ -19,7 +19,7 @@ WITHOUT_PLAYER = {NPC_EVENT, DIRECTOR, RADIANT} # The NPCs don't know the player
 
 # Off by default in every kind of conversation, as in the original Mantella
 OFF_BY_DEFAULT = {"AbsolveCrime", "AddToConversation", "Brawl", "CancelTravel", "CastSpell", "CheckDirections", "CollectIngredients", "Emote", "Follow",
-                  "LeadTo", "Look", "Loot", "ReportCrime", "ShareConversation", "Teleport", "TravelTo", "Unfollow", "Wait"}
+                  "LeadTo", "Look", "Loot", "MeetAt", "ReportCrime", "ShareConversation", "Teleport", "TravelTo", "Unfollow", "Wait"}
 # Loaded, but never offered to NPCs:
 # - EndConversation: only the player ends a conversation (the end conversation keyword, or in game), so an NPC never ends a scene on them
 NOT_OFFERED = {"mantella_end_conversation"}
@@ -45,9 +45,9 @@ def default_ticks(actions: list[Action], kind: str) -> list[str]:
 OLD_ACTION_NAMES = {"Offended": ["Attack", "StandDown"], "Forgiven": ["StandDown"]}
 OLD_ORIGINAL_ACTIONS = ["Follow", "Inventory", "Offended", "Forgiven"] # The original Mantella's actions the old list had
 OLD_KEYWORDS = {"offended_npc_response": ("Offended", "Attack"), "forgiven_npc_response": ("Forgiven", "StandDown")} # Their old default keyword and the new one
-# The original Mantella's actions. Any other action file comes from another mod (e.g. Actions For Mantella's Sex, Trade and Undress), which the old list also had
+# The original Mantella's actions, and MeetAt. Any other action file comes from another mod (e.g. Actions For Mantella's Sex, Trade and Undress), which the old list also had
 ORIGINAL_ACTIONS = {"AbsolveCrime", "AddToConversation", "Attack", "Barter", "Brawl", "CancelTravel", "CastSpell", "CheckDirections", "CollectIngredients",
-                    "Emote", "EndConversation", "Flee", "Follow", "Inventory", "LeadTo", "Listen", "Look", "Loot", "MoveTo", "ReportCrime",
+                    "Emote", "EndConversation", "Flee", "Follow", "Inventory", "LeadTo", "Listen", "Look", "Loot", "MeetAt", "MoveTo", "ReportCrime",
                     "ShareConversation", "StandDown", "Teleport", "TravelTo", "Unfollow", "Wait"}
 
 

@@ -222,3 +222,14 @@ def test_joined_and_left_rows_can_be_deleted():
     original = _conversation_json()
     assert _texts(delete_selected_rows(original, json_to_rows(original), ["1", "5"])) == [
         "Hello", ["Greetings, my Thane.", "She bows.", "He looks tired."], "Go on."]
+
+
+def test_what_world_stories_told_the_npcs_has_rows_of_its_own():
+    original = json.dumps([{"type": "user", "text": "Hello", "player_character_name": "Dragonborn", "ingame_events": ["It is raining"],
+                            "story_events": ["Jon wants to talk to Dragonborn.", "What Jon remembers of it: He was followed."]}])
+    rows = json_to_rows(original)
+    assert [row[:3] for row in rows] == [["1.e1", "", "Event"], ["1.s1", "", "Story"], ["1.s2", "", "Story"], ["1", "Dragonborn", "Player"]]
+    rows[2][3] = "What Jon remembers of it: Nothing."
+    assert json.loads(apply_rows_to_json(original, rows))[0]["story_events"][1] == "What Jon remembers of it: Nothing."
+    result = json.loads(delete_selected_rows(original, rows, ["1.s1"]))
+    assert result[0]["story_events"] == ["What Jon remembers of it: Nothing."] and result[0]["ingame_events"] == ["It is raining"]

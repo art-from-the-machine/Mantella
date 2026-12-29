@@ -133,6 +133,8 @@ class StoryQuestions(Questions):
         first: list[PersonRef] = [person for story in record.running() if story in due or any(step.day <= day for step in story.waiting_steps()) for person in story.people()]
         # Whoever travels with the player may have stopped, so their story can go on
         first += [story.main for story in record.running() if story not in due]
+        # Whoever wants to talk to the player, also in a story that is over: the game says so for as long as they live
+        first += [wants.person for story in record.stories for wants in story.who_wants_to_talk()]
         for_steps: dict[int, list[Character]] = {}
         for story in due:
             mentioned = people.mentioned_in(story.texts(), story.hold, story.people())

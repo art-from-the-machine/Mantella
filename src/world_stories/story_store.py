@@ -11,7 +11,7 @@ import shutil
 import threading
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
-from typing import Any, Generic, Iterator, TypeVar
+from typing import Any, Callable, Generic, Iterator, TypeVar
 
 from src.logs.log_topic import LogTopic
 from src.logs.topic_logger import get_topic_logger
@@ -97,12 +97,13 @@ class Record(WorldRecord):
     """Everything World Stories knows about one playthrough"""
     new_stories_day: int | None = None # For Most New Stories per Day: the day the next number counts for
     new_stories: int = 0
+    can_people_come: bool | None = None # Whether the add-on in the game can let somebody from a story come to the player. None until the game has said so
     stories: list[Story] = field(default_factory=list)
 
     @staticmethod
     def from_dict(data: dict[str, Any]) -> "Record":
         record = Record()
-        record._read(data, "new_stories_day", "new_stories")
+        record._read(data, "new_stories_day", "new_stories", "can_people_come")
         record.removals = [Removal.from_dict(removal) for removal in data.get("removals", [])]
         record.stories = [Story.from_dict(story) for story in data.get("stories", [])]
         return record
@@ -134,6 +135,9 @@ class Record(WorldRecord):
             for step in story.steps:
                 if step.day > day and not step.is_waiting:
                     step.is_waiting, step.hidden_at = True, now
+                for wants in step.wants_to_talk:
+                    if wants.talked_day is not None and wants.talked_day > day:
+                        wants.talked_day = None # They have not talked yet in this save
             if story.cut_short_day is not None and story.cut_short_day > day:
                 story.cut_short_day, story.cut_short_reason = None, "" # The main person is alive again
             story.version += 1
@@ -179,11 +183,13 @@ class WorldStore(Generic[R]):
     KIND = "" # For the log: what the file is about
     LOG = log
 
-    def __init__(self, folder: str):
+    def __init__(self, folder: str, on_change: Callable[[], None] | None = None):
         """
         Args:
             folder: the folder of the playthrough
+            on_change: called after every change that was saved, from the thread that made it. It must be quick
         """
+        self.__on_change = on_change
         self.__path = os.path.join(folder, self.FILE_NAME)
         self.__folder = folder
         self.__lock = threading.RLock()
@@ -214,6 +220,8 @@ class WorldStore(Generic[R]):
             except BaseException:
                 self.__record = before
                 raise
+        if self.__on_change:
+            self.__on_change()
 
     def __save(self) -> None:
         data = asdict(self.__record)

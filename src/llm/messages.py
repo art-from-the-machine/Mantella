@@ -358,6 +358,7 @@ class UserMessage(Message):
         self.__ingame_events: list[str] = []
         self.__events_nearby: list[str] = [] # Something that happens among the people around (a Nearby or Random Event): EVENTS_NEARBY_LABEL
         self.__heard_dialogue: list[str] = [] # Vanilla Dialogues: Skyrim's own lines heard nearby, as narration. Kept apart from the in-game events
+        self.__story_events: list[str] = [] # World Stories: why somebody wants to talk to the player, and what they remember of it. Left out of what is remembered
         self.__time: tuple[str,str] | None = None
         self.is_director_message: bool = False # Director mode: the text is a scene direction, shown as narration without the player's name
         # Show: the picture the player showed with this line (a VisionCapture). Sent with the replies to this line only (see
@@ -371,7 +372,7 @@ class UserMessage(Message):
 
     def get_formatted_content(self) -> str:
         result = ""
-        just_now = self.get_ingame_events_text() + self.get_heard_dialogue_text()
+        just_now = self.get_ingame_events_text() + self.get_heard_dialogue_text() + self.get_story_events_text()
         if self.__time:
             just_now += f"{self.narration_start}The time is {self.__time[0]} {self.__time[1]}.{self.narration_end}\n"
         if just_now:
@@ -432,6 +433,20 @@ class UserMessage(Message):
 
     def get_heard_dialogue_text(self) -> str:
         return "".join(f"{self.narration_start}{line}{self.narration_end}\n" for line in self.__heard_dialogue)
+
+    def add_story_events(self, events: list[str]):
+        """World Stories: why somebody in the conversation wants to talk to the player, and what they remember of it"""
+        self.__story_events.extend(event for event in events if event)
+
+    def get_story_events(self) -> list[str]:
+        return list(self.__story_events)
+
+    def get_story_events_text(self) -> str:
+        return "".join(f"{self.narration_start}{event}{self.narration_end}\n" for event in self.__story_events)
+
+    def forget_story_events(self):
+        """They remember it already, so it must not become part of another memory"""
+        self.__story_events.clear()
 
     def set_ingame_time(self, time: str, time_group: str):
         self.__time = time, time_group

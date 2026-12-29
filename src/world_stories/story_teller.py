@@ -7,7 +7,7 @@ from typing import Any, Callable
 
 from src.logs.log_topic import LogTopic
 from src.logs.topic_logger import get_topic_logger
-from src.world_stories.story import DriveText, MemoryEntry, OtherPerson, PersonRef, Story, StoryStep
+from src.world_stories.story import DriveText, MemoryEntry, OtherPerson, PersonRef, Story, StoryStep, WantsToTalk
 from src.world_stories.story_checker import StoryChecker, Verdict
 from src.world_stories.story_context import StoryBios, StoryContext
 from src.world_stories.story_judge import StoryJudge
@@ -15,7 +15,7 @@ from src.world_stories.story_keeper import names_with
 from src.world_stories.story_people import HOLD_NAMES, Character, Problem, StoryPeople
 from src.world_stories.story_requests import RequestCancelled, StoryRequestFailed
 from src.world_stories.story_store import Record, StoryStore, WorldRecord, WorldStore
-from src.world_stories.story_texts import changes_text
+from src.world_stories.story_texts import changes_text, since_last_step_text
 from src.world_stories.story_writer import CreationTask, StepTask, StoryWriter
 
 log = get_topic_logger(LogTopic.WORLD_STORIES)
@@ -71,8 +71,13 @@ def without(people: list[Character], names: list[str]) -> list[str]:
 
 
 class StoryTeller:
-    def __init__(self, get_context: Callable[[], StoryContext]):
+    def __init__(self, get_context: Callable[[], StoryContext], can_anybody_talk: Callable[[StoryStore], bool]):
+        """
+        Args:
+            can_anybody_talk: whether people from a story can come to the player in this playthrough. If not, nobody wants to
+        """
         self.__get_context = get_context
+        self.__can_anybody_talk = can_anybody_talk
         self.__checker = StoryChecker()
 
     # --- A new story ---
@@ -174,7 +179,11 @@ class StoryTeller:
         drawn = people.who_can([character for character in drawn if character.key not in {person.key for person in [*mentioned, *in_story]}], settings.people_for_step, number)
         gone = names_with(people, members, Problem.NOT_IN_GAME) + [person.name for person in members if people.is_left_out(person) or people.find(person) is None]
         dead, followers = names_with(people, members, Problem.DEAD), names_with(people, members, Problem.FOLLOWER)
-        task = StepTask(story, steps, step_number, last_step, this_day, result.sentence if result else "", changes_text(dead, followers, player_name), in_story,
+        # Somebody who has died or travels with the player since then was not looking for them all the time
+        did_not_find_player = [wants.person.name for wants in steps[-1].wants_to_talk if wants.talked_day is None and wants.person.name not in dead + gone + followers] \
+            if self.__can_anybody_talk(store) else []
+        changes = "\n\n".join(text for text in (since_last_step_text(did_not_find_player, player_name), changes_text(dead, followers, player_name)) if text)
+        task = StepTask(story, steps, step_number, last_step, this_day, result.sentence if result else "", changes, in_story,
                         [*mentioned, *drawn], without([], list(dict.fromkeys(people.unavailable_names(story.hold, number) + dead + gone))), player_name)
         bios = StoryBios(context, store, people, story, kept)
         writer, judge = self.__writer_and_judge()
@@ -194,7 +203,7 @@ class StoryTeller:
             now_today = record.current_day or 0
             day = max(this_day, now_today) if is_on_its_own_day else now_today # Otherwise, it happens on the day on which the answer arrives
             step = self.__make_step(store, record, verdict.version.fields["what_happens"], verdict.version.fields["why_now"], verdict, verdict.version.people, day, now_today,
-                                    is_ahead or bool(replaced and replaced.is_written_ahead))
+                                    is_ahead or bool(replaced and replaced.is_written_ahead), in_story)
             step.status = verdict.version.fields["story_status"]
             step.result_id, step.result_sentence = (result.id, result.sentence) if result else ("", "")
             saved.steps.append(step)
@@ -218,13 +227,27 @@ class StoryTeller:
         return (StoryWriter(context.config, context.writer_client(), context.language, self.__checker),
                 StoryJudge(context.config, context.judge_client(), context.language, self.__checker, context.rng))
 
-    def __make_step(self, store: StoryStore, record: Record, what_happens: str, why_now: str, verdict: Verdict, people: list[Character], day: int, today: int, is_ahead: bool) -> StoryStep:
+    def __make_step(self, store: StoryStore, record: Record, what_happens: str, why_now: str, verdict: Verdict, people: list[Character], day: int, today: int, is_ahead: bool,
+                    others_in_story: list[Character] | None = None) -> StoryStep:
+        """
+        Args:
+            people: everybody who takes part in the step
+            others_in_story: who else can want to talk to the player after it
+        """
         context = self.__get_context()
         outcomes = context.quest_outcomes(store)
         with_entry = [person for person in people if person.name in verdict.memories]
         return StoryStep(day, what_happens, why_now, memories=[MemoryEntry(person.person, verdict.memories[person.name]) for person in with_entry],
                          is_written_ahead=is_ahead, is_waiting=day > today,
-                         quest_outcomes={person.key: context.outcomes_of(person, outcomes) for person in with_entry})
+                         quest_outcomes={person.key: context.outcomes_of(person, outcomes) for person in with_entry},
+                         wants_to_talk=[] if is_ahead or not self.__can_anybody_talk(store) else self.__who_wants_to_talk(verdict, [*people, *(others_in_story or [])]))
+
+    @staticmethod
+    def __who_wants_to_talk(verdict: Verdict, people: list[Character]) -> list[WantsToTalk]:
+        by_name: dict[str, Character] = {}
+        for person in people:
+            by_name.setdefault(person.name, person)
+        return [WantsToTalk(by_name[name].person, reason) for name, reason in verdict.wants_to_talk.items() if name in by_name]
 
     @staticmethod
     def __check_still_wanted(record: Record, ticket: Ticket) -> None:

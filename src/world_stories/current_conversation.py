@@ -5,6 +5,18 @@ from typing import Iterable
 from src.world_stories.story import PersonRef
 
 
+def is_person_in_game(person: PersonRef, name_in_game: str, in_game: PersonRef) -> bool:
+    """Whether the game means this person.
+
+    Args:
+        person: as in Mantella's character list
+        name_in_game: differs from it in a game that is not in English. '' if it isn't known
+        in_game: as the game names somebody
+    """
+    return bool(person.is_same(in_game) or (person.base_id and person.ref_id and (person.base_id, person.ref_id) == (in_game.base_id, in_game.ref_id))
+                or (name_in_game and PersonRef(name_in_game, person.base_id, person.ref_id).is_same(in_game)))
+
+
 class CurrentConversation:
     """Asked and changed from several threads: the requests of the game, and the one that writes the stories"""
 
@@ -42,10 +54,5 @@ class CurrentConversation:
             return was_running
 
     def has(self, person: PersonRef, name_in_game: str = "") -> bool:
-        """
-        Args:
-            person: as in Mantella's character list
-            name_in_game: differs from it in a game that is not in English
-        """
-        return any(person.is_same(other) or (person.base_id and person.ref_id and (person.base_id, person.ref_id) == (other.base_id, other.ref_id))
-                   or (name_in_game and PersonRef(name_in_game, person.base_id, person.ref_id).is_same(other)) for other in self.people)
+        """See is_person_in_game"""
+        return any(is_person_in_game(person, name_in_game, other) for other in self.people)

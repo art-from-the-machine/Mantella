@@ -119,7 +119,9 @@ class FunctionManager:
                                             break
                             
                             # Resolve parameters to game IDs (eg idle names to FormIDs, NPC names to ref_ids)
-                            if resolve_type and game and validated_args:
+                            if resolve_type == 'place' and game and validated_args:
+                                FunctionManager._find_place(validated_args, param_name, game)
+                            elif resolve_type and game and validated_args:
                                 resolved_value = FunctionManager._resolve_parameter_to_id(param_value, resolve_type, game)
                                 if resolved_value is not None:
                                     # Add resolved ID as new argument with _id suffix
@@ -798,7 +800,13 @@ class FunctionManager:
         
         # Check each LLM-provided argument against the schema
         for arg_name, arg_value in llm_arguments.items():
-            if arg_name in defined_params:
+            if arg_name in defined_params and defined_params[arg_name].get('type') == 'integer':
+                # Some models write a whole number as text or with decimals, which the game would read as nothing
+                try:
+                    validated_args[arg_name] = int(float(arg_value))
+                except (TypeError, ValueError, OverflowError):
+                    log.warning(f"LLM provided '{arg_value}' for the whole number '{arg_name}' of action '{action_identifier}'. Ignoring this argument.")
+            elif arg_name in defined_params:
                 # Argument is valid according to schema
                 validated_args[arg_name] = arg_value
             else:
@@ -1026,6 +1034,24 @@ class FunctionManager:
         else:
             log.warning(f"Unknown enum_source '{enum_source}'")
             return []
+
+
+    @staticmethod
+    def _find_place(arguments: dict, param_name: str, game: Gameable) -> None:
+        """Adds the ID of the indoor place the model named, and whether there is one. The game tells the player if there is none. If Mantella
+        doesn't have the game's list of places yet, the game learns that, sends it, and asks for this place again (GameStateManager.world_stories_places)"""
+        place = game.places.find(str(arguments[param_name]))
+        arguments[f'{param_name}_succeeded'] = place is not None
+        arguments[f'{param_name}_id'] = place.id if place else ''
+        arguments['places_missing'] = not game.places.are_known
+        if place:
+            arguments[param_name] = place.name
+        elif not game.places.are_known:
+            log.info(f"Mantella doesn't have the game's list of buildings yet. The game sends it now, and then Mantella looks up {arguments[param_name]}")
+        else:
+            source = arguments.get('source')
+            who = " and ".join(str(name) for name in source) if isinstance(source, list) else source
+            log.warning(f"{who or 'The NPC'} can't meet you at {arguments[param_name]}: there is no building with that name in the game")
 
 
     @staticmethod

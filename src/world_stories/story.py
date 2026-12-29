@@ -100,6 +100,19 @@ class MemoryEntry:
 
 
 @dataclass
+class WantsToTalk:
+    """Somebody who wants to talk to the player after a step, because of what happened in it"""
+    person: PersonRef
+    reason: str = "" # '' if the judge gave none
+    talked_day: int | None = None # The day on which they have talked. None as long as they haven't
+
+    @staticmethod
+    def from_dict(data: dict[str, Any]) -> "WantsToTalk":
+        talked_day = data.get("talked_day")
+        return WantsToTalk(PersonRef.from_dict(data.get("person", {})), str(data.get("reason", "")), None if talked_day is None else int(talked_day))
+
+
+@dataclass
 class StoryStep:
     day: int
     what_happens: str
@@ -112,6 +125,7 @@ class StoryStep:
     is_waiting: bool = False # Its day has not come yet, or not again since an older save was loaded
     hidden_at: int = 0 # The real time at which an older save hid it. 0 if none did
     quest_outcomes: dict[str, dict[str, int]] = field(default_factory=dict) # Person -> quest tag -> outcome, when it was written
+    wants_to_talk: list[WantsToTalk] = field(default_factory=list) # Who wants to talk to the player after it
 
     @property
     def is_ending(self) -> bool:
@@ -125,7 +139,8 @@ class StoryStep:
         return StoryStep(int(data["day"]), str(data.get("what_happens", "")), str(data.get("why_now", "")), str(data.get("result_id", "")),
                          str(data.get("result_sentence", "")), str(data.get("status", GOES_ON)),
                          [MemoryEntry.from_dict(entry) for entry in data.get("memories", [])], bool(data.get("is_written_ahead", False)),
-                         bool(data.get("is_waiting", False)), int(data.get("hidden_at", 0)), dict(data.get("quest_outcomes", {})))
+                         bool(data.get("is_waiting", False)), int(data.get("hidden_at", 0)), dict(data.get("quest_outcomes", {})),
+                         [WantsToTalk.from_dict(wants) for wants in data.get("wants_to_talk", [])])
 
 
 @dataclass
@@ -218,6 +233,18 @@ class Story:
 
     def waiting_steps(self) -> list[StoryStep]:
         return [step for step in self.steps if step.is_waiting]
+
+    def newest_step(self) -> tuple[int, StoryStep] | None:
+        """The last step that has happened, with its number"""
+        return next(((number, step) for number, step in reversed(list(enumerate(self.steps, start=1))) if not step.is_waiting), None)
+
+    def who_wants_to_talk(self) -> list[WantsToTalk]:
+        """Who wants to talk to the player now, and has not yet. Only the newest step counts: what comes after a step replaces what somebody
+        wanted because of it. Nobody does in a story that was written ahead, as nothing they talk about could change it"""
+        newest = self.newest_step()
+        if newest is None or any(step.is_written_ahead for step in self.waiting_steps()):
+            return []
+        return [wants for wants in newest[1].wants_to_talk if wants.talked_day is None]
 
     def texts(self) -> list[str]:
         """Every text of the story in which somebody could be mentioned"""

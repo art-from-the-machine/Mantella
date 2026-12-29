@@ -18,6 +18,7 @@ import wave
 import shutil
 from src.logs.log_topic import LogTopic
 from src.logs.topic_logger import get_topic_logger
+from src.world_stories.places import Places
 
 log = get_topic_logger(LogTopic.CHARACTERS)
 
@@ -41,6 +42,7 @@ class Gameable(ABC):
             input("Press Enter to exit.")
         
         self._is_vr: bool = config.game.is_vr
+        self.places: Places = Places() # The indoor places of the game, once it has sent them
         if "voice_effect" not in self.__character_df.columns: # so an override file can set it: one NPC's voice effect
             self.__character_df["voice_effect"] = ""
         if "custom_voice" not in self.__character_df.columns: # so an override file can set it: the voice the voice services that copy voices use for one NPC

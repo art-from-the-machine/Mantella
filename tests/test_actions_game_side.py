@@ -243,6 +243,8 @@ def arguments_sent(definition: dict) -> dict[str, str]:
         if resolve:
             sent[f"{key}_id"] = "integer" if resolve == "idle" else "string"
             sent[f"{key}_succeeded"] = "boolean"
+        if resolve == "place":
+            sent["places_missing"] = "boolean"
     if definition["identifier"] == "mantella_npc_shareconversation":
         sent["debug_message"] = "string" # Whether it will be shared, for the notification
     return sent

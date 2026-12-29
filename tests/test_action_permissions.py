@@ -26,7 +26,7 @@ ACTIONS_FOLDER = os.path.join(utils.resolve_path(), "data", "actions")
 INVOLVE_PLAYER_NAMES = {"Attack", "Brawl", "Flee", "Teleport", "Inventory", "Barter", "Follow", "Unfollow", "MoveTo"}
 BASIC = ["Attack", "Barter", "Brawl", "CollectIngredients", "Flee", "Follow", "Inventory", "Listen", "Loot", "MoveTo",
          "StandDown", "Teleport", "Unfollow", "Wait"] # Look (needs Vision) and EndConversation (never offered) are loaded too
-ADVANCED = ["AbsolveCrime", "AddToConversation", "CancelTravel", "CastSpell", "CheckDirections", "Emote", "LeadTo", "ReportCrime",
+ADVANCED = ["AbsolveCrime", "AddToConversation", "CancelTravel", "CastSpell", "CheckDirections", "Emote", "LeadTo", "MeetAt", "ReportCrime",
             "ShareConversation", "TravelTo"] # Only with Advanced Actions on
 
 
@@ -158,7 +158,7 @@ def test_with_advanced_actions_on_the_ticked_actions_are_tools(loaded_all: list[
     tools = names(tool_actions_for(advanced_config(loaded_all, **{kind: ADVANCED + BASIC}), kind))
     if kind in WITHOUT_PLAYER:
         # What acts on the player whoever is named is left out. Attack, Flee, Teleport and MoveTo stay, aimed at NPCs only
-        left_out = {"Barter", "Brawl", "Follow", "Inventory", "Unfollow", "AbsolveCrime", "ReportCrime"}
+        left_out = {"Barter", "Brawl", "Follow", "Inventory", "Unfollow", "AbsolveCrime", "MeetAt", "ReportCrime"}
     else:
         left_out = set()
     assert tools == sorted(set(ADVANCED + BASIC) - left_out - {"Listen"}) # Listen is the player's

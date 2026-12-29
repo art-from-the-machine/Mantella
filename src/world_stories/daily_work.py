@@ -56,6 +56,8 @@ class GameReply:
     """What the game is asked in the reply to its message"""
     people: list[PersonRef] = field(default_factory=list)
     wants_quest_checks: bool = False
+    asks_for_news: bool = False # Only for the daily message: the game asks for news now, and waits for it (game_news.py)
+    wants_places: bool = False # The game sends its list of indoor places (places.py)
 
 
 class DailyWork:
@@ -196,12 +198,14 @@ class DailyWork:
 
     # --- Messages from the game ---
 
-    def on_day(self, world_id: str, player_name: str, day: int | None, hold_id: str = "", is_without_conversation: bool = False) -> GameReply:
+    def on_day(self, world_id: str, player_name: str, day: int | None, hold_id: str = "", is_without_conversation: bool = False,
+               can_people_come: bool = False) -> GameReply:
         """The game sent its daily message, or a save was loaded.
 
         Args:
             hold_id: the game's identifier of the hold the player was in last. '' if they have not been in any place yet
             is_without_conversation: a save was loaded in which no conversation is running. One that Mantella still knows about is over
+            can_people_come: the add-on can let somebody come to the player. Only World Stories uses it
         """
         if not world_id or day is None or day < 0:
             return GameReply()
@@ -333,8 +337,12 @@ class DailyWork:
         except Exception as e: # Never stops a conversation
             self.LOG.error(f"{self.NAME} could not look at the names of the people in the conversation: {e}", exc_info=True)
 
-    def conversation_ended(self) -> None:
-        """After its summary was saved. Never sends a request, except for what waited for this"""
+    def conversation_ended(self, remembered_by: Iterable[str] = ()) -> None:
+        """After its summary was saved. Never sends a request, except for what waited for this
+
+        Args:
+            remembered_by: for whom a summary was saved, as the game names them. Only World Stories uses it
+        """
         with self.__changed:
             if not self._context.conversation.ended():
                 return

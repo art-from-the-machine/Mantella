@@ -9,10 +9,12 @@ from src.conversation.action import Action
 # player, follows the player or walks to them
 INVOLVE_PLAYER = {"mantella_npc_offended", "mantella_npc_brawl", "mantella_npc_flee", "mantella_npc_teleport", "mantella_npc_inventory",
                   "mantella_npc_barter", "mantella_npc_follow", "mantella_npc_unfollow", "mantella_npc_moveto",
-                  "mantella_npc_absolvecrime", "mantella_npc_reportcrime"} # The crimes are the player's
+                  "mantella_npc_absolvecrime", "mantella_npc_reportcrime", # The crimes are the player's
+                  "mantella_npc_meetat"}
 # Of those, the ones that can be aimed at an NPC instead when the AI model picks the action with its details (Advanced Actions): their target
 AIMABLE = {"mantella_npc_offended", "mantella_npc_flee", "mantella_npc_teleport", "mantella_npc_moveto"}
 
+MEET_AT = "mantella_npc_meetat" # Somebody waits for the player in a building at the time they agreed on
 LISTEN = "mantella_npc_listen" # Gives the player more time to speak. Never sent to the game
 LOOK = "mantella_npc_vision" # The NPC sees a screenshot of the player's view. Never sent to the game
 ADD_TO_CONVERSATION = "mantella_npc_addtoconversation" # Its source is who gets called over, not who acts
@@ -68,3 +70,8 @@ def tool_actions_for(config: Any, kind: str) -> list[Action]:
             continue
         result.append(action)
     return result
+
+
+def is_meet_at_used(config: Any) -> bool:
+    """Whether NPCs can agree on a meeting with the player in some kind of conversation, so Mantella needs the game's list of places"""
+    return any(action.identifier == MEET_AT for kind in ACTION_KINDS for action in tool_actions_for(config, kind))

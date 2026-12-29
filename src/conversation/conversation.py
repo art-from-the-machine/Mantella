@@ -133,6 +133,7 @@ class Conversation:
         self.__is_event_picked: bool = False # An event was picked on the Conversation Wheel and its request has not arrived yet. See stop_waiting_for_player
         self.__speech_wait_lock: Lock = Lock() # Keeps the two flags above together, as the event is picked from the thread of another request
         self.__shown_picture: VisionCapture | None = None # Show: taken when the player pressed Show, sent with their next line
+        self.__remembered_by: set[str] = set() # For whom a summary of the conversation, or of a part of it, was saved
 
     def update_summary_client(self, summary_client: ClientBase | None, fallback_client: LLMClient, thoughts_client: ClientBase | None, reflection_client: ClientBase | None) -> None:
         """Update the summary, thoughts and reflection LLM clients on the active rememberer, if it supports it."""
@@ -152,6 +153,11 @@ class Conversation:
     def start_ts(self) -> int:
         """When the conversation started (epoch seconds)"""
         return self.__conversation_start_ts
+
+    @property
+    def remembered_by(self) -> set[str]:
+        """The names of the NPCs who will remember the conversation: a summary was saved for them. Nobody after one that was too short"""
+        return set(self.__remembered_by)
 
     @property
     def ended_unanswered(self) -> bool:
@@ -540,6 +546,7 @@ class Conversation:
             return comm_consts.KEY_REPLYTYPE_NPCTALK, None
         greeting: UserMessage | None = self.__conversation_type.get_user_message(self.__context, self.__messages)
         if greeting:
+            greeting.add_story_events(self.__context.take_story_events()) # Whoever speaks first already knows what they came for
             self.__messages.add_message(greeting)
             self.__start_generating_npc_sentences()
             return comm_consts.KEY_REPLYTYPE_NPCTALK, None
@@ -872,7 +879,7 @@ class Conversation:
                 # character isn't part of the scene: it is the scene as it looks now
                 new_message.add_event(["This is how the scene looks right now." if is_director
                                        else f"{player_character.name} shows you what they are looking at."])
-            if not is_continue or new_message.count_ingame_events() > 0 or new_message.get_heard_dialogue():
+            if not is_continue or new_message.count_ingame_events() > 0 or new_message.get_heard_dialogue() or new_message.get_story_events():
                 self.__messages.add_message(new_message)
             elif not isinstance(self.__conversation_type, multi_npc_game_master):
                 # The LLM needs a new message to reply to. Flagged as system generated, so summaries leave it out.
@@ -1070,6 +1077,7 @@ class Conversation:
             ingame_events_log.info(f'In-game events since previous exchange:\n{message.get_ingame_events_text()}')
 
         self.__add_heard_dialogue_to(message)
+        message.add_story_events(self.__context.take_story_events())
         return message
 
     def __add_heard_dialogue_to(self, message: UserMessage):
@@ -1755,7 +1763,9 @@ class Conversation:
             # Save the log
             if save_log:
                 self.__save_conversation_log_for_characters(characters_to_save_for)
-            return saved_summaries if isinstance(saved_summaries, dict) else {}
+            saved_summaries = saved_summaries if isinstance(saved_summaries, dict) else {}
+            self.__remembered_by |= {name for name, summary in saved_summaries.items() if summary and summary.strip()}
+            return saved_summaries
         return {}
 
     @utils.time_it

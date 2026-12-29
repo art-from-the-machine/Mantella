@@ -14,6 +14,8 @@ OTHERS_AFTER = "why_no_easy_way_out" # The field of the form after which the oth
 OTHER_FIELDS = ("name", "wants", "part_in_story")
 STEP_FIELDS = ("why_now", "what_happens", "story_status", "people")
 JUDGE_FIELDS = ("why_best", "best", "problems", "fixed_version", "memories")
+WANTS_TO_TALK = "wants_to_talk_to_player" # Not one of the needed fields: without it, nobody wants to
+NO_TEXT = ("empty", "null", "none", "nobody") # What some models write where a field should stay empty
 
 # Finds whom a name means, or says why that person can't take part
 Finder = Callable[[str], "Character | tuple[str, Problem]"]
@@ -35,6 +37,7 @@ class Verdict:
     pros_and_cons: list[tuple[str, str, str]] = field(default_factory=list) # The number of the version, pros, cons
     problems: list[str] = field(default_factory=list)
     fixed_fields: dict[str, tuple[Any, Any]] = field(default_factory=dict) # Field -> before, after
+    wants_to_talk: dict[str, str] = field(default_factory=dict) # Who wants to talk to the player afterwards -> why, '' if no reason was given
 
 
 def as_text(value: Any) -> str:
@@ -48,6 +51,35 @@ def read_status(value: Any) -> str | None:
     text = re.sub(r"[^a-z ]", " ", as_text(value).casefold().replace("_", " "))
     text = re.sub(r"\s+", " ", text).strip()
     return text if text in (GOES_ON, GOAL_REACHED, GOAL_NOT_REACHED) else None
+
+
+def name_reader(names: list[str]) -> Callable[[Any], str | None]:
+    """Finds which of these people a name in an answer means: by the full name, or by a first name that only one of them has"""
+    by_name = {clean_name(name): name for name in names}
+    by_first_name: dict[str, list[str]] = {}
+    for name in by_name.values():
+        by_first_name.setdefault(clean_name(name).split(" ")[0], []).append(name)
+
+    def read(value: Any) -> str | None:
+        wanted = clean_name(as_text(value))
+        return by_name.get(wanted) or (by_first_name[wanted][0] if len(by_first_name.get(wanted, [])) == 1 else None)
+    return read
+
+
+def read_names_with_reasons(data: Any, names: list[str]) -> dict[str, str]:
+    """A list in which every entry has a name and a reason, and which is usually empty. Language models write "nobody" in many ways: no field,
+    null, an empty list or text, or an entry that says "none". None of these is the name of somebody, so all of them are left out
+
+    Args:
+        names: who can be in the list. Everybody else is left out as well
+    """
+    read_name = name_reader(names)
+    found: dict[str, str] = {}
+    for entry in data if isinstance(data, list) else [data]:
+        name, reason = (read_name(entry.get("name")), as_text(entry.get("reason"))) if isinstance(entry, dict) else (read_name(entry), "")
+        if name and name not in found:
+            found[name] = "" if reason.casefold() in NO_TEXT else re.sub(r"\s+", " ", reason)
+    return found
 
 
 class VersionChecker:
@@ -110,7 +142,8 @@ class VersionChecker:
         return others, people, problems
 
     def check_verdict(self, data: Any, versions: list[Version], recheck: Callable[[dict[str, Any]], tuple[Version | None, list[str]]],
-                      needed: Callable[[Version], list[str]], allowed: Callable[[Version], list[str]]) -> tuple[Verdict | None, list[str]]:
+                      needed: Callable[[Version], list[str]], allowed: Callable[[Version], list[str]],
+                      may_want: Callable[[Version], list[str]] | None = None) -> tuple[Verdict | None, list[str]]:
         """The answer of the judge.
 
         Args:
@@ -118,6 +151,7 @@ class VersionChecker:
             recheck: the check the picked version has passed already, for the fixed one
             needed: whose memories a version must have
             allowed: whose memories a version can have. Entries for anybody else are ignored
+            may_want: who can want to talk to the player after it. None if this is not asked. Nothing in this field makes an answer unusable
         """
         if not isinstance(data, dict):
             return None, ["The answer must be one JSON object with the fields that were asked for."]
@@ -134,16 +168,12 @@ class VersionChecker:
         problems += fix_problems
         version = fixed or picked
         memories: dict[str, str] = {}
-        by_name = {clean_name(name): name for name in allowed(version)}
-        by_first_name: dict[str, list[str]] = {}
-        for name in by_name.values():
-            by_first_name.setdefault(clean_name(name).split(" ")[0], []).append(name)
+        read_name = name_reader(allowed(version))
         entries = data.get("memories")
         for entry in entries if isinstance(entries, list) else []:
             if not isinstance(entry, dict):
                 continue
-            wanted, text = clean_name(as_text(entry.get("name"))), re.sub(r"\s+", " ", as_text(entry.get("text"))).strip()
-            name = by_name.get(wanted) or (by_first_name[wanted][0] if len(by_first_name.get(wanted, [])) == 1 else None)
+            name, text = read_name(entry.get("name")), re.sub(r"\s+", " ", as_text(entry.get("text"))).strip()
             if name and text and name not in memories:
                 memories[name] = text
         if "memories" in data:
@@ -152,7 +182,7 @@ class VersionChecker:
             return None, problems
         return Verdict(version, memories, as_text(data.get("why_best")), self.__read_pros_and_cons(data.get("pros_and_cons")),
                        [as_text(entry) for entry in data["problems"] if as_text(entry)] if isinstance(data["problems"], list) else [text for text in [as_text(data["problems"])] if text],
-                       changed), []
+                       changed, read_names_with_reasons(data.get(WANTS_TO_TALK), may_want(version)) if may_want else {}), []
 
     def __apply_fixes(self, picked: Version, fixes: Any, recheck: Callable[[dict[str, Any]], tuple[Version | None, list[str]]]) \
             -> tuple[Version | None, dict[str, tuple[Any, Any]], list[str]]:

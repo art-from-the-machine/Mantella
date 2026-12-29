@@ -254,7 +254,8 @@ class message_thread():
 
     @utils.time_it
     def get_talk_only(self, include_system_generated_messages: bool = False) -> list[Message]:
-        """Returns a deepcopy of the messages in the conversation thread without the system_message
+        """Returns a deepcopy of the messages in the conversation thread without the system_message. Nor with what World Stories told the
+        NPCs about their own memories: this is what becomes a memory again
 
         Args:
             include_system_generated_messages (bool): if true, does not include user- and assistant_messages that are flagged as system messages
@@ -269,6 +270,9 @@ class message_thread():
                     result.append(deepcopy(message)) # TODO: Once assistant_message uses Character instead of str, this needs to be improved, don't want deepcopies of Character
                 elif not message.is_system_generated_message:
                     result.append(deepcopy(message))
+        for message in result:
+            if isinstance(message, UserMessage):
+                message.forget_story_events()
         return result
     
     @utils.time_it

@@ -1,0 +1,39 @@
+{
+    "identifier": "mantella_npc_meetat",
+    "name": "MeetAt",
+    "description": "Agree on a meeting with the player: the NPC(s) will wait for the player in a building at that time. Only use this once the player and the NPC(s) have both agreed on the place and the time. Using it again replaces the meeting agreed on before.",
+    "key": "MeetAt",
+    "parameters": {
+        "source": {
+            "type": "array",
+            "description": "The NPC(s) who will wait for the player.",
+            "items": {"type": "string"},
+            "scope": "conversation"
+        },
+        "place": {
+            "type": "string",
+            "description": "The full name of the building where they meet, such as an inn, a shop or a house. It cannot be a place outdoors.",
+            "resolve_to_id": "place"
+        },
+        "days_from_now": {
+            "type": "integer",
+            "description": "In how many days they meet. 0 is today, 1 is tomorrow."
+        },
+        "hour": {
+            "type": "integer",
+            "description": "The hour of the day when they meet, from 0 to 23. 20 is 8 PM."
+        },
+        "reason": {
+            "type": "string",
+            "description": "Why they meet, in one short sentence."
+        }
+    },
+    "required": ["source", "place", "days_from_now", "hour", "reason"],
+    "allowed_games": ["skyrim"],
+    "requires_response": false,
+    "is-interrupting": false,
+    "allow_repeat": false,
+    "one-on-one": true,
+    "multi-npc": true,
+    "radiant": false
+}

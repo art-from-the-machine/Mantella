@@ -1,13 +1,17 @@
-"""The two messages of the game for World Stories and World Events, and the reply to them.
+"""The messages of the game for World Stories and World Events, and the replies to them.
 
 The daily message says which playthrough, day and hold it is. The reply can ask about people, and for the quest checks. The game answers
-with the second message, and the reply to that can ask about more people. Both can also arrive during a conversation.
+with the second message, and the reply to that can ask about more people. With the third one, the game asks for news of the people who want
+to talk to the player, and waits for it. The reply to the daily message can also ask for the game's list of indoor places, which comes in a
+message of its own. All of them can also arrive during a conversation.
 """
-from typing import Any
+from typing import Any, Iterable
 
 from src import utils
 from src.http.communication_constants import communication_constants as comm_consts
 from src.world_stories.daily_work import GameReply
+from src.world_stories.game_news import GameNews
+from src.world_stories.places import Place
 from src.world_stories.story import PersonRef, clean_id, without_repeats
 from src.world_stories.story_people import Answer
 
@@ -70,13 +74,72 @@ def read_answers(message: dict[str, Any], day: int) -> list[Answer]:
 
 def merge_replies(replies: list[GameReply]) -> GameReply:
     """The questions of World Stories and World Events in one reply. Nobody is asked about twice, as both get every answer"""
-    return GameReply(without_repeats(person for reply in replies for person in reply.people), any(reply.wants_quest_checks for reply in replies))
+    return GameReply(without_repeats(person for reply in replies for person in reply.people), any(reply.wants_quest_checks for reply in replies),
+                     any(reply.asks_for_news for reply in replies), any(reply.wants_places for reply in replies))
 
 
 def write_reply(reply: GameReply) -> dict[str, Any]:
-    message: dict[str, Any] = {comm_consts.KEY_REPLYTYPE: comm_consts.KEY_REPLYTYPE_WORLDSTORIES, comm_consts.KEY_WORLDSTORIES_ASKQUESTS: reply.wants_quest_checks}
-    if reply.people:
-        message[comm_consts.KEY_WORLDSTORIES_NAMES] = [person.name for person in reply.people]
-        message[comm_consts.KEY_WORLDSTORIES_BASEIDS] = [person.base_id for person in reply.people]
-        message[comm_consts.KEY_WORLDSTORIES_REFIDS] = [person.ref_id for person in reply.people]
-    return message
+    return {comm_consts.KEY_REPLYTYPE: comm_consts.KEY_REPLYTYPE_WORLDSTORIES, comm_consts.KEY_WORLDSTORIES_ASKQUESTS: reply.wants_quest_checks,
+            comm_consts.KEY_WORLDSTORIES_ASKNEWS: reply.asks_for_news, comm_consts.KEY_WORLDSTORIES_ASKPLACES: reply.wants_places, **_write_people(reply.people)}
+
+
+def _write_people(people: Iterable[PersonRef]) -> dict[str, list[str]]:
+    """Missing for nobody, as the add-on can't read an empty list"""
+    people = list(people)
+    if not people:
+        return {}
+    return {comm_consts.KEY_WORLDSTORIES_NAMES: [person.name for person in people], comm_consts.KEY_WORLDSTORIES_BASEIDS: [person.base_id for person in people],
+            comm_consts.KEY_WORLDSTORIES_REFIDS: [person.ref_id for person in people]}
+
+
+# --- The places where somebody can wait for the player ---
+
+def can_meet(message: dict[str, Any]) -> bool:
+    """Whether the add-on can let people wait for the player in a building. An older one doesn't say so"""
+    return message.get(comm_consts.KEY_WORLDSTORIES_CANMEET) is True
+
+
+def read_places(message: dict[str, Any]) -> list[str]:
+    places = message.get(comm_consts.KEY_WORLDSTORIES_PLACES)
+    return places if isinstance(places, list) else []
+
+
+def read_place_question(message: dict[str, Any]) -> str | None:
+    """The place of a meeting that could not be looked up before the list was there. None if the list comes without a question"""
+    return str(message.get(comm_consts.KEY_WORLDSTORIES_PLACENAME) or "") if comm_consts.KEY_WORLDSTORIES_PLACENUMBER in message else None
+
+
+def write_place(message: dict[str, Any], place: Place | None) -> dict[str, Any]:
+    """The reply to that question"""
+    return write_reply(GameReply()) | {comm_consts.KEY_WORLDSTORIES_PLACENUMBER: message[comm_consts.KEY_WORLDSTORIES_PLACENUMBER],
+                                       comm_consts.KEY_WORLDSTORIES_PLACEID: place.id if place else "",
+                                       comm_consts.KEY_WORLDSTORIES_PLACENAME: place.name if place else message.get(comm_consts.KEY_WORLDSTORIES_PLACENAME) or ""}
+
+
+# --- The request for news, which stays open until there is some ---
+
+def can_people_come(message: dict[str, Any]) -> bool:
+    """Whether the add-on can let people come to the player. An older one doesn't say so"""
+    return message.get(comm_consts.KEY_WORLDSTORIES_CANCOME) is True
+
+
+def read_news_id(message: dict[str, Any]) -> str:
+    """Which news the game has already. '' if none, such as after a save was loaded"""
+    return str(message.get(comm_consts.KEY_WORLDSTORIES_NEWSID) or "")
+
+
+def write_news(message: dict[str, Any], news: GameNews | None) -> dict[str, Any]:
+    """The reply to the game's request for news.
+
+    Args:
+        message: the request
+        news: None if there is none: a newer request has taken its place, which the game waits for instead
+    """
+    reply = {comm_consts.KEY_REPLYTYPE: comm_consts.KEY_REPLYTYPE_WORLDSTORIES, comm_consts.KEY_WORLDSTORIES_ASKQUESTS: False, comm_consts.KEY_WORLDSTORIES_ASKNEWS: False}
+    if news is None:
+        return reply
+    reply |= {comm_consts.KEY_WORLDSTORIES_NEWSNUMBER: message.get(comm_consts.KEY_WORLDSTORIES_NEWSNUMBER, 0), comm_consts.KEY_WORLDSTORIES_NEWSID: news.id,
+              comm_consts.KEY_WORLDSTORIES_ASKNEWS: not news.is_over, **_write_people(news.can_come)}
+    if news.messages:
+        reply[comm_consts.KEY_WORLDSTORIES_MESSAGES] = list(news.messages)
+    return reply
