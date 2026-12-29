@@ -229,7 +229,7 @@ class TakesPart(Protocol):
     @property
     def main(self) -> PersonRef: ...
     def people(self) -> list[PersonRef]: ...
-    def is_over(self) -> bool: ...
+    def busy_people(self) -> list[PersonRef]: ...
     def end_day(self) -> int | None: ...
 
 
@@ -364,8 +364,9 @@ class StoryPeople:
         return clean_name(person.name) in self.__left_out
 
     def story_of(self, person: PersonRef, except_story: int | None = None) -> TakesPart | None:
-        """The running story this person is part of. One whose steps are waiting for their day counts as running"""
-        return next((story for story in self.__facts.stories if story.number != except_story and not story.is_over() and is_among(person, story.people())), None)
+        """The running story this person is part of. One whose steps are waiting for their day counts as running, and so does one that is over
+        for whoever still waits for the player because of it"""
+        return next((story for story in self.__facts.stories if story.number != except_story and is_among(person, story.busy_people())), None)
 
     def problem_in_game(self, person: PersonRef) -> Problem | None:
         """What the last answer of the game says against this person: dead, not there, or traveling with the player"""
@@ -513,5 +514,5 @@ class StoryPeople:
             problem = self.problem_with(character, except_story)
             if problem in (Problem.FOLLOWER, self.__facts.busy, Problem.IN_CONVERSATION) or (problem in (Problem.DEAD, Problem.UNDER_EIGHTEEN, self.__facts.left_out) and hold in character.holds):
                 names.append(character.name)
-        in_other_stories = [person.name for story in self.__facts.stories if story.number != except_story and not story.is_over() for person in story.people()]
+        in_other_stories = [person.name for story in self.__facts.stories if story.number != except_story for person in story.busy_people()]
         return list(dict.fromkeys(names + in_other_stories))

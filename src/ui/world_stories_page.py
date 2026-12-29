@@ -271,16 +271,18 @@ class StoriesSection:
                                   *([f"**{world_stories.activity}...**"] if world_stories.activity else [])])
         step = story.steps[step_number - 1] if story and 1 <= step_number <= len(story.steps) else None
         steps_after = len(story.steps) - step_number if story and step else 0
+        who_waits = {other.number: waiting for other in stories if other.open_waiting() and world_stories and (waiting := world_stories.who_waits(world_id, other.number))}
+        waiting, days_waits = who_waits.get(story.number) if story else None, world_stories.context.settings.days_waits if world_stories else 0
         return [
             status,
-            gr.update(value=_table(rows.story_rows(stories, today), rows.STORY_HEADERS), visible=bool(stories)),
+            gr.update(value=_table(rows.story_rows(stories, today, who_waits, days_waits), rows.STORY_HEADERS), visible=bool(stories)),
             "" if story else CLICK_A_STORY if stories else NO_STORIES,
             message,
             story.number if story else 0,
             step_number if step else 0,
             "", "", # Which text and which memory is open: none after every change
             gr.update(visible=story is not None),
-            rows.story_header(story, today, world_stories.who_wants_to_talk(world_id, story.number)) if story and world_stories else "",
+            rows.story_header(story, today, world_stories.who_wants_to_talk(world_id, story.number), waiting, days_waits) if story and world_stories else "",
             _table(rows.text_rows(story) if story else [], rows.TEXT_HEADERS),
             gr.update(visible=False),
             _table(rows.step_rows(story, world_stories.context.results) if story and world_stories else [], rows.STEP_HEADERS),
@@ -291,6 +293,7 @@ class StoriesSection:
             gr.update(visible=False),
             gr.update(visible=steps_after > 0),
             gr.update(visible=False), gr.update(visible=False), # The two buttons that confirm something
+            gr.update(visible=waiting is not None),
             gr.update(value="", visible=True), gr.update(value="", visible=True), # Who is added to a step, and what they remember
         ]
 
@@ -369,6 +372,9 @@ class StoriesSection:
 
     def next_step(self, number: int, step_number: int) -> Iterator[list[Any]]:
         yield from self.__follow(number, step_number, lambda stories, world_id: stories.write_next_step(world_id, number))
+
+    def go_on_without_me(self, number: int, step_number: int) -> Iterator[list[Any]]:
+        yield from self.__follow(number, step_number, lambda stories, world_id: stories.go_on_without_me(world_id, number))
 
     def to_the_end(self, number: int, step_number: int) -> Iterator[list[Any]]:
         yield from self.__follow(number, step_number, lambda stories, world_id: stories.write_to_the_end(world_id, number))
@@ -466,6 +472,7 @@ class StoriesSection:
         with gr.Column(visible=False) as story_box:
             header = gr.Markdown()
             with gr.Row():
+                without_me = gr.Button("Go On Without Me", variant="primary", size="sm", visible=False)
                 next_step = gr.Button("Write the Next Step", variant="secondary", size="sm")
                 to_the_end = gr.Button("Write to the End", variant="secondary", size="sm")
                 end = gr.Button("End This Story", variant="secondary", size="sm")
@@ -502,7 +509,7 @@ class StoriesSection:
                     add = gr.Button("Add", variant="secondary", scale=0, min_width=90)
 
         outputs = [status, stories, hint, message, number, step_number, open_text, open_memory, story_box, header, texts, text_editor, steps, step_box, step_title,
-                   step_text, memories, memory_editor, rewind, confirm_delete, confirm_rewind, new_person, new_memory]
+                   step_text, memories, memory_editor, rewind, confirm_delete, confirm_rewind, without_me, new_person, new_memory]
         where = [number, step_number]
         quiet: dict[str, Any] = {"outputs": outputs, "show_progress": "hidden"}
         refresh.click(self.show, inputs=where, **quiet)
@@ -510,7 +517,7 @@ class StoriesSection:
         steps.select(self.on_step, inputs=[number], **quiet)
         texts.select(self.on_text, inputs=[number], outputs=[open_text, text_editor, text], show_progress="hidden")
         memories.select(self.on_memory, inputs=where, outputs=[open_memory, memory_editor, memory], show_progress="hidden")
-        for button, handler in ((start, self.start), (next_step, self.next_step), (to_the_end, self.to_the_end), (again, self.step_again)):
+        for button, handler in ((start, self.start), (next_step, self.next_step), (to_the_end, self.to_the_end), (again, self.step_again), (without_me, self.go_on_without_me)):
             button.click(handler, inputs=where, concurrency_limit=3, **quiet)
         end.click(self.end, inputs=where, **quiet)
         delete.click(self.ask_delete, outputs=[confirm_delete, message], show_progress="hidden")

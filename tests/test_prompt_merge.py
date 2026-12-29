@@ -49,7 +49,9 @@ OLD_EXAMPLE = "Ysolda: Keep your voice down. We're here to close the deal,  we d
 NEW_EXAMPLE = "Ysolda: The buyer's late. Keep your voice down. The guards are close. Now smile, like we're two old friends out for a walk.\n"
 # Written indented in the code, which the AI got until the indentation was removed from the built-in texts: compared line by line, without it
 INDENT_REMOVED = {"memory_prompt"}
+SUMMARIZE = "Please summarize the conversation into a single paragraph"
 CHANGED_SINCE = {
+    "memory_prompt": [(SUMMARIZE, "Always keep the promises people made, and their plans to meet.\n" + SUMMARIZE)], # So nobody in a story forgets them
     "skyrim_game_master_npc_prompt": [(OLD_EXAMPLE, NEW_EXAMPLE)], # The reply example, written to show sounds, moods and directions
 }
 # The brackets line: what happens is sent after "Just now:" or "Meanwhile, nearby:", and the NPCs react to it
@@ -107,7 +109,8 @@ def test_every_old_prompt_is_covered():
 
 @pytest.mark.parametrize("prompt_type", list(P.PROMPT_CONDITIONS))
 def test_merged_defaults_pass_their_own_checks(prompt_type):
-    value = getattr(P, f"get_{prompt_type}_config_value")()
+    of_world_stories = {value.identifier: value for value in P.get_world_stories_prompt_config_values()}
+    value = of_world_stories.get(prompt_type) or getattr(P, f"get_{prompt_type}_config_value")()
     assert value.does_value_cause_error(value.default_value).is_success
 
 

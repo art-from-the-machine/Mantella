@@ -986,9 +986,13 @@ def test_the_keys_of_world_stories_are_the_same_in_the_game_and_in_mantella():
     assert in_game == in_mantella and "KEY_WORLDSTORIES_NEWSNUMBER" in in_game
 
 
-def test_the_daily_message_says_whether_people_can_come():
+def test_the_daily_message_says_whether_people_can_come_and_wait():
+    """And whether somebody waits in this save, so Mantella says so if they no longer do"""
     _scripts_or_skip()
-    assert any("consts.KEY_WORLDSTORIES_CANCOME, repository.CanStoryPeopleCome()" in line for line in _function("MantellaListenerScript", "SendWorldStoriesDay"))
+    day = _function("MantellaListenerScript", "SendWorldStoriesDay")
+    assert "bool canMeet = MantellaMeetings.CanMeet()" in day and "SKSE_HTTP.setBool(handle, consts.KEY_WORLDSTORIES_CANMEET, canMeet)" in day
+    assert "SKSE_HTTP.setBool(handle, consts.KEY_WORLDSTORIES_CANCOMEANDWAIT, canMeet && repository.CanStoryPeopleCome())" in day
+    assert "SKSE_HTTP.setBool(handle, consts.KEY_WORLDSTORIES_HASWAITING, meetings && meetings.DoesStoryWait())" in day
     assert _function("MantellaRepository", "CanStoryPeopleCome") == [f'return SKSE.GetPluginVersion("MantellaQuestChecks") >= {(1 << 24) + (2 << 16)}'] # 1.2.0
 
 
@@ -1005,19 +1009,51 @@ def _callers(function):
 
 
 def test_news_are_only_asked_for_when_mantella_says_so_and_never_at_intervals():
-    """Mantella answers the request once there is something new. The game asks after the daily message, and after each answer"""
+    """Mantella answers the request once there is something new. The game asks after the daily message, after each answer, and when a meeting
+    is agreed on or over while Mantella wants to be asked"""
     _scripts_or_skip()
-    assert _callers("AskForStoryNews") == ["AnswerWorldStories", "TakeStoryNews"]
+    assert _callers("AskForStoryNews") == ["AnswerWorldStories", "OnMeetingsChanged", "TakeStoryNews"]
     for function in ("AnswerWorldStories", "TakeStoryNews"):
         body = _function("MantellaListenerScript", function)
         assert "KEY_WORLDSTORIES_ASKNEWS, false)" in body[body.index("AskForStoryNews(consts)") - 1]
+    assert _function("MantellaListenerScript", "OnMeetingsChanged") == ["if _isWaitingForNews", "AskForStoryNews(conversation.mConsts)", "endIf"]
+    assert 'RegisterForModEvent(MantellaMeetings.CHANGED_EVENT(), "OnMeetingsChanged")' in _function("MantellaListenerScript", "OnPlayerLoadGame")
+    take = _function("MantellaListenerScript", "TakeStoryNews")
+    assert take.index("AskForStoryNews(consts)") < take.index("_isWaitingForNews = false") # World Stories was turned off
+
+
+def test_the_news_and_the_request_say_who_waits():
+    """How that works is checked in tests/world_stories/test_story_meetings.py"""
+    _scripts_or_skip()
+    take = _function("MantellaListenerScript", "TakeStoryNews")
+    assert take.index("meetings.TakeStoryPeople(news)") < next(i for i, line in enumerate(take) if line.startswith("_storyNewsId = ")) # The ID says that the game has all of it
+    assert take.index("_isWaitingForNews = false") < take.index("meetings.WaitForStoryPeople()") # Lets everybody go once World Stories is off
+    ask = _function("MantellaListenerScript", "AskForStoryNews")
+    assert ask.index("meetings.AddToNewsRequest(handle)") < ask.index("if number == _storyNewsNumber") < next(i for i, line in enumerate(ask) if SEND in line)
+
+
+def test_whoever_waits_where_the_player_is_does_not_walk_up_to_them():
+    _scripts_or_skip()
+    visit = _function("MantellaListenerScript", "StartStoryVisit")
+    assert visit.index("elseIf meetings && meetings.SpotOf(people[i])") < visit.index("visitor = people[i]")
+
+
+def test_every_context_says_where_somebody_waits():
+    """Without asking the game anything"""
+    _scripts_or_skip()
+    assert _function("MantellaConversation", "AddStoryPlace") == ['if repository.storyPlaceHere != ""', "SKSE_HTTP.setString(context, mConsts.KEY_CONTEXT_STORYPLACE, repository.storyPlaceHere)", "endIf"]
+    assert "AddStoryPlace(context)" in _function("MantellaConversation", "BuildContextDetails")
+    created = [line.strip() for line in _code("MantellaConversation")].index("_contextHandle = SKSE_HTTP.createDictionary()") # The other one, for a line without the player's
+    assert "AddStoryPlace(_contextHandle)" in [line.strip() for line in _code("MantellaConversation")][created:created + 20]
+    in_game = re.search(r'KEY_CONTEXT_STORYPLACE = "([^"]+)"', "\n".join(_code("MantellaConstants")))
+    assert in_game and in_game.group(1) == communication_constants.KEY_CONTEXT_STORYPLACE
 
 
 def test_the_reply_to_an_earlier_request_for_news_is_ignored():
     """Also to one from before a save was loaded, as the numbers begin anew somewhere else"""
     _scripts_or_skip()
     ask = _function("MantellaListenerScript", "AskForStoryNews")
-    assert ask.index("_storyNewsNumber += 1") < next(i for i, line in enumerate(ask) if "KEY_WORLDSTORIES_NEWSNUMBER, _storyNewsNumber" in line)
+    assert ask[:2] == ["_storyNewsNumber += 1", "int number = _storyNewsNumber"] and any("KEY_WORLDSTORIES_NEWSNUMBER, number" in line for line in ask)
     take = _function("MantellaListenerScript", "TakeStoryNews")
     assert "KEY_WORLDSTORIES_NEWSNUMBER, 0) != _storyNewsNumber" in take[0] and take[1] == "return"
     load = _function("MantellaListenerScript", "OnPlayerLoadGame")
@@ -1106,7 +1142,6 @@ def test_meetings_begin_with_the_game_and_with_each_save():
     _scripts_or_skip()
     load = _function("MantellaListenerScript", "OnPlayerLoadGame")
     assert load[load.index("meetings.OnGameLoaded()") - 1] == "if meetings" # None with an older Mantella.esp
-    assert any("consts.KEY_WORLDSTORIES_CANMEET, MantellaMeetings.CanMeet()" in line for line in _function("MantellaListenerScript", "SendWorldStoriesDay"))
     answer = _function("MantellaListenerScript", "AnswerWorldStories")
     assert "KEY_WORLDSTORIES_ASKPLACES, false)" in answer[answer.index("MantellaMeetings.Get().SendPlaces()") - 1]
     assert _callers("SendPlaces") == ["AnswerWorldStories"]
@@ -1117,4 +1152,5 @@ def test_meetings_look_at_nothing_on_a_timer():
     code = [line.strip() for line in _code("MantellaMeetings")]
     assert not any(re.search(r"RegisterForUpdate(?:GameTime)?\(", line) and "Unregister" not in line for line in code)
     tries = code.index("RegisterForSingleUpdate(10.0)")
-    assert code[tries - 1] == "if triesAgain" and sum("RegisterForSingleUpdate(" in line for line in code) == 1
+    soon = code.index("RegisterForSingleUpdate(0.1)") # Once, after somebody new waits because of a story: the player may be there already
+    assert code[tries - 1] == "if triesAgain" and code[soon - 1] == 'if place != ""' and sum("RegisterForSingleUpdate(" in line for line in code) == 2

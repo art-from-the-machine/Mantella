@@ -1,5 +1,6 @@
 """The stand-in AI service of the in-game test of the player in World Stories. It speaks enough of the OpenAI chat API for MantellaSoftware,
-and answers at once. The story it writes always goes the same way: who wants to talk to the player after which step is in WISHES.
+and answers at once. The story it writes always goes the same way: who wants to talk to the player after which step, and who waits for them, is
+in the StoryPlan of the test.
 
 Each kind of request has a model of its own name, so the service knows what it is asked for without reading the prompt."""
 import json
@@ -14,12 +15,27 @@ from tests.world_stories.story_world import FakeJudge, FakeWriter
 
 NPC, SUMMARY, GAME_MASTER, WRITER, JUDGE, OTHER = ("test-npc", "test-summary", "test-game-master", "test-story-writer", "test-story-judge", "test-other")
 MODELS = (NPC, SUMMARY, GAME_MASTER, WRITER, JUDGE, OTHER)
+WAITING = "the question who waits for the player" # Goes to the judge's model too, and is recorded under this name
 
-# After which step who wants to talk to the player, and why. In this order, which is also the order they come in
+
+@dataclass(frozen=True)
+class StoryPlan:
+    """What the judge's model answers in a test"""
+    wishes: dict[int, dict[str, str]] # After which step who wants to talk to the player, and why. In this order, which is also the order they come in
+    waits: tuple[dict[str, str], ...] = () # Who waits for the player the first time Mantella asks, the second time and so on, and why. Then nobody
+    waiting_place: str = ""
+
+
 WISHES: dict[int, dict[str, str]] = {
     2: {"Hulda": "She wants to ask about the empty barrels"},
     3: {"Hulda": "She has found out who took the barrels", "Mikael": "He was seen next to the barrels", "Farengar Secret-Fire": "He needs one of the barrels"},
 }
+SOMEBODY_COMES = StoryPlan(WISHES) # Played by MantellaStoryTest
+STORY_WAITS = StoryPlan({}, waits=( # Played by MantellaStoryWaitTest
+    {"Farengar Secret-Fire": "He wants to show the player a barrel", "Mikael": "He has promised to be there"},
+    {"Farengar Secret-Fire": "He has found another barrel"},
+    {"Farengar Secret-Fire": "He wants to open the last barrel with the player", "Mikael": "He wants to see what is in it"},
+), waiting_place="The Bannered Mare")
 NPC_ANSWER = "Alright."
 SUMMARY_ANSWER = "They talked about the barrels."
 
@@ -61,22 +77,32 @@ class Recording:
 class StoryAuthor:
     """Answers the requests of World Stories, like the made-up models of its tests"""
 
-    def __init__(self) -> None:
+    def __init__(self, plan: StoryPlan) -> None:
         self.__lock = threading.Lock()
+        self.__plan = plan
         self.__writer, self.__judge = FakeWriter(), FakeJudge()
 
-    def answer(self, model: str, prompt: str) -> str:
+    def answer(self, kind: str, prompt: str) -> str:
         """
         Args:
+            kind: WRITER, JUDGE or WAITING
             prompt: the first message of the request
         """
         with self.__lock:
-            fake = self.__writer if model == WRITER else self.__judge
+            fake = {WRITER: self.__writer, JUDGE: self.__judge, WAITING: self.__judge.waiting}[kind]
             fake.prompts.append(prompt)
-            if model == JUDGE:
-                step = judged_step(prompt)
-                self.__judge.wants = WISHES.get(step, {})
+            if kind == JUDGE:
+                self.__judge.wants = self.__plan.wishes.get(judged_step(prompt), {})
+            elif kind == WAITING:
+                number = len(fake.prompts)
+                self.__judge.waiting.waits = self.__plan.waits[number - 1] if number <= len(self.__plan.waits) else {}
+                self.__judge.waiting.place = self.__plan.waiting_place or None
             return json.dumps(fake.good_answer(prompt))
+
+
+def kind_of_request(model: str, texts: list[str]) -> str:
+    """The model, but the judge's model is also asked who waits for the player (WAITING)"""
+    return WAITING if model == JUDGE and any('"waits_for_player"' in text for text in texts[1:]) else model
 
 
 def judged_step(prompt: str) -> int:
@@ -115,7 +141,7 @@ class StoryStandIn(BaseHTTPRequestHandler):
         self.__send_json({"object": "list", "data": [{"id": model, "object": "model", "owned_by": "test"} for model in MODELS]})
 
     def __answer(self, model: str, texts: list[str]) -> str:
-        if model in (WRITER, JUDGE):
+        if model in (WRITER, JUDGE, WAITING):
             return self.author.answer(model, texts[0] if texts else "")
         if model == GAME_MASTER: # NPC Initiative: nobody comes because of it
             return json.dumps({"next": "Nobody", "reason": "the test"})
@@ -124,13 +150,14 @@ class StoryStandIn(BaseHTTPRequestHandler):
     def do_POST(self):
         request = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
         model, texts = str(request.get("model", "")), message_texts(request)
+        kind = kind_of_request(model, texts)
         try:
-            answer = self.__answer(model, texts)
+            answer = self.__answer(kind, texts)
         except Exception as e: # A prompt it doesn't understand. The checks show it
-            self.recording.add(MODEL, model, {"text": "\n\n".join(texts), "answer": "", "error": repr(e)})
+            self.recording.add(MODEL, kind, {"text": "\n\n".join(texts), "answer": "", "error": repr(e)})
             self.send_error(400, "The stand-in AI service does not understand this request")
             return
-        self.recording.add(MODEL, model, {"text": "\n\n".join(texts), "answer": answer})
+        self.recording.add(MODEL, kind, {"text": "\n\n".join(texts), "answer": answer})
         made = int(time.time())
         if not request.get("stream"):
             self.__send_json({"id": "stand-in", "object": "chat.completion", "created": made, "model": model,
@@ -149,9 +176,9 @@ class StoryStandIn(BaseHTTPRequestHandler):
         self.wfile.flush()
 
 
-def start_story_stand_in(port: int, recording: Recording) -> ThreadingHTTPServer:
+def start_story_stand_in(port: int, recording: Recording, plan: StoryPlan = SOMEBODY_COMES) -> ThreadingHTTPServer:
     """Raises OSError when the port is taken"""
-    handler = type("StandInOfThisTest", (StoryStandIn,), {"recording": recording, "author": StoryAuthor()})
+    handler = type("StandInOfThisTest", (StoryStandIn,), {"recording": recording, "author": StoryAuthor(plan)})
     server = ThreadingHTTPServer(("127.0.0.1", port), handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server

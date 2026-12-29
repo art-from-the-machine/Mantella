@@ -1,6 +1,7 @@
-"""Who in a story wants to talk to the player now, what a conversation with them says about it, and when they have talked.
+"""Who in a story wants to talk to the player or waits for them now, what a conversation with them says about it, and when they have talked.
 
-The judge decides who wants to, and it is saved with the step (WantsToTalk in story.py). Here it is only used.
+The judge decides who wants to talk (WantsToTalk in story.py), and the question before a step decides who waits (WaitsForPlayer, asked in
+story_waiting.py). Both are saved with the step. Here they are only used.
 """
 import threading
 from dataclasses import dataclass
@@ -9,15 +10,38 @@ from typing import Callable, Iterable
 from src.logs.log_topic import LogTopic
 from src.logs.topic_logger import get_topic_logger
 from src.world_stories.current_conversation import is_person_in_game
-from src.world_stories.story import MemoryEntry, PersonRef, clean_name
+from src.world_stories.story import MISSED, TALKED, TRAVELS, MemoryEntry, PersonRef, Story, StoryStep, Waiter, WaitsForPlayer, clean_name
 from src.world_stories.story_context import StoryContext
 from src.world_stories.story_keeper import StoryKeeper
 from src.world_stories.story_people import Problem, StoryPeople
 from src.world_stories.story_store import Record, StoryStore
+from src.world_stories.story_texts import names_text
 
 log = get_topic_logger(LogTopic.WORLD_STORIES)
 
 NOT_THERE = (Problem.DEAD, Problem.NOT_IN_GAME)
+
+
+def is_still_there(person: PersonRef, people: StoryPeople) -> bool:
+    """Not after they have died, are not in the game any more, or were left out of stories by the player"""
+    return people.problem_in_game(person) not in NOT_THERE and not people.is_left_out(person)
+
+
+def is_with_player(person: PersonRef, people: StoryPeople) -> bool:
+    """They travel with the player and can talk to them at any time, so they neither come nor wait anywhere"""
+    return people.problem_in_game(person) == Problem.FOLLOWER
+
+
+def how_waiting_ends(waits: WaitsForPlayer, people: StoryPeople, how: str) -> str:
+    """Nobody waits in vain while they travel with the player. Notes who does, so it is not said of them
+
+    Returns:
+        TRAVELS if that is everybody who is still there, otherwise how
+    """
+    for waiter in waits.people:
+        waiter.was_with_player = is_with_player(waiter.person, people)
+    there = [waiter for waiter in waits.people if is_still_there(waiter.person, people)]
+    return TRAVELS if how in MISSED and there and all(waiter.was_with_player for waiter in there) else how
 
 
 @dataclass(frozen=True)
@@ -31,6 +55,26 @@ class Wish:
     day: int
 
 
+@dataclass(frozen=True)
+class Waiting:
+    """People who wait for the player because of a step"""
+    waits: WaitsForPlayer
+    present: tuple[Waiter, ...] # Without anybody who is not there any more. Never empty
+    at_place: tuple[Waiter, ...] # Also without those who travel with the player: they only want to talk. Can be empty
+    story: int
+    step: int
+    what_happened: str
+    day: int
+
+    def is_here(self, place_here: str) -> bool:
+        """Whether a conversation takes place where they wait. Without a building, they wait wherever they are
+
+        Args:
+            place_here: the ID of the building the player is in, if somebody waits for them there
+        """
+        return not self.waits.place_id or self.waits.place_id == place_here
+
+
 def wishes(record: Record) -> list[Wish]:
     """Everybody who wants to talk to the player now, whoever has wanted to for the longest time first"""
     found = [Wish(wants.person, wants.reason, story.number, newest[0], newest[1].what_happens, newest[1].day)
@@ -39,13 +83,68 @@ def wishes(record: Record) -> list[Wish]:
 
 
 def wishes_of_those_there(record: Record, people: StoryPeople) -> list[Wish]:
-    """Without anybody who has died, is not in the game any more, or was left out of stories by the player since then"""
-    return [wish for wish in wishes(record) if people.problem_in_game(wish.person) not in NOT_THERE and not people.is_left_out(wish.person)]
+    return [wish for wish in wishes(record) if is_still_there(wish.person, people)]
 
 
-def wish_events(name: str, reason: str, memory: str, player_name: str) -> list[str]:
-    """What the conversation says about it. The memory says which of the many things somebody remembers is meant"""
-    return [f"{name} wants to talk to {player_name}." + (f" Reason: {reason}" if reason else "")] + ([f"What {name} remembers of it: {memory}"] if memory else [])
+def waitings_of_those_there(record: Record, people: StoryPeople) -> list[Waiting]:
+    """Everybody who waits for the player now, those who began first come first"""
+    found: list[Waiting] = []
+    for story in record.stories:
+        waits, newest = story.open_waiting(), story.newest_step()
+        present = tuple(waiter for waiter in waits.people if is_still_there(waiter.person, people)) if waits else ()
+        if waits and newest and present:
+            at_place = tuple(waiter for waiter in present if not is_with_player(waiter.person, people))
+            found.append(Waiting(waits, present, at_place, story.number, newest[0], newest[1].what_happens, waits.day))
+    return sorted(found, key=lambda waiting: (waiting.day, waiting.story))
+
+
+def does_anybody_need_player(record: Record) -> bool:
+    """Mostly not. So a conversation starts as fast as without stories"""
+    return bool(wishes(record)) or any(story.open_waiting() for story in record.stories)
+
+
+# --- What a conversation is told ---
+
+def _with_reason(sentence: str, reason: str, begin: str = "Reason") -> str:
+    return sentence + (f" {begin}: {reason}" if reason else "")
+
+
+def wish_event(name: str, reason: str, player_name: str) -> str:
+    return _with_reason(f"{name} wants to talk to {player_name}.", reason)
+
+
+def waiting_event(name: str, reason: str, others: list[str], absent: list[str], player_name: str) -> str:
+    """At the place where they wait
+
+    Args:
+        others: who else waits there
+        absent: who wanted to be there too, but the game could not bring them
+    """
+    sentence = f"{names_text([name, *others])} {'are' if others else 'is'} waiting here for {player_name}." + (f" {names_text(absent)} did not come." if absent else "")
+    return _with_reason(sentence, reason, f"The reason of {name}" if others else "Reason")
+
+
+def waiting_elsewhere_event(name: str, reason: str, where: str, player_name: str) -> str:
+    """The player meets them before going to the place where they wait"""
+    return _with_reason(f"{name} is waiting for {player_name} {where}.", reason)
+
+
+def memory_event(name: str, memory: str) -> str:
+    """Which of the many things somebody remembers is meant"""
+    return f"What {name} remembers of it: {memory}"
+
+
+@dataclass(frozen=True)
+class Told:
+    """What the running conversation was told about somebody in it, and what is over if they remember the conversation"""
+    store: StoryStore
+    name: str # What the game calls them, for comparing
+    person: PersonRef
+    story: int
+    step: int
+    what_happened: str
+    ends_wish: bool
+    ends_waiting: bool
 
 
 class PlayerTalks:
@@ -56,7 +155,7 @@ class PlayerTalks:
         self.__get_context = get_context
         self.__keeper = keeper
         self.__lock = threading.Lock()
-        self.__told: list[tuple[StoryStore, str, Wish]] = [] # With what the game calls the person
+        self.__told: list[Told] = []
         self.__looked_at: set[PersonRef] = set() # Their stories stay as they are during the conversation, so looking once is enough
 
     def forget(self) -> None:
@@ -64,11 +163,12 @@ class PlayerTalks:
         with self.__lock:
             self.__told, self.__looked_at = [], set()
 
-    def tell(self, store: StoryStore, in_conversation: Iterable[PersonRef]) -> list[str]:
+    def tell(self, store: StoryStore, in_conversation: Iterable[PersonRef], place_here: str = "") -> list[str]:
         """What the conversation has to know about the people in it. Each of them is only told about once
 
         Args:
             in_conversation: as the game names them, without the player
+            place_here: the ID of the building the player is in, if somebody waits for them there
         """
         with self.__lock:
             in_conversation = [person for person in in_conversation if person not in self.__looked_at]
@@ -76,48 +176,91 @@ class PlayerTalks:
         if not in_conversation:
             return []
         with store.reading() as record:
-            if not wishes(record):
-                return [] # Mostly. So a conversation starts as fast as without stories
-            people, player_name = self.__get_context().people_for(record, store), record.player_name
+            if not does_anybody_need_player(record):
+                return []
+            people = self.__get_context().people_for(record, store)
+            all_wishes, all_waitings = wishes_of_those_there(record, people), waitings_of_those_there(record, people)
             events: list[str] = []
             with self.__lock:
-                already_told = {name for _, name, _ in self.__told}
-                for wish in wishes_of_those_there(record, people):
-                    person = next((person for person in in_conversation if is_person_in_game(wish.person, people.name_in_game(wish.person), person)), None)
-                    if person is None or clean_name(person.name) in already_told:
+                for in_game in in_conversation:
+                    if any(told.name == clean_name(in_game.name) for told in self.__told):
                         continue
-                    self.__told.append((store, clean_name(person.name), wish))
-                    events += wish_events(person.name, wish.reason, self.__memory_of(store, record, people, wish), player_name)
-                    log.info(f"{person.name} wants to talk to {player_name}" + (f": {wish.reason}" if wish.reason else ""))
+
+                    def is_them(person: PersonRef) -> bool:
+                        return is_person_in_game(person, people.name_in_game(person), in_game)
+                    by_story: dict[int, tuple[PersonRef, Wish | None, Waiting | None]] = {} # Two if one of the stories is over
+                    for wish in all_wishes:
+                        if is_them(wish.person):
+                            by_story[wish.story] = wish.person, wish, None
+                    for waiting in all_waitings:
+                        if waiter := next((waiter for waiter in waiting.present if is_them(waiter.person)), None):
+                            by_story[waiting.story] = waiter.person, by_story[waiting.story][1] if waiting.story in by_story else None, waiting
+                    for person, wants, waits in by_story.values():
+                        events += self.__tell_about(store, record, people, in_game.name, person, wants, waits, place_here)
         return events
 
-    def __memory_of(self, store: StoryStore, record: Record, people: StoryPeople, wish: Wish) -> str:
+    def __tell_about(self, store: StoryStore, record: Record, people: StoryPeople, name: str, person: PersonRef, wish: Wish | None, waiting: Waiting | None, place_here: str) -> list[str]:
+        """What one person wants because of one story, and what they remember of it. At least one of wish and waiting is given"""
+        about = wish or waiting
+        assert about is not None
+        is_here = waiting is not None and (waiting.is_here(place_here) or is_with_player(person, people))
+        # Whoever wants to talk to the player and also waits for them still waits after a conversation somewhere else
+        self.__told.append(Told(store, clean_name(name), person, about.story, about.step, about.what_happened,
+                                ends_wish=wish is not None, ends_waiting=waiting is not None and (is_here or wish is None)))
+        lines = [wish_event(name, wish.reason, record.player_name)] if wish else []
+        lines += [self.__waiting_line(waiting, person, name, is_here, people, record.player_name)] if waiting else []
+        for line in lines:
+            log.info(f"The conversation is told: {line}")
+        memory = self.__memory_of(store, record, people, about, person)
+        return lines + ([memory_event(name, memory)] if memory else [])
+
+    @staticmethod
+    def __waiting_line(waiting: Waiting, person: PersonRef, name: str, is_here: bool, people: StoryPeople, player_name: str) -> str:
+        reason = next(waiter.reason for waiter in waiting.present if waiter.person.is_same(person))
+        if is_with_player(person, people):
+            return wish_event(name, reason, player_name)
+        if not is_here:
+            return waiting_elsewhere_event(name, reason, waiting.waits.where, player_name)
+        others = [(people.name_in_game(waiter.person) or waiter.person.name, waiter.is_missing) for waiter in waiting.at_place if not waiter.person.is_same(person)]
+        return waiting_event(name, reason, [other for other, is_missing in others if not is_missing], [other for other, is_missing in others if is_missing], player_name)
+
+    def __memory_of(self, store: StoryStore, record: Record, people: StoryPeople, about: Wish | Waiting, person: PersonRef) -> str:
         """What this person remembers of the step. '' if they had no part in it, or no longer remember it"""
-        story = record.story(wish.story)
-        entry: MemoryEntry | None = story.steps[wish.step - 1].entry_of(wish.person) if story else None
-        return (self.__keeper.text_in_file(store, people, story, wish.step, entry) or "").strip() if story and entry else ""
+        story = record.story(about.story)
+        entry: MemoryEntry | None = story.steps[about.step - 1].entry_of(person) if story else None
+        return (self.__keeper.text_in_file(store, people, story, about.step, entry) or "").strip() if story and entry else ""
+
+    # --- Afterwards ---
 
     def conversation_ended(self, remembered_by: Iterable[str]) -> None:
-        """Whoever remembers the conversation has talked to the player. After one that was too short to be remembered, they still want to
+        """Whoever remembers the conversation has talked to the player. After one that was too short to be remembered, nothing has changed
 
         Args:
             remembered_by: for whom a summary of it was saved, as the game names them
         """
         names = {clean_name(name) for name in remembered_by}
         with self.__lock:
-            told, self.__told = self.__told, []
-        for store, name, wish in told:
-            if name in names:
-                self.__have_talked(store, wish)
+            all_told, self.__told = self.__told, []
+        for told in all_told:
+            if told.name in names:
+                self.__have_talked(told)
+
+    def __have_talked(self, told: Told) -> None:
+        context = self.__get_context()
+        with told.store.changing() as record:
+            story = record.story(told.story)
+            step = story.steps[told.step - 1] if story and len(story.steps) >= told.step else None
+            if story is None or step is None or step.is_waiting or step.what_happens != told.what_happened:
+                return # It was deleted or written again meanwhile, or an older save was loaded in which it hasn't happened yet
+            if told.ends_wish:
+                self.__end_wish(record, story, step, told.person)
+            if told.ends_waiting and step.open_waiting and step.open_waiting is story.open_waiting() and step.open_waiting.has(told.person):
+                # On the day of the next step, Mantella asks again: they may have agreed on something else
+                record.end_waiting(story, TALKED, (record.current_day or 0) + context.dice.days_until_next(context.settings.shortest, context.settings.longest))
 
     @staticmethod
-    def __have_talked(store: StoryStore, wish: Wish) -> None:
-        with store.changing() as record:
-            story = record.story(wish.story)
-            step = story.steps[wish.step - 1] if story and len(story.steps) >= wish.step else None
-            if story is None or step is None or step.is_waiting or step.what_happens != wish.what_happened:
-                return # It was deleted or written again meanwhile, or an older save was loaded in which it hasn't happened yet
-            for wants in step.wants_to_talk:
-                if wants.person.is_same(wish.person) and wants.talked_day is None:
-                    wants.talked_day = record.current_day or 0
-                    log.info(f"{wish.person.name} has talked to {record.player_name} about {story.title}")
+    def __end_wish(record: Record, story: Story, step: StoryStep, person: PersonRef) -> None:
+        for wants in step.wants_to_talk:
+            if wants.person.is_same(person) and wants.talked_day is None:
+                wants.talked_day = record.current_day or 0
+                log.info(f"{person.name} has talked to {record.player_name} about {story.title}")

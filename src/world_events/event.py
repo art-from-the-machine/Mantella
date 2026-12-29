@@ -87,8 +87,8 @@ class EventOnDay:
     def people(self) -> list[PersonRef]:
         return self.event.people()
 
-    def is_over(self) -> bool:
-        return self.event.day != self.day
+    def busy_people(self) -> list[PersonRef]:
+        return self.event.people() if self.event.day == self.day else []
 
     def end_day(self) -> int | None:
         return self.event.day

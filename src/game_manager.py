@@ -318,14 +318,19 @@ class GameStateManager:
         day, hold_id = game_messages.read_day(input_json), game_messages.read_hold_id(input_json)
         can_people_come = game_messages.can_people_come(input_json)
         replies = self.__with_world_features(lambda feature: feature.on_day(world_id, player_name, day, hold_id, is_without_conversation, can_people_come))
-        # MeetAt needs the places, also while World Stories and World Events are off
-        needs_places = game_messages.can_meet(input_json) and not self.__game.places.are_known and is_meet_at_used(self.__config)
-        return game_messages.write_reply(game_messages.merge_replies([*replies, GameReply(wants_places=needs_places)]))
+        # MeetAt needs the places, also while World Stories and World Events are off. So does the question who in a story waits for the player
+        can_people_wait = can_people_come and self.__config.world_stories_enabled and self.__config.world_stories_talks_are_remembered
+        needs_places = not self.__game.places.are_known and ((game_messages.can_meet(input_json) and is_meet_at_used(self.__config)) or can_people_wait)
+        if needs_places:
+            self.__game.places.asked()
+        # If people still wait in this save, the game hears that they no longer do, also after World Stories was turned off
+        has_waiting = game_messages.has_waiting(input_json)
+        return game_messages.write_reply(game_messages.merge_replies([*replies, GameReply(asks_for_news=has_waiting, wants_places=needs_places)]))
 
     def world_stories_places(self, input_json: dict[str, Any]) -> dict[str, Any]:
         """The indoor places of the game, also those from mods, after Mantella asked for them. The game also sends them by itself for a meeting
         that was agreed on before the list was there, and learns which place was meant"""
-        self.__game.places.take(game_messages.read_places(input_json))
+        self.__game.places.take(game_messages.read_places(input_json), game_messages.read_hold_names(input_json))
         WorldStories.LOG.debug(f"The game knows {len(self.__game.places)} indoor places where people can meet")
         name = game_messages.read_place_question(input_json)
         if name is None:
@@ -353,8 +358,13 @@ class GameStateManager:
         self.__talk = self.__talk_left_behind = None
         self.__with_world_features(lambda feature: feature.conversation_ended(remembered_by))
 
+    def world_stories_news_request(self, input_json: dict[str, Any]) -> None:
+        """The game's request for news has arrived. Once for each, before looking for news"""
+        if self.__world_stories:
+            self.__world_stories.request_for_news(self.__get_world_id(input_json), game_messages.read_news_request(input_json))
+
     def world_stories_news(self, input_json: dict[str, Any]) -> GameNews:
-        """What the game shows and does now, because of the people in stories who want to talk to the player"""
+        """What the game shows and does now, because of the people in stories who want to talk to the player or wait for them"""
         return self.__world_stories.news(self.__get_world_id(input_json)) if self.__world_stories else GameNews(is_over=True)
 
     def __world_stories_setting_changed(self) -> None:
@@ -363,17 +373,19 @@ class GameStateManager:
             self.__config.sync_who_can_come_from_definitions()
             self.__world_stories.settings_changed()
 
-    def __tell_conversation_who_wants_to_talk(self, people: list[PersonRef]) -> None:
-        """World Stories: why somebody in the conversation wants to talk to the player. Not in one without the player, where they could not talk to them
+    def __tell_conversation_who_wants_to_talk(self, people: list[PersonRef], place_here: str) -> None:
+        """World Stories: why somebody in the conversation wants to talk to the player or waits for them. Not in one without the player, where they
+        could not talk to them
 
         Args:
             people: everybody in it besides the player, as the game names them
+            place_here: the ID of the building the player is in, if somebody from a story waits for them there
         """
         talk = self.__talk
         if not self.__world_stories or not talk or talk.hides_player() or not talk.context.npcs_in_conversation.get_player_character():
             return
         try:
-            talk.context.add_story_events(self.__world_stories.tell_conversation(people))
+            talk.context.add_story_events(self.__world_stories.tell_conversation(people, place_here))
         except Exception as e: # Never stops a conversation
             WorldStories.LOG.error(f"World Stories could not look at who wants to talk to the player: {e}", exc_info=True)
 
@@ -2036,7 +2048,7 @@ class GameStateManager:
                             actors_in_json.append(actor)
                             loaded_from.append((actorJson, actor))
                 self.__talk.add_or_update_character(actors_in_json)
-                self.__tell_conversation_who_wants_to_talk(people)
+                self.__tell_conversation_who_wants_to_talk(people, game_messages.read_place_here(json))
                 self.__get_voices_ready(actors_in_json)
                 self.__save_bios_for_new_npcs(loaded_from)
             

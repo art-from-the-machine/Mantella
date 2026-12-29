@@ -9,9 +9,10 @@ from src.logs.log_topic import LogTopic
 from src.logs.topic_logger import get_topic_logger
 from src.world_stories.daily_work import MOST_FAILURES_IN_A_ROW, DailyWork, GameReply, Job, WaitingCheck
 from src.world_stories.editable_list import ChangeRefused
-from src.world_stories.game_news import GameNews, OpenRequest, OpenRequests, make_news
-from src.world_stories.player_talks import PlayerTalks, Wish, wishes, wishes_of_those_there
-from src.world_stories.story import PersonRef, Story
+from src.world_stories.game_news import GameNews, NewsRequest, OpenRequest, OpenRequests, make_news
+from src.world_stories.player_talks import (PlayerTalks, Waiting, Wish, does_anybody_need_player, how_waiting_ends, waitings_of_those_there, wishes,
+                                            wishes_of_those_there)
+from src.world_stories.story import MEETING_INSTEAD, NOT_COME, NOT_POSSIBLE, PERSON_GONE, SKIPPED, TRAVELS, PersonRef, Story, WaitsForPlayer
 from src.world_stories.story_context import StoryContext
 from src.world_stories.story_keeper import StoryKeeper, is_main_traveling, why_main_cannot_go_on
 from src.world_stories.story_people import StoryPeople
@@ -19,10 +20,15 @@ from src.world_stories.story_questions import DrawnPeople, StoryQuestions, is_du
 from src.world_stories.story_requests import RequestCancelled, StoryRequestFailed
 from src.world_stories.story_store import FILE_NAME, Record, StoryStore
 from src.world_stories.story_teller import Beginning, StoryTeller
+from src.world_stories.story_texts import names_text
+from src.world_stories.story_waiting import WaitingQuestion, use_answers, use_meetings, why_nobody_waits_any_more
 
 __all__ = ["GameReply", "Job", "WorldStories"]
 
 log = get_topic_logger(LogTopic.WORLD_STORIES)
+
+WHY_OVER = {NOT_COME: "you did not come", PERSON_GONE: "somebody who was expected there is gone", NOT_POSSIBLE: "nobody can wait for you now",
+            MEETING_INSTEAD: "you have agreed on a meeting", TRAVELS: "you travel together"}
 
 
 class WorldStories(DailyWork):
@@ -37,6 +43,7 @@ class WorldStories(DailyWork):
         self.__can_people_come: dict[str, bool] = {} # What the add-on said about itself, also for a playthrough without a file
         super().__init__(context, runs_in_background, turn)
         self.__talks = PlayerTalks(lambda: self._context, self._keeper)
+        self.__question = WaitingQuestion(lambda: self._context)
 
     def _make_store(self, folder: str) -> StoryStore:
         return StoryStore(folder, self.__open_requests.look_again)
@@ -50,7 +57,7 @@ class WorldStories(DailyWork):
     def has_stories(self, world_id: str) -> bool:
         return self.has_file(world_id)
 
-    # --- People who want to talk to the player ---
+    # --- People who want to talk to the player, or wait for them ---
 
     def __can_add_on_do_it(self, store: StoryStore) -> bool | None:
         """None if the game has not said it yet"""
@@ -58,18 +65,19 @@ class WorldStories(DailyWork):
             return self.__can_people_come.get(store.world_id, record.can_people_come)
 
     def __can_anybody_talk(self, store: StoryStore) -> bool:
-        """Whether it is saved who wants to. Also while World Stories is off and a button writes a step, as it can be turned on again"""
+        """Whether it is saved who wants to, and whether anybody can wait for the player. Also while World Stories is off and a button writes a
+        step, as it can be turned on again"""
         return self._context.settings.talks_are_remembered and self.__can_add_on_do_it(store) is not False
 
     def why_nobody_comes(self, world_id: str) -> str:
-        """Why people in stories can't come to talk to the player now, for the World tab. '' if they can"""
+        """Why people in stories can't talk to the player now, for the World tab. '' if they can"""
         if not self._context.settings.is_enabled:
-            return "World Stories is turned off, so nobody in a story comes to talk to you."
+            return "World Stories is turned off, so nobody in a story comes to talk to you or waits for you."
         if not self._context.settings.talks_are_remembered:
-            return ("Nobody in a story comes to talk to you, because they would not remember what you say. "
+            return ("Nobody in a story comes to talk to you or waits for you, because they would not remember what you say. "
                     "Turn on Enable Conversation Summaries on the Large Language Model tab.")
         if self.__can_add_on_do_it(self.store(world_id)) is False:
-            return "Nobody in a story comes to talk to you, because the Mantella add-on in your game is too old for this. Install the newest one."
+            return "Nobody in a story comes to talk to you or waits for you, because the Mantella add-on in your game is too old for this. Install the newest one."
         return ""
 
     def on_day(self, world_id: str, player_name: str, day: int | None, hold_id: str = "", is_without_conversation: bool = False,
@@ -104,14 +112,53 @@ class WorldStories(DailyWork):
         self.__open_requests.look_again()
 
     def news(self, world_id: str) -> GameNews:
-        """What the game shows and does now, because of the people who want to talk to the player"""
+        """What the game shows and does now, because of the people who want to talk to the player or wait for them"""
         if not self._context.settings.is_enabled:
             return GameNews(is_over=True)
         if self.why_nobody_comes(world_id) or not self.has_file(world_id):
             return GameNews()
         store = self.store(world_id)
         with store.reading() as record:
-            return make_news(record, self._context.people_for(record, store)) if wishes(record) else GameNews()
+            return make_news(record, self._context.people_for(record, store)) if does_anybody_need_player(record) else GameNews()
+
+    def request_for_news(self, world_id: str, request: NewsRequest) -> None:
+        """The game asks for news, and says what it has done with the last ones, and what the player has agreed on. Once for each request"""
+        if not self.has_file(world_id) or not self._context.settings.is_enabled:
+            return
+        store, context = self.store(world_id), self._context
+        with store.reading() as record:
+            has_other_meetings = record.meetings != list(request.meetings)
+        if has_other_meetings:
+            settings = context.settings
+            with store.changing() as record:
+                use_meetings(record, list(request.meetings), lambda: context.dice.days_until_next(settings.shortest, settings.longest))
+        if request.known_id and request.known_id == self.news(world_id).id and not self.why_nobody_comes(world_id):
+            self.__news_have_arrived(store, request)
+
+    def __news_have_arrived(self, store: StoryStore, request: NewsRequest) -> None:
+        """The game knows who waits for the player, so the days begin"""
+        context = self._context
+        with store.reading() as record:
+            if not any(story.open_waiting() for story in record.stories):
+                return
+        with store.changing() as record:
+            people = context.people_for(record, store)
+            for story in record.stories:
+                if waiting := story.open_waiting():
+                    if waiting.received_day is None:
+                        waiting.received_day = record.current_day or 0
+                    first = people.find(waiting.people[0].person)
+                    use_answers(waiting, request.answers, context.game.places, story.hold, first.tags if first else ())
+
+    def who_waits(self, world_id: str, number: int) -> Waiting | None:
+        """Who in one story waits for the player now, for the World tab. Nobody while they can't"""
+        if not self.has_file(world_id) or self.why_nobody_comes(world_id):
+            return None
+        store = self.store(world_id)
+        with store.reading() as record:
+            if not does_anybody_need_player(record):
+                return None
+            return next((waiting for waiting in waitings_of_those_there(record, self._context.people_for(record, store)) if waiting.story == number), None)
 
     def who_wants_to_talk(self, world_id: str, number: int) -> list[Wish]:
         """Who in one story wants to talk to the player now, for the World tab. Nobody while they can't come"""
@@ -123,13 +170,17 @@ class WorldStories(DailyWork):
                 return []
             return [wish for wish in wishes_of_those_there(record, self._context.people_for(record, store)) if wish.story == number]
 
-    def tell_conversation(self, people: list[PersonRef]) -> list[str]:
-        """Why the people in the conversation with the player want to talk to them, and what they remember of it. Each of them is only told
-        about once, so this can be called again whenever somebody joins"""
+    def tell_conversation(self, people: list[PersonRef], place_here: str = "") -> list[str]:
+        """Why the people in the conversation with the player want to talk to them or wait for them, and what they remember of it. Each of them
+        is only told about once, so this can be called again whenever somebody joins
+
+        Args:
+            place_here: the ID of the building the player is in, if somebody from a story waits for them there
+        """
         world_id = self.last_world_id
         if not world_id or not self.has_file(world_id) or self.why_nobody_comes(world_id):
             return []
-        return self.__talks.tell(self.store(world_id), people)
+        return self.__talks.tell(self.store(world_id), people, place_here)
 
     def conversation_starts(self, world_id: str, day: int | None, people: Iterable[PersonRef] = ()) -> None:
         self.__talks.forget()
@@ -153,13 +204,14 @@ class WorldStories(DailyWork):
         return len(record.running()) < self._context.settings.stories_at_once
 
     def _go_on(self, check: WaitingCheck, drawn: DrawnPeople, times_gone_back: int, waiting: list[str]) -> tuple[list[str], int]:
-        """Every running story, the one that is due the longest first"""
+        """Every running story, the one that is due the longest first. Then those that are over, if somebody can still wait for the player"""
         store = check.store
         notes: list[str] = []
         failures = 0
         with store.reading() as record:
-            running = [story.number for story in sorted(record.running(), key=lambda story: story.next_step_day)]
-        for number in running:
+            numbers = [story.number for story in sorted(record.running(), key=lambda story: story.next_step_day)]
+            numbers += [story.number for story in record.stories if story.is_over() and (story.open_waiting() or story.has_question_after_last_step())]
+        for number in numbers:
             if failures >= MOST_FAILURES_IN_A_ROW or not self._may_go_on(store, times_gone_back):
                 break
             is_service_problem, story_notes = self.__continue_story(store, number, drawn, waiting)
@@ -175,7 +227,8 @@ class WorldStories(DailyWork):
         return self.__continue_story(check.store, item.number, drawn, waiting)
 
     def __continue_story(self, store: StoryStore, number: int, drawn: DrawnPeople, waiting: list[str]) -> tuple[bool, list[str]]:
-        """Writes the step of a story that is due, and the ones after it if they happen on the same day.
+        """Writes the step of a story that is due, and the ones after it if they happen on the same day. Before each of them, and after the last
+        one, somebody may begin to wait for the player.
 
         Args:
             waiting: gets a note if the step waits, because somebody from the story is in a conversation
@@ -190,56 +243,94 @@ class WorldStories(DailyWork):
                 return has_failed, notes
 
     def __write_due_step(self, store: StoryStore, number: int, drawn: DrawnPeople, waiting: list[str], notes: list[str]) -> tuple[bool, bool]:
-        """Writes one step, if one is due. Returns whether the service did not answer, and whether the next step happens on the same day.
+        """Writes one step, if one is due and nobody waits for the player before it. For a story that is over, only the question who waits can be due.
 
         Args:
             notes: gets what happened
+
+        Returns:
+            whether the service did not answer, and whether to go on right away: the next step happens on the same day, or the story has just ended
         """
-        if not self.__is_step_due(store, number, waiting, notes):
-            return False, False # Nothing to write, so there is no need to wait for a turn
+        if not self.__is_anything_due(store, number, waiting, notes):
+            return False, False # Nothing to ask for, so there is no need to wait for a turn
         with self._my_turn():
-            if not self.__is_step_due(store, number, waiting, notes): # Again, as it may have had to wait
+            if not self.__is_anything_due(store, number, waiting, notes): # Again, as it may have had to wait
                 return False, False
             with store.reading() as record:
                 story = record.story(number)
-                step_number, title = len(story.steps) + 1, story.title
+                step_number, title, is_over = len(story.steps) + 1, story.title, story.is_over()
+                is_asked = is_over or (story.steps[-1].is_question_needed and self.__can_anybody_talk(store))
             try:
-                self._activity = f"Writing step {step_number} of {title}"
                 self._last_paid_check = self._context.clock()
+                if (is_asked and self.__does_anybody_wait(store, number, notes)) or is_over:
+                    return False, False
+                self._activity = f"Writing step {step_number} of {title}"
                 saved = self._teller.write_step(store, number, drawn.for_steps.pop(number, None), is_by_itself=True)
             except StoryRequestFailed as e:
-                log.warning(f"Step {step_number} of {title} was not written: {e}")
-                notes.append(f"step {step_number} of {title} was not written. {str(e).rstrip('.')}")
+                failed = f"Mantella does not know yet who waits for you now that {title} is over" if is_over else f"step {step_number} of {title} was not written"
+                log.warning(f"{failed}: {e}")
+                notes.append(f"{failed}. {str(e).rstrip('.')}")
                 return e.is_service_problem, False
             self._keeper.sync(store)
         step = saved.steps[-1]
         notes.append(f"step {len(saved.steps)} of {saved.title} was written" + (", and the story has ended" if step.is_ending else ""))
-        return False, not step.is_ending and saved.next_step_day <= step.day
+        return False, step.asks_who_waits if step.is_ending else saved.next_step_day <= step.day
 
-    def __is_step_due(self, store: StoryStore, number: int, waiting: list[str], notes: list[str]) -> bool:
-        """Whether a step can be written now. If not, and there is something to say about it, one of the lists gets a note"""
+    def __does_anybody_wait(self, store: StoryStore, number: int, notes: list[str]) -> bool:
+        """Asks who waits for the player now, before the next step or after the last one"""
+        self._activity = "Asking who waits for you"
+        waits = self.__question.ask(store, number)
+        if waits is None:
+            return False
+        with store.reading() as record:
+            title = self._needed(record, number).title
+        if all(waiter.was_with_player for waiter in waits.people):
+            notes.append(f"{names_text(waits.names)} want{'s' if len(waits.names) == 1 else ''} to talk to you because of {title}")
+        else:
+            notes.append(f"{names_text(waits.names)} {'is' if len(waits.names) == 1 else 'are'} waiting for you{f' {waits.where}' if waits.where else ''} because of {title}")
+        return True
+
+    def __is_anything_due(self, store: StoryStore, number: int, waiting: list[str], notes: list[str]) -> bool:
+        """Whether a step can be written now, or the question after the last step can be asked. Also ends a waiting whose time is over. If nothing
+        is due, and there is something to say about it, one of the lists gets a note"""
+        has_ended = False
         with store.changing() as record:
             story = record.story(number)
             day = record.current_day or 0
-            if story is None or story.is_over():
+            if story is None:
                 return False
-            people = self._context.people_for(record, store)
-            has_step_now = is_due(story, day) or any(step.day <= day for step in story.waiting_steps())
-            if has_step_now and (talking := self._context.who_is_in_conversation(people, story)):
+            people, can_wait = self._context.people_for(record, store), self.__can_anybody_talk(store)
+            waits = story.open_waiting()
+            why_over = why_nobody_waits_any_more(record, story, waits, people, day, self._context.settings.days_waits, can_wait) if waits else ""
+            is_question_left = can_wait and self.__has_question_now(record, story)
+            has_something_now = why_over or is_question_left or is_due(record, story, day) or any(step.day <= day for step in story.waiting_steps())
+            if has_something_now and (talking := self._context.who_is_in_conversation(people, story)):
                 waiting.append(f"{story.title} goes on after the conversation with {talking}")
                 return False
             if story.waiting_steps():
                 return False
-            main_problem = why_main_cannot_go_on(story, people)
-            if main_problem:
+            if not story.is_over() and (main_problem := why_main_cannot_go_on(story, people)):
                 notes.append(self._keeper.cut_short(story, main_problem, day))
                 return False
-            if not is_due(story, day):
-                return False
-            if is_main_traveling(story, people):
-                notes.append(f"{story.title} waits until {story.main.name} no longer travels with you")
-                return False
-        return True
+            if waits and why_over:
+                notes.append(f"{names_text(waits.names)} no longer wait{'s' if len(waits.names) == 1 else ''} for you because of {story.title}, as {WHY_OVER[why_over]}")
+                record.end_waiting(story, why_over)
+                has_ended = True
+            if story.is_over():
+                is_anything_due = is_question_left
+            else:
+                is_anything_due = is_due(record, story, day)
+                if is_anything_due and is_main_traveling(story, people):
+                    notes.append(f"{story.title} waits until {story.main.name} no longer travels with you")
+                    is_anything_due = False
+        if has_ended:
+            self._keeper.sync(store) # After the last step, they remember that they waited in vain
+        return is_anything_due
+
+    @staticmethod
+    def __has_question_now(record: Record, story: Story) -> bool:
+        """The question after the last step. While somebody in the story has a meeting with the player, it waits, like a next step"""
+        return story.has_question_after_last_step() and record.meeting_with(story.people()) is None
 
     # --- The buttons ---
 
@@ -250,13 +341,61 @@ class WorldStories(DailyWork):
     def write_next_step(self, world_id: str, number: int) -> Job:
         store = self.store(world_id)
 
-        def work() -> str:
-            self._activity = "Writing the next step"
-            story = self._teller.write_step(store, number)
-            self._keeper.sync(store)
-            return self.__say_written(store, story)
+        return self._start_job(lambda: self.__check_can_continue(store, number), lambda: self.__write_by_button(store, number), "Writing the next step. This takes about a minute.")
 
-        return self._start_job(lambda: self.__check_can_continue(store, number), work, "Writing the next step. This takes about a minute.")
+    def __write_by_button(self, store: StoryStore, number: int, replaces_step: int | None = None) -> str:
+        """Writes a step without asking who waits for the player before it. Whoever waits no longer does. After the last step, Mantella asks as always"""
+        self._activity = "Writing the next step" if replaces_step is None else f"Writing step {replaces_step} again"
+        story = self._teller.write_step(store, number, replaces_step=replaces_step)
+        self._keeper.sync(store)
+        message = self.__say_written(store, story)
+        with store.reading() as record:
+            is_question_left = self.__has_question_now(record, story)
+        if is_question_left and self._context.settings.is_enabled:
+            notes: list[str] = []
+            try:
+                self.__does_anybody_wait(store, number, notes)
+            except StoryRequestFailed as e: # Asked again with the next check
+                log.warning(f"Mantella does not know yet who waits for the player now that {story.title} is over: {e}")
+            if notes:
+                self._say(store, [message.rstrip("."), *notes])
+                return f"{message} {self._as_sentence(notes)}"
+        return message
+
+    def go_on_without_me(self, world_id: str, number: int) -> Job:
+        """Nobody waits for the player any more, and the next step is written at once"""
+        store = self.store(world_id)
+
+        def needed(record: Record) -> tuple[Story, WaitsForPlayer]:
+            story = self._needed(record, number)
+            if (waits := story.open_waiting()) is None:
+                raise ChangeRefused(f"Nobody waits for you because of {story.title} any more.")
+            return story, waits
+
+        def check() -> None:
+            self._check_ready(store)
+            with store.reading() as record:
+                story, _ = needed(record)
+                people = self._context.people_for(record, store)
+            if not story.is_over():
+                self.__check_main(story, people)
+
+        def work() -> str:
+            with store.changing() as record:
+                story, waits = needed(record)
+                how = how_waiting_ends(waits, self._context.people_for(record, store), SKIPPED)
+                text = f"{names_text(waits.names)} no longer wait{'s' if len(waits.names) == 1 else ''} for you because of {story.title}"
+                if story.waiting_steps(): # From before an older save was loaded
+                    self._keeper.change_from(record, story)
+                record.end_waiting(story, how)
+                is_over = story.is_over()
+            self._after_change(store)
+            if is_over:
+                self._say(store, [text])
+                return self._as_sentence([text])
+            return self.__write_by_button(store, number)
+
+        return self._start_job(check, work, "The story goes on without you. This takes about a minute.")
 
     def __say_written(self, store: StoryStore, story: Story) -> str:
         step = story.steps[-1]
@@ -315,10 +454,7 @@ class WorldStories(DailyWork):
 
         def work() -> str:
             if step_number > 1:
-                self._activity = f"Writing step {step_number} again"
-                story = self._teller.write_step(store, number, replaces_step=step_number)
-                self._keeper.sync(store)
-                return self.__say_written(store, story)
+                return self.__write_by_button(store, number, step_number)
             people = self._context.people(store)
             with store.reading() as record:
                 old = self._needed(record, number)
@@ -372,7 +508,10 @@ class WorldStories(DailyWork):
             story = self._needed(record, number)
             story.ends_next = True
             story.version += 1
-        return f"{story.title} will come to its ending with step {len(story.steps) + 1}, on Day {max(story.next_step_day, record.current_day or 0)}."
+            when = f"on Day {max(story.next_step_day, record.current_day or 0)}"
+            if waits := story.open_waiting():
+                when = f"once {names_text(waits.names)} no longer wait{'s' if len(waits.names) == 1 else ''} for you"
+        return f"{story.title} will come to its ending with step {len(story.steps) + 1}, {when}."
 
     def delete_story(self, world_id: str, number: int) -> str:
         return self._delete(world_id, number)

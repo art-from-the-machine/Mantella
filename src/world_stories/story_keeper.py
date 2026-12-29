@@ -7,7 +7,7 @@ from src.logs.log_topic import LogTopic
 from src.logs.topic_logger import get_topic_logger
 from src.remember.memory_files_lock import memory_files_lock
 from src.remember.npc_folder import NpcFolder
-from src.world_stories.story import GONE, MAIN_DIED, MAIN_GONE, MAIN_LEFT_OUT, WAITING, WRITTEN, MemoryEntry, PersonRef, Story, is_among
+from src.world_stories.story import GONE, MAIN_DIED, MAIN_GONE, MAIN_LEFT_OUT, WAITING, WRITTEN, MemoryEntry, PersonRef, Story, StoryStep, is_among
 from src.world_stories.story_context import StoryContext, WorldContext
 from src.world_stories.story_people import Problem, StoryPeople
 from src.world_stories.story_store import Record, StoryStore, WorldRecord, WorldStore
@@ -204,8 +204,9 @@ class StoryKeeper(MemoryKeeper):
             people = context.people_for(record, store)
             has_talked: list[int] = []
             for story in record.stories:
-                hidden = [step for step in story.steps if step.is_waiting and step.hidden_at]
-                if hidden and not any(step.is_written_ahead for step in story.waiting_steps()) and self._have_talked(store, people, story.people(), hidden[0].hidden_at):
+                hidden_at = [step.hidden_at for step in story.steps if step.is_waiting and step.hidden_at]
+                hidden_at += [waiting.hidden_at for step in story.steps if not step.is_waiting for waiting in step.waitings if waiting.is_hidden]
+                if hidden_at and not any(step.is_written_ahead for step in story.waiting_steps()) and self._have_talked(store, people, story.people(), hidden_at[0]):
                     has_talked.append(story.number)
         if not has_talked:
             return
@@ -215,9 +216,9 @@ class StoryKeeper(MemoryKeeper):
                 if not story: # Deleted with an earlier one
                     continue
                 log.info(f"Somebody from {story.title} has had a conversation since the older save was loaded, so its later steps are written anew when they are due")
-                self.__change_from(record, story)
+                self.change_from(record, story)
 
-    def __change_from(self, record: Record, story: Story, first: int | None = None) -> None:
+    def change_from(self, record: Record, story: Story, first: int | None = None) -> None:
         """The story goes on differently from this position on. What begins later with somebody from it may build on an ending that no longer
         happens, so it is deleted"""
         members = story.people()
@@ -229,11 +230,15 @@ class StoryKeeper(MemoryKeeper):
     @staticmethod
     def cut_waiting_steps(record: Record, story: Story, first: int | None = None) -> None:
         """Deletes the steps whose day has not come, from the first of them or from the given position on. The next step is then due on
-        the day of the first deleted one"""
-        position = next(position for position, step in enumerate(story.steps) if step.is_waiting) if first is None else first
-        day = max(story.steps[position].day, record.current_day or 0)
+        the day of the first deleted one, or on the day on which somebody began to wait for the player before it"""
+        position = next((position for position, step in enumerate(story.steps) if step.is_waiting), len(story.steps)) if first is None else first
+        days = [step.day for step in story.steps[position:position + 1]]
+        days += [waiting.day for waiting in story.steps[position - 1].waitings if waiting.is_hidden] if position else []
         record.cut_steps(story, position)
-        story.next_step_day = day
+        if story.steps:
+            record.drop_hidden_waitings(story, len(story.steps))
+        if days:
+            story.next_step_day = max(min(days), record.current_day or 0)
 
     def settle(self, store: StoryStore) -> list[str]:
         """Brings back every step whose day has come, unless the world is different now. Then writes what is missing into people's memories.
@@ -246,14 +251,14 @@ class StoryKeeper(MemoryKeeper):
         self.forget_what_changed(store)
         with store.reading() as record:
             day = record.current_day
-            is_any_due = day is not None and any(step.is_waiting and step.day <= day for story in record.stories for step in story.steps)
+            is_any_due = day is not None and any(self.__has_something_due(story, day) for story in record.stories)
         notes: list[str] = []
         if is_any_due and day is not None:
             with store.changing() as record:
                 people = self.__get_context().people_for(record, store)
                 in_waiting_stories: list[PersonRef] = []
                 for story in sorted(record.stories, key=lambda story: (story.steps[0].day, story.number) if story.steps else (0, story.number)):
-                    if story not in record.stories or not any(step.is_waiting and step.day <= day for step in story.steps):
+                    if story not in record.stories or not self.__has_something_due(story, day):
                         continue # The first happens if an earlier one has changed
                     begins_later = story.steps[0].is_waiting and any(is_among(person, in_waiting_stories) for person in story.people())
                     if begins_later or self.__get_context().who_is_in_conversation(people, story):
@@ -265,6 +270,12 @@ class StoryKeeper(MemoryKeeper):
                         notes += self.__bring_back(store, record, story, people, day)
         self.sync(store)
         return notes
+
+    @staticmethod
+    def __has_something_due(story: Story, day: int) -> bool:
+        """Whether the day of a step, or of people who wait for the player, has come again"""
+        return any((step.is_waiting and step.day <= day) or (step.has_hidden_waiting and not step.is_waiting and
+                                                              any(waiting.is_hidden and waiting.day <= day for waiting in step.waitings)) for step in story.steps)
 
     @staticmethod
     def __unfinished_before(record: Record, story: Story, people: StoryPeople) -> Story | None:
@@ -279,9 +290,12 @@ class StoryKeeper(MemoryKeeper):
         notes: list[str] = []
         for position, step in enumerate(story.steps):
             if not step.is_waiting:
+                self.__bring_back_waitings(step, day)
                 continue
             if step.day > day:
                 break
+            for waiting in story.steps[position - 1].waitings if position else []:
+                waiting.bring_back(with_end=True) # This step came after it
             main_problem = why_main_cannot_go_on(story, people)
             if main_problem:
                 self.cut_waiting_steps(record, story, position)
@@ -291,13 +305,21 @@ class StoryKeeper(MemoryKeeper):
             reason = self._why_not_again(store, step, people, quests_count=not step.is_written_ahead and bool(step.hidden_at))
             if reason:
                 log.info(f"Step {position + 1} of {story.title} doesn't come back: {reason} It is written anew")
-                self.__change_from(record, story, position)
+                self.change_from(record, story, position)
                 break
             was_hidden = bool(step.hidden_at)
             step.is_waiting, step.hidden_at = False, 0
+            self.__bring_back_waitings(step, day)
             story.version += 1
             notes.append(f"step {position + 1} of {story.title} has happened" + (" again" if was_hidden else ""))
         return notes
+
+    @staticmethod
+    def __bring_back_waitings(step: StoryStep, day: int) -> None:
+        """Whoever waited for the player from this day on waits again. How it ended depends on what the player does this time"""
+        for waiting in step.waitings:
+            if waiting.is_hidden and waiting.day <= day:
+                waiting.bring_back(with_end=False)
 
     @staticmethod
     def cut_short(story: Story, reason: str, day: int) -> str:

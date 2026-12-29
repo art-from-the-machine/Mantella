@@ -194,9 +194,10 @@ PAST_BUILT_IN_TEXTS: dict[str, frozenset[str]] = {
         "d22383baa13459c094459c99be9fbce0ea9e338e917288b55ad349577fadf988",
     }),
     "proofread_prompt": frozenset(), # Added after the history was taken
-    "world_stories_creation_prompt": frozenset(), # So were these three
+    "world_stories_creation_prompt": frozenset(), # So were these four
     "world_stories_step_prompt": frozenset(),
     "world_stories_judge_prompt": frozenset(),
+    "world_stories_waiting_prompt": frozenset(),
     "world_events_creation_prompt": frozenset(), # And these two
     "world_events_judge_prompt": frozenset(),
     "stt_names_prompt": frozenset({

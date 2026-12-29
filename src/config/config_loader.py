@@ -496,6 +496,7 @@ Summary LLM parameter list must follow the Python dictionary format: https://www
         self.world_stories_most_steps = definitions.get_int_value("world_stories_most_steps")
         self.world_stories_days_shortest = definitions.get_int_value("world_stories_days_shortest")
         self.world_stories_days_longest = definitions.get_int_value("world_stories_days_longest")
+        self.world_stories_days_waits = definitions.get_int_value("world_stories_days_waits")
         self.world_stories_pause_minutes = definitions.get_int_value("world_stories_pause_minutes")
         self.world_stories_want = definitions.get_string_value("world_stories_want")
         self.world_stories_leave_out = definitions.get_string_value("world_stories_leave_out")
@@ -536,10 +537,11 @@ Summary LLM parameter list must follow the Python dictionary format: https://www
         self.__apply_prompt_values()
 
     def sync_who_can_come_from_definitions(self) -> None:
-        """The settings that decide whether people in stories come to talk to the player, right after a change. Nothing else, so a running
+        """The settings that decide whether people in stories come to talk to the player or wait for them, right after a change. Nothing else, so a running
         conversation keeps the settings it began with"""
         self.world_stories_enabled = self.__definitions.get_bool_value("world_stories_enabled")
         self.world_stories_talks_are_remembered = self.__definitions.get_bool_value("conversation_summary_enabled")
+        self.world_stories_days_waits = self.__definitions.get_int_value("world_stories_days_waits")
         self.world_stories_leave_out = self.__definitions.get_string_value("world_stories_leave_out")
 
     def sync_world_events_settings_from_definitions(self) -> None:
@@ -1131,6 +1133,7 @@ LLM parameter list must follow the Python dictionary format: https://www.w3schoo
         self.world_stories_creation_prompt = self.__overlay_prompt("world_stories_creation_prompt", self.__definitions.get_string_value("world_stories_creation_prompt"))
         self.world_stories_step_prompt = self.__overlay_prompt("world_stories_step_prompt", self.__definitions.get_string_value("world_stories_step_prompt"))
         self.world_stories_judge_prompt = self.__overlay_prompt("world_stories_judge_prompt", self.__definitions.get_string_value("world_stories_judge_prompt"))
+        self.world_stories_waiting_prompt = self.__overlay_prompt("world_stories_waiting_prompt", self.__definitions.get_string_value("world_stories_waiting_prompt"))
         self.world_events_creation_prompt = self.__overlay_prompt("world_events_creation_prompt", self.__definitions.get_string_value("world_events_creation_prompt"))
         self.world_events_judge_prompt = self.__overlay_prompt("world_events_judge_prompt", self.__definitions.get_string_value("world_events_judge_prompt"))
         self.decensor_handshake_prompt = self.__overlay_prompt(

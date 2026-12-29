@@ -2,6 +2,7 @@
 meeting with the player (src/world_stories/places.py)"""
 import json
 import logging
+import threading
 
 import pytest
 from fastapi.testclient import TestClient
@@ -15,6 +16,7 @@ from src.http.communication_constants import communication_constants as comm_con
 from src.world_stories import game_messages
 from src.world_stories.daily_work import GameReply
 from src.world_stories.places import Place, Places, clean_place_name
+from src.world_stories.story_people import HOLD_NAMES
 from tests.test_conversation_events_flow import HULDA, FakeGame, manager, model  # noqa: F401 (fixtures)
 from tests.world_stories.test_story_messages import WORLD_ID, day_message, models, turn_on  # noqa: F401 (fixtures)
 
@@ -117,6 +119,82 @@ def test_a_newer_list_replaces_the_one_before(places):
 
 def test_the_cleaned_name():
     assert clean_place_name("The") == "the" and clean_place_name("Jorrvaskr's _Yard_") == "jorrvaskrs yard"
+
+
+# --- For somebody in a story: their hold and their town count, and not where the player is ---
+
+HOLD_NAMES_IN_GAME = {**HOLD_NAMES, "reach": "The Reach"}
+
+
+@pytest.fixture
+def story_places() -> Places:
+    places = Places()
+    places.take(LIST, HOLD_NAMES_IN_GAME)
+    places.current = "Whiterun"
+    return places
+
+
+@pytest.mark.parametrize("hold,towns,town", [("eastmarch", ["windhelm"], "Windhelm"), ("eastmarch", [], "Windhelm"), ("", ["markarth"], "Markarth"), ("whiterun_hold", ["windhelm"], "Windhelm")])
+def test_the_same_name_twice_means_the_one_where_they_live(story_places, hold, towns, town):
+    assert story_places.find("Hall of the Dead", hold, towns).town == town
+
+
+def test_a_place_in_another_hold_is_found_too(story_places):
+    assert story_places.find("Ulfr's House", "whiterun_hold", ["whiterun"]).hold == "Solstheim" and story_places.find("Old Mill", "whiterun_hold") is None
+
+
+def test_the_places_of_a_hold(story_places):
+    """Each name once, in order. The hold is known by what the game calls it"""
+    story_places.take([*LIST, "a:1|Dragonsreach|Whiterun Hold|"], HOLD_NAMES_IN_GAME)
+    assert story_places.names_in("whiterun_hold") == ["Dragonsreach", "Hall of the Dead", "Hulda's Second-Best Inn", "Sleeping Giant Inn", "The Bannered Mare"]
+    assert story_places.names_in("solstheim") == ["Ulfr's House"] and story_places.names_in("") == story_places.names_in("nowhere") == []
+    german = Places()
+    german.take(["a:1|Zur Beflaggten Mähre|Fürstentum Weißlauf|Weißlauf"], {"whiterun_hold": "Fürstentum Weißlauf"})
+    assert german.names_in("whiterun_hold") == ["Zur Beflaggten Mähre"] and german.find("zur beflaggten mähre", "whiterun_hold")
+    assert Places().names_in("whiterun_hold") == []
+
+
+def test_the_town_somebody_lives_in(story_places):
+    assert story_places.town_among(["bannered_mare", "riverwood", "whiterun"]) == "Riverwood" and story_places.town_among(["the_companions"]) == ""
+
+
+def test_waiting_for_a_list_that_is_on_its_way(places):
+    """And not for one nobody has asked for, one that is there, or a second time for one that never came"""
+    places.wait_until_known(60)
+    late = Places()
+    late.wait_until_known(60)
+    late.asked()
+    threading.Timer(0.05, lambda: late.take(LIST)).start()
+    late.wait_until_known(10)
+    assert late.are_known
+    never = Places()
+    never.asked()
+    never.wait_until_known(0.01)
+    never.wait_until_known(60)
+    assert not never.are_known
+
+
+def test_a_list_that_cannot_be_read_ends_the_waiting():
+    places = Places()
+    places.asked()
+    places.take([])
+    places.wait_until_known(60)
+    assert not places.are_known
+
+
+@pytest.mark.parametrize("why", ["", "World Stories is off", "nobody would remember a talk", "an older add-on"])
+def test_the_list_is_also_asked_for_because_of_stories(manager: GameStateManager, default_config, models, why):  # noqa: F811
+    """MeetAt isn't ticked anywhere"""
+    if why != "World Stories is off":
+        turn_on(default_config)
+    default_config.world_stories_talks_are_remembered = why != "nobody would remember a talk"
+    message = day_message(**{} if why == "an older add-on" else {**CAN_MEET, comm_consts.KEY_WORLDSTORIES_CANCOMEANDWAIT: True})
+    assert manager.world_stories_day(message)[comm_consts.KEY_WORLDSTORIES_ASKPLACES] is (not why)
+
+
+def test_the_list_comes_with_the_names_of_the_holds(manager: GameStateManager):  # noqa: F811
+    manager.world_stories_places(places_message(["a:1|Zur Beflaggten Mähre|Fürstentum Weißlauf|Weißlauf"], **{comm_consts.KEY_WORLDSTORIES_HOLDNAMES: ["92018|Fürstentum Weißlauf"]}))
+    assert manager.game.places.names_in("whiterun_hold") == ["Zur Beflaggten Mähre"]
 
 
 # --- Getting the list from the game ---

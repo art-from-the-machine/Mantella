@@ -1,5 +1,6 @@
 """How a meeting works in the game: the real script MantellaMeetings.psc of Mantella-Spell, in a small made-up game (tests/papyrus.py). Whether the
 game itself does what the script asks of it is checked in the game, by MantellaMeetTest.psc"""
+import csv
 import itertools
 import json
 import math
@@ -13,13 +14,22 @@ import pytest
 
 from src.http.communication_constants import communication_constants as comm_consts
 from src.world_stories import game_messages
+from src.world_stories.game_news import GameNews, WaitsInGame
 from src.world_stories.places import Places
+from src.world_stories.story import Meeting, PersonRef
+from src.world_stories.story_people import HOLD_NAMES, HOLDS_BY_ID
 from tests.papyrus import SPELL_PATH, Array, load_script
 
-INN, JORRVASKR = "Skyrim.esm:01605E", "Skyrim.esm:0165AF"
+INN, JORRVASKR = "Skyrim.esm:01605E", "Skyrim.esm:0165B5"
 NAMES = {INN: "The Bannered Mare", JORRVASKR: "Jorrvaskr"}
 HOUR = 1 / 24
 NEW_PLUGIN = (1 << 24) + (3 << 16)
+
+
+class Cell(str):
+    """A building, or a part of the open country"""
+    def IsInterior(self): return self in NAMES
+    def GetName(self): return NAMES.get(self, "")
 
 
 class Thing:
@@ -28,7 +38,7 @@ class Thing:
         self.cell, self.position = cell, position
         self.moved_to: list[tuple] = []
 
-    def GetParentCell(self): return self.cell
+    def GetParentCell(self): return Cell(self.cell)
     def MoveTo(self, other):
         self.cell, self.position = other.cell, other.position
         self.moved_to.append((self.cell, self.position))
@@ -42,10 +52,16 @@ class Person(Thing):
         super().__init__(cell, position)
         self.name, self.reason, self.is_dead, self.follows = name, "", False, False
         self.looks_what_to_do = 0
+        self.ids = 0x1A66E, 0x1A670 # Of the character and of this one person
+        self.location = self.home = SimpleNamespace(GetName=lambda: self.cell)
 
     def GetDisplayName(self): return self.name
     def IsDead(self): return self.is_dead
     def EvaluatePackage(self): self.looks_what_to_do += 1
+    def GetActorBase(self): return SimpleNamespace(GetFormID=lambda: self.ids[0])
+    def GetFormID(self): return self.ids[1]
+    def GetCurrentLocation(self): return self.location
+    def GetEditorLocation(self): return self.home
     def PlaceAtMe(self, form, count, persistent): return Thing(self.cell, self.position)
 
 
@@ -64,6 +80,7 @@ class Quest:
     def __init__(self):
         self.aliases: dict[int, Alias] = {number: Alias() for number in range(1, 37)}
         self.lines: dict[int, bool] = {number: False for number in range(10, 22)}
+        self.lines_shown = 0 # So often, the game says on the screen that there is something new in the journal
         self.menus, self.mod_events = set(), {}
         self.next_look = self.next_try = None
 
@@ -74,6 +91,7 @@ class Quest:
     def SetObjectiveDisplayed(self, number, shown, force=False):
         assert number in self.lines
         self.lines[number] = shown
+        self.lines_shown += shown
     def IsObjectiveDisplayed(self, number): return self.lines[number]
     def RegisterForModEvent(self, name, function): self.mod_events[name] = function
     def RegisterForMenu(self, name): self.menus.add(name)
@@ -83,6 +101,15 @@ class Quest:
         self.next_look = self.game.now + hours * HOUR
     def UnregisterForUpdateGameTime(self): self.next_look = None
     def RegisterForSingleUpdate(self, seconds): self.next_try = seconds
+    def SendModEvent(self, name):
+        assert name == self.CHANGED_EVENT()
+        self.game.changes += 1
+
+
+# As a German game names them, with Dragonborn as the fifth file
+HOLDS = [SimpleNamespace(GetFormID=lambda number=number, hold=hold: int(number, 16) + (0x04000000 if hold == "solstheim" else 0), GetName=lambda hold=hold: f"Fürstentum {hold}")
+         for number, hold in HOLDS_BY_ID.items()]
+HOLD_LINES = [f"{int(number, 16)}|Fürstentum {hold}" for number, hold in HOLDS_BY_ID.items()]
 
 
 class Game:
@@ -106,13 +133,15 @@ class Game:
         self.numbers_drawn = itertools.count(7)
         self.texts: dict[int, str] = {}
         self.talking: list[Person] = []
+        self.changes = 0 # So often, MantellaListenerScript was told to ask for news again
+        self.known: dict[str, Person] = {} # Whom the plugin finds, by their name
         self.meetings = load_script("MantellaMeetings", self.found_by_the_script(), mistakes)
         self.meetings.game = self
         self.meetings.PlayerRef = self.player
         self.meetings.mConsts = SimpleNamespace(**{name: value for name, value in vars(comm_consts).items() if name.isupper()}, ACTION_ARG_SOURCE="source", HTTP_ROUTE_MAIN="mantella")
         self.meetings.EventInterface = SimpleNamespace(EVENT_ADVANCED_ACTIONS_PREFIX="Advanced_", EVENT_ACTIONS_PREFIX="Action_", EVENT_CONVERSATION_NPC_ADDED="Added", AddMantellaEvent=self.events.append)
         self.meetings.conversation = SimpleNamespace(
-            IsRunning=lambda: bool(self.talking), IsPlayerInConversation=lambda: self.player in self.talking, repository=SimpleNamespace(HttpPort=4999),
+            IsRunning=lambda: bool(self.talking), IsPlayerInConversation=lambda: self.player in self.talking, repository=SimpleNamespace(HttpPort=4999, storyPlaceHere=""),
             Participants=SimpleNamespace(HasForm=lambda person: person in self.talking), GetActorByName=lambda name: next((p for p in self.talking if p.name == name), None))
         self.meetings.OnInit()
 
@@ -147,21 +176,28 @@ class Game:
                 self.meetings.TakePlace(answer[1])
             meanwhile, self.meanwhile = self.meanwhile, lambda: None
             meanwhile()
+
+        def find_people(names, base_ids, ref_ids):
+            assert len(names) == len(base_ids) == len(ref_ids) > 0
+            return Array(self.known.get(name) for name in names)
+
         def form(number, file): return self.meetings if number == 0x34DF93 else global_variable(number, file) if number in (0x36, 0x37) else object()
         return {
             "Quest": Quest,
-            "math": math, "Math": SimpleNamespace(Floor=math.floor),
-            "Utility": SimpleNamespace(GetCurrentGameTime=lambda: self.now, GetCurrentRealTime=lambda: self.real, Wait=wait, RandomInt=lambda least, most: next(self.numbers_drawn)),
+            "math": math, "Math": SimpleNamespace(Floor=math.floor, LogicalAnd=lambda left, right: left & right),
+            "Utility": SimpleNamespace(GetCurrentGameTime=lambda: self.now, GetCurrentRealTime=lambda: self.real, Wait=wait, RandomInt=lambda least, most: next(self.numbers_drawn),
+                                       CreateStringArray=lambda count: Array([""] * count)),
             "Debug": SimpleNamespace(Notification=self.notes.append),
             "Game": SimpleNamespace(GetFormFromFile=form),
             "SKSE": SimpleNamespace(GetPluginVersion=lambda name: self.version),
             "SKSE_HTTP": SimpleNamespace(getStringArray=lambda handle, key: Array(handle[key]), getString=lambda handle, key, default: handle.get(key, default),
                                          getBool=lambda handle, key, default: handle.get(key, default), getInt=lambda handle, key, default: handle.get(key, default),
-                                         createDictionary=dict, setString=dict.__setitem__, setStringArray=dict.__setitem__, setInt=dict.__setitem__,
+                                         createDictionary=dict, hasKey=lambda handle, key: key in handle, setString=dict.__setitem__, setStringArray=dict.__setitem__, setInt=dict.__setitem__,
                                          sendLocalhostHttpRequest=send),
             "MantellaQuestChecks": SimpleNamespace(FindPlaceDoor=lambda place: self.doors.get(place), FindArrivalSpot=lambda place: Array([*self.arrival, 0.0]),
-                                                   FindStandingSpots=spots, ListPlaces=lambda: Array(self.places),
+                                                   FindStandingSpots=spots, ListPlaces=lambda: Array(self.places), FindPeople=find_people,
                                                    SetObjectiveText=lambda quest, line, text: self.texts.__setitem__(line, text)),
+            "MantellaListenerScript": SimpleNamespace(FindHolds=lambda: Array(HOLDS)),
             "MantellaActorChecks": SimpleNamespace(UnavailableReasonInOneCall=lambda person: "dead" if person.is_dead else person.reason, IsActiveFollower=lambda person, repository: person.follows),
         }
 
@@ -206,7 +242,37 @@ class Game:
         self.meetings.OnMeetAt(people[0], self.meetings.conversation, {key: value for key, value in arguments.items() if value is not None})
         self.end_talk()
 
+    def hear(self, *waits: tuple[str, str]) -> list[str]:
+        """Mantella's news: who waits because of a story, and where ('' for nowhere). Returns what the game answers for each of them"""
+        waiting = tuple(WaitsInGame(PersonRef(name, "01A66E", "01A670"), place, f"Meet {name}" + (f" at {NAMES.get(place, place)}" if place else "")) for name, place in waits)
+        self.meetings.TakeStoryPeople(game_messages.write_news({}, GameNews(waiting=waiting)))
+        return self.ask()
+
+    def ask(self) -> list[str]:
+        """The game's next request for news. If somebody new waits, the script looks at once whether the player is there already"""
+        request = game_messages.read_news_request(self.request())
+        answers = [text for _, text in request.answers]
+        assert [person.name for person, _ in request.answers] == list(self.meetings._waitNames)[:len(answers)]
+        if self.meetings.next_try == 0.1:
+            self.meetings.next_try = None
+            self.meetings.OnUpdate()
+        return answers
+
+    def request(self) -> dict:
+        request: dict = {}
+        self.meetings.AddToNewsRequest(request)
+        return request
+
     # --- What can be seen ---
+
+    @property
+    def place_here(self) -> str:
+        return self.meetings.conversation.repository.storyPlaceHere
+
+    @property
+    def agreed(self) -> list[Meeting]:
+        """What Mantella hears about the meetings from MeetAt"""
+        return list(game_messages.read_news_request(self.request()).meetings)
 
     def stands(self, person: Person) -> bool:
         spot = self.meetings.SpotOf(person)
@@ -330,7 +396,7 @@ def test_the_list_is_sent_and_the_meeting_agreed_on(game, ysolda):
     started = game.real
     game.agree(ysolda, place="bannered mare", days_from_now=1, **NO_LIST)
     assert game.sent == [{comm_consts.KEY_REQUESTTYPE: comm_consts.KEY_REQUESTTYPE_WORLDSTORIES_PLACES, comm_consts.KEY_WORLDSTORIES_PLACES: game.places,
-                          comm_consts.KEY_WORLDSTORIES_PLACENAME: "bannered mare", comm_consts.KEY_WORLDSTORIES_PLACENUMBER: 7}]
+                          comm_consts.KEY_WORLDSTORIES_HOLDNAMES: HOLD_LINES, comm_consts.KEY_WORLDSTORIES_PLACENAME: "bannered mare", comm_consts.KEY_WORLDSTORIES_PLACENUMBER: 7}]
     assert game.notes == ["Ysolda will meet you at The Bannered Mare tomorrow at 8 PM."] and game.events == ["Ysolda will meet Ado at The Bannered Mare tomorrow at 8 PM."]
     assert game.journal == ["Meet Ysolda at The Bannered Mare on the 18th of Last Seed at 8 PM"] and game.real - started < 0.5
     game.wait(32.1)
@@ -368,7 +434,9 @@ def test_the_game_has_no_places_at_all(game, ysolda):
 def test_the_list_without_a_question(game):
     """After Mantella asked for it in the reply to the daily message"""
     game.meetings.SendPlaces()
-    assert game.sent == [{comm_consts.KEY_REQUESTTYPE: comm_consts.KEY_REQUESTTYPE_WORLDSTORIES_PLACES, comm_consts.KEY_WORLDSTORIES_PLACES: game.places}]
+    assert game.sent == [{comm_consts.KEY_REQUESTTYPE: comm_consts.KEY_REQUESTTYPE_WORLDSTORIES_PLACES, comm_consts.KEY_WORLDSTORIES_PLACES: game.places,
+                          comm_consts.KEY_WORLDSTORIES_HOLDNAMES: HOLD_LINES}]
+    assert game_messages.read_hold_names(game.sent[0]) == {hold: f"Fürstentum {hold}" for hold in HOLD_NAMES}
 
 
 def test_the_conversation_ends_before_the_answer(game, ysolda):
@@ -914,6 +982,303 @@ def test_everything_is_closed(game, ysolda):
     game.meetings.CloseAll()
 
 
+# --- Waiting because of a story ---
+
+@pytest.fixture
+def jon(game) -> Person:
+    """He waits for the player at the Bannered Mare. The player is somewhere else"""
+    jon = game.known["Jon"] = Person("Jon", "Whiterun", (5.0, 6.0, 7.0))
+    assert game.hear(("Jon", INN)) == ["brought"]
+    return jon
+
+
+def test_somebody_from_a_story_waits(game, jon):
+    assert game.journal == ["Meet Jon at The Bannered Mare"] and game.meetings.aliases[25].reference is game.doors[INN] and game.meetings.is_active
+    assert jon.moved_to == [] and not game.stands(jon) and game.place_here == "" # He goes on with his day
+    game.go(INN)
+    assert game.stands(jon) and jon.moved_to == [(INN, (100.0, 0.0, 0.0))] and game.place_here == INN
+    assert game.talk(jon) == [] and len(game.journal) == 1 # Mantella tells the conversation, and says when it is over
+    game.end_talk()
+    assert game.hear() == [] and game.journal == [] and game.stands(jon) # He stays until the player leaves
+    assert game.place_here == INN
+    game.go("Whiterun")
+    assert not game.stands(jon) and (jon.cell, jon.position) == ("Whiterun", (5.0, 6.0, 7.0)) and game.place_here == ""
+    assert not game.meetings.menus and game.meetings.next_look is None and not game.meetings.IsSomebodyExpected()
+    assert game.notes == game.events == [] and game.changes == 0 and all(alias.reference is None for alias in game.meetings.aliases.values())
+
+
+def test_a_story_has_no_hour_and_waits_until_mantella_says_so(game, jon):
+    assert game.meetings.next_look is None
+    game.wait(24 * 100)
+    for _ in range(2):
+        game.go(INN)
+        assert game.stands(jon)
+        game.go("Whiterun")
+        assert not game.stands(jon) and len(game.journal) == 1
+    assert game.hear() == [] and game.journal == [] and game.notes == []
+    game.go(INN)
+    assert not game.stands(jon) and game.place_here == ""
+
+
+def test_the_player_is_at_the_place_when_the_waiting_begins(game):
+    """No loading screen comes. He comes in through the door, and somebody who lives there walks to their spot"""
+    jon, hulda = Person("Jon", "Whiterun"), Person("Hulda", INN, (700.0, 0.0, 0.0))
+    game.known = {"Jon": jon, "Hulda": hulda}
+    game.go(INN)
+    game.real += 60
+    assert game.hear(("Jon", INN), ("Hulda", INN)) == ["brought", "brought"]
+    assert game.stands(jon) and jon.moved_to == [(INN, (10.0, 0.0, 0.0))] and game.stands(hulda) and hulda.moved_to == [] and game.place_here == INN
+
+
+def test_several_people_from_stories_wait(game, jon):
+    game.known["Ysolda"] = ysolda = Person("Ysolda", "Whiterun")
+    game.known["Farkas"] = farkas = Person("Farkas", "Whiterun")
+    assert game.hear(("Jon", INN), ("Olfrid", INN), ("Ysolda", INN), ("Farkas", JORRVASKR)) == ["brought", "missing", "brought", "brought"]
+    assert game.journal == ["Meet Jon at The Bannered Mare", "Meet Ysolda at The Bannered Mare", "Meet Farkas at Jorrvaskr"]
+    game.go(INN)
+    assert [game.meetings.SpotOf(person).position[0] for person in (jon, ysolda)] == [100.0, 200.0] and farkas.moved_to == []
+    assert game.hear(("Ysolda", INN), ("Farkas", JORRVASKR)) == ["brought", "brought"]
+    assert game.journal == ["Meet Ysolda at The Bannered Mare", "Meet Farkas at Jorrvaskr"]
+    game.go(JORRVASKR)
+    assert farkas.cell == JORRVASKR and jon.cell == ysolda.cell == "Whiterun" and game.place_here == JORRVASKR
+
+
+def test_somebody_the_game_finds_later(game):
+    """The player comes near the place where they live. The game tries again with every request"""
+    assert game.hear(("Jon", INN)) == ["missing"] and game.journal == [] and game.meetings.DoesStoryWait()
+    game.known["Jon"] = Person("Jon", "Whiterun")
+    assert game.ask() == ["brought"] and len(game.journal) == 1
+
+
+@pytest.mark.parametrize("cell,place", [(INN, "The Bannered Mare"), ("Whiterun", "Whiterun")])
+@pytest.mark.parametrize("waits_at", ["", "Gone.esp:000801"])
+def test_somebody_who_is_not_brought_anywhere(game, cell, place, waits_at):
+    """No place was named, or it has no door. The arrow leads to them, and nobody moves them"""
+    jon = game.known["Jon"] = Person("Jon", cell)
+    assert game.hear(("Jon", waits_at)) == [f"at|{place}"]
+    assert len(game.journal) == 1 and game.meetings.aliases[25].reference is jon and not game.meetings.menus and game.meetings.next_try is None
+    game.go(cell)
+    game.wait(48)
+    assert not game.stands(jon) and jon.moved_to == [] and game.place_here == "" and len(game.journal) == 1
+    assert game.hear() == [] and game.journal == [] and not game.meetings.IsSomebodyExpected()
+
+
+def test_where_somebody_is_whom_the_game_has_not_loaded(game):
+    """The place they were put in by the maker of the game counts, or none at all"""
+    jon = game.known["Jon"] = Person("Jon", "Whiterun")
+    jon.location, jon.home = None, SimpleNamespace(GetName=lambda: "Riverwood")
+    assert game.hear(("Jon", "")) == ["at|Riverwood"]
+    jon.home = None
+    assert game.ask() == ["at|"]
+
+
+@pytest.mark.parametrize("reason", ["dead", "disabled", "gone"])
+def test_somebody_from_a_story_is_no_longer_there(game, jon, reason):
+    """Noticed when the player comes in. Mantella hears of it with a new request, and nothing goes round in circles"""
+    jon.reason, jon.is_dead = reason, reason == "dead"
+    game.go(INN)
+    assert jon.moved_to == [] and game.journal == [] and game.changes == 1
+    assert game.ask() == ["missing"] == game.ask() and game.changes == 1 and game.journal == [] and game.meetings.next_try is None
+
+
+def test_somebody_from_a_story_dies_before_the_player_comes(game, jon):
+    jon.is_dead = True
+    assert game.ask() == ["missing"] and game.journal == [] and game.changes == 0
+
+
+def test_somebody_from_a_story_cannot_come_right_now(game, jon):
+    jon.reason = "in combat"
+    assert game.ask() == ["brought"]
+    game.go(INN)
+    assert not game.stands(jon) and game.place_here == INN
+    jon.reason = ""
+    game.try_again()
+    assert game.stands(jon) and game.changes == 0
+
+
+def test_somebody_from_a_story_follows_the_player(game, jon):
+    """They come along anyway. A conversation there counts like the meeting"""
+    jon.follows, jon.cell = True, INN
+    game.go(INN)
+    assert not game.stands(jon) and jon.moved_to == [] and game.place_here == INN and len(game.journal) == 1
+    game.go("Whiterun")
+    assert game.place_here == ""
+
+
+def test_a_conversation_that_has_begun_before_somebody_waits(game):
+    """The game tells it nothing: Mantella does"""
+    jon = game.known["Jon"] = Person("Jon", INN)
+    game.go(INN)
+    game.talk(jon)
+    game.hear(("Jon", INN))
+    assert game.events == [] and len(game.journal) == 1
+
+
+def test_the_same_news_again_show_nothing_new(game, jon):
+    game.go(INN)
+    for _ in range(3):
+        assert game.hear(("Jon", INN)) == ["brought"] and game.meetings.next_try is None
+    assert game.meetings.lines_shown == 1 and len(jon.moved_to) == 1
+
+
+def test_the_story_waits_somewhere_else_now(game, jon):
+    """A step was written again"""
+    assert game.hear(("Jon", JORRVASKR)) == ["brought"] and game.journal == ["Meet Jon at Jorrvaskr"]
+    game.go(INN)
+    assert not game.stands(jon) and game.place_here == ""
+    game.go(JORRVASKR)
+    assert jon.cell == JORRVASKR and game.place_here == JORRVASKR
+
+
+def test_the_story_waits_somewhere_else_while_they_stand_there(game, jon):
+    """They stay until the player leaves"""
+    game.go(INN)
+    game.hear(("Jon", JORRVASKR))
+    assert game.stands(jon)
+    game.go("Whiterun")
+    assert not game.stands(jon) and jon.position == (5.0, 6.0, 7.0)
+    game.go(JORRVASKR)
+    assert jon.cell == JORRVASKR
+
+
+def test_the_action_cancel_travel_does_not_end_the_waiting(game, jon):
+    game.meetings.OnCancelTravel(jon)
+    assert len(game.journal) == 1 and game.notes == game.events == [] and game.changes == 0
+
+
+def test_there_is_no_room_for_somebody_from_a_story(game):
+    for i in range(12):
+        game.agree(Person(f"Guard {i}", "Whiterun"), days_from_now=i)
+    game.known["Jon"] = Person("Jon", "Whiterun")
+    assert game.hear(("Jon", INN)) == ["missing"] and len(game.journal) == 12
+    game.wait(12) # The first one has waited in vain, and makes room
+    assert game.ask() == ["brought"] and "Meet Jon at The Bannered Mare" in game.journal
+
+
+# --- A story, and a meeting from MeetAt with the same person ---
+
+def test_what_they_agreed_on_with_the_player_comes_first(game, jon):
+    """The line in the journal says the time. Once that is over, they wait because of the story again if it still does"""
+    game.agree(jon)
+    assert game.journal == ["Meet Jon at The Bannered Mare on the 17th of Last Seed at 8 PM"] and game.changes == 1
+    assert game.ask() == ["brought"] and len(game.journal) == 1
+    game.go(INN)
+    assert not game.stands(jon)
+    game.wait(8.1)
+    assert game.stands(jon) and game.place_here == INN
+    assert "meet here now" in game.talk(jon)[0] and game.changes == 2
+    game.end_talk()
+    assert game.ask() == ["brought"] and game.journal == ["Meet Jon at The Bannered Mare"] and game.stands(jon)
+    assert game.hear() == [] and game.journal == []
+
+
+def test_they_have_agreed_on_a_meeting_before(game):
+    jon = game.known["Jon"] = Person("Jon", "Whiterun")
+    game.agree(jon, days_from_now=1)
+    assert game.hear(("Jon", JORRVASKR)) == ["brought"] and game.journal == ["Meet Jon at The Bannered Mare on the 18th of Last Seed at 8 PM"]
+    game.wait(36)
+    assert game.notes[-1] == "Jon waited for you at The Bannered Mare."
+    assert game.ask() == ["brought"] and game.journal == ["Meet Jon at Jorrvaskr"]
+
+
+def test_the_story_does_not_end_a_meeting(game, ysolda):
+    game.known["Ysolda"] = ysolda
+    game.agree(ysolda)
+    assert game.hear() == [] and len(game.journal) == 1
+    assert game.hear(("Ysolda", INN)) == ["brought"] and game.hear() == [] and len(game.journal) == 1
+
+
+# --- What Mantella hears about the meetings from MeetAt ---
+
+def test_mantella_hears_about_each_meeting(game, ysolda):
+    assert game.request() == {} and game.agreed == []
+    mikael = Person("Mikael", INN)
+    ysolda.ids = 0x13BAE, 0xFE001802 - 2 ** 32 # Added by a small mod, whose numbers are negative in scripts
+    game.agree(ysolda, reason="To sell | buy a mammoth tusk.")
+    game.agree(mikael, days_from_now=2, place="Jorrvaskr", place_id=JORRVASKR, reason=None)
+    assert game.changes == 2
+    by_ysolda = PersonRef.of("Ysolda", "00013BAE", "FE001802")
+    assert game.agreed == [Meeting(by_ysolda, "The Bannered Mare", "To sell | buy a mammoth tusk.", was_missed=False),
+                           Meeting(PersonRef.of("Mikael", "0001A66E", "0001A670"), "Jorrvaskr", "", was_missed=False)]
+    game.wait(12)
+    assert game.changes == 3 and [(meeting.person.name, meeting.was_missed) for meeting in game.agreed] == [("Ysolda", True), ("Mikael", False)]
+    game.talk(ysolda) # Now she has told the player
+    game.end_talk()
+    assert game.changes == 4 and [meeting.person.name for meeting in game.agreed] == ["Mikael"]
+    game.meetings.OnCancelTravel(mikael)
+    assert game.changes == 5 and game.agreed == [] and game.request() == {}
+
+
+def test_mantella_hears_when_nobody_waited_after_all(game, ysolda):
+    ysolda.follows = True
+    game.agree(ysolda)
+    game.wait(8.1)
+    game.go(INN)
+    game.wait(4)
+    assert game.changes == 2 and game.agreed == []
+
+
+def test_nothing_is_told_when_no_meeting_was_agreed_on(game, ysolda):
+    game.agree(ysolda, hour=10)
+    game.meetings.OnCancelTravel(ysolda)
+    assert game.agreed == [] and game.request() == {}
+
+
+# --- The place, for the conversations ---
+
+def test_the_place_is_known_before_anybody_is_brought(game, jon):
+    """Bringing somebody can take a few seconds, and the player may talk to somebody who lives there meanwhile"""
+    game.loading, seen = 2, []
+    game.meanwhile = lambda: seen.append(game.place_here)
+    game.go(INN)
+    assert seen == [INN]
+
+
+def test_the_place_of_a_meeting_is_gone_with_it(game, ysolda):
+    game.agree(ysolda)
+    game.go(INN)
+    assert game.place_here == "" # Too early
+    game.wait(8.1)
+    assert game.place_here == INN
+    game.go("Whiterun")
+    assert game.place_here == ""
+
+
+# --- Stories and saves ---
+
+def test_a_save_in_which_somebody_waits(game, jon):
+    game.texts.clear()
+    game.meetings.menus.clear()
+    game.real = 5.0
+    game.meetings.OnGameLoaded()
+    assert game.journal == ["Meet Jon at The Bannered Mare"] and game.meetings.menus == {"Loading Menu"} and game.meetings.DoesStoryWait()
+    game.go(INN)
+    assert game.stands(jon)
+    game.meetings.OnGameLoaded()
+    assert game.stands(jon) and game.place_here == INN and len(jon.moved_to) == 1
+    assert game.hear() == [] and not game.meetings.DoesStoryWait() # Mantella says that the story has gone on since
+
+
+def test_a_save_from_before_stories_waited_for_the_player(game, ysolda):
+    """It has a meeting from MeetAt, and the lists of that time"""
+    game.agree(ysolda)
+    game.meetings._storyLines = Array()
+    game.meetings._waitNames = Array()
+    game.meetings.OnGameLoaded()
+    assert not game.meetings.DoesStoryWait() and game.journal == ["Meet Ysolda at The Bannered Mare on the 17th of Last Seed at 8 PM"] and len(game.agreed) == 1
+    jon = game.known["Jon"] = Person("Jon", "Whiterun")
+    assert game.hear(("Jon", INN)) == ["brought"] and len(game.journal) == 2
+    game.wait(8.1)
+    game.go(INN)
+    assert game.stands(jon) and game.stands(ysolda)
+
+
+def test_a_save_without_anybody_who_waits(game):
+    game.meetings.conversation.repository.storyPlaceHere = INN # From another time
+    game.meetings.OnGameLoaded()
+    assert game.place_here == "" and game.request() == {} and not game.meetings.menus
+
+
 # --- The test in the game (MantellaMeetTest.psc), played here first ---
 
 ORGNARS_INN = "Skyrim.esm:0133C6"
@@ -938,8 +1303,11 @@ class Rehearsal(Game):
             person.Is3DLoaded = lambda person=person: person.cell == self.player.cell
             person.IsInLocation = lambda location, person=person: person.cell == location
             person.GetCurrentScene = lambda person=person: SimpleNamespace(Stop=lambda: setattr(person, "reason", "")) if person.reason == "in a scene" else None
-        self.repository = SimpleNamespace(storyTestOnLoad=0)
-        world = {name: value for name, value in self.found_by_the_script().items() if name != "Quest"}
+        self.known = {"Orgnar": self.orgnar, "Hulda": self.hulda}
+        self.asked_for: set[tuple] = set() # Whom the test had the plugin look for: name and IDs
+        self.repository = self.meetings.conversation.repository
+        self.repository.storyTestOnLoad = 0
+        world ={name: value for name, value in self.found_by_the_script().items() if name != "Quest"}
         world["Debug"].MessageBox = self.boxes.append
         world["Game"].GetPlayer = lambda: self.player
         world["Game"].SaveGame, world["Game"].LoadGame = self.saves.append, self.loads.append
@@ -951,6 +1319,7 @@ class Rehearsal(Game):
             "StorageUtil": SimpleNamespace(SetIntValue=lambda _, name, value: self.numbers.__setitem__(name, value), GetIntValue=lambda _, name: self.numbers.get(name, 0),
                                            AdjustIntValue=lambda _, name, value: self.numbers.__setitem__(name, self.numbers.get(name, 0) + value)),
             "MiscUtil": SimpleNamespace(WriteToFile=lambda file, text, append, timestamp: self.results.append(text.strip())),
+            "StringUtil": SimpleNamespace(Find=str.find, GetLength=len), "PapyrusUtil": SimpleNamespace(StringJoin=lambda texts, between: between.join(texts)),
             "ModEvent": SimpleNamespace(Create=lambda name: [name], PushForm=list.append, Send=lambda event: getattr(self.meetings, self.meetings.mod_events[event[0]])(*event[1:]))})
 
     def found_by_the_script(self) -> dict:
@@ -964,6 +1333,8 @@ class Rehearsal(Game):
             return {0x13486: self.orgnar if self.is_orgnar_known else None, 0x1A66E: self.hulda, 0x13163: ORGNARS_INN}.get(number) if number in (0x13486, 0x1A66E, 0x13163) else known(number, file)
         world["Game"].GetFormFromFile = form
         world["Utility"].Wait = self.let_time_pass
+        find_people = world["MantellaQuestChecks"].FindPeople
+        world["MantellaQuestChecks"].FindPeople = lambda *lists: (self.asked_for.update(zip(*lists)), find_people(*lists))[1]
         return world
 
     def let_time_pass(self, seconds: float) -> None:
@@ -1001,6 +1372,14 @@ class Rehearsal(Game):
             self.real = 5.0
             self.meetings.OnGameLoaded()
             self.test.Run(4, self.repository, self.meetings.conversation)
+        return self.failed()
+
+    def play_waiting(self) -> list[str]:
+        """The short run about people who wait because of a story"""
+        self.test.Run(5, self.repository, self.meetings.conversation)
+        return self.failed()
+
+    def failed(self) -> list[str]:
         return [line.split()[1] for line in self.results if line.startswith("FAIL")]
 
 
@@ -1042,7 +1421,7 @@ HIDE_LINE = "SetObjectiveDisplayed(FIRST_LINE() + i, false)"
     ("_wereBrought[i] = false\n    person.EvaluatePackage()", "_agreements[i] = NOTHING()", ["still-agreed", "again", "missed"]),
     ("Function Listen()", "Function Listen()\nCloseAll()", ["after-load", "missed"]),
     ("_agreements[i] = MISSED()", "_agreements[i] = NOTHING()", ["missed"]),
-    ("if now >= _ends[i]", "if now >= _ends[i] + 1.0", ["missed", "over"]),
+    ("&& now >= _ends[i]", "&& now >= _ends[i] + 1.0", ["missed", "over"]),
     (HIDE_LINE, "SetActive(true)", ["missed", "called-off", "all-closed"]),
     ("Close(i)\n        Debug.Notification(text)", "CloseAll()\n        Debug.Notification(text)", ["called-off"]),
     ("Event OnCancelTravel(Form speaker)", "Event OnCancelTravel(Form speaker)\nreturn", ["called-off"]),
@@ -1052,6 +1431,39 @@ def test_the_test_in_the_game_notices_a_mistake(right, wrong, failed):
     noticed = game.play()
     assert set(failed) <= set(noticed), noticed
     assert f"{len(noticed)} checks failed" in game.boxes[-1]
+
+
+@pytest.mark.parametrize("reason", ["", "in a scene"])
+def test_the_short_test_in_the_game_passes(reason):
+    """About people who wait because of a story"""
+    game = Rehearsal()
+    game.orgnar.reason = reason
+    started = game.real
+    assert game.play_waiting() == []
+    assert [line.split()[1] for line in game.results if line.startswith("PASS")] == ["answers", "lines", "waits", "not-moved", "place", "waits-at-once", "stays", "nobody", "all-back"]
+    assert len(game.boxes) == 1 and "everything passed" in game.boxes[0] and game.journal == [] and not game.saves and game.real - started < 75
+    with open(os.path.join("data", "Skyrim", "skyrim_characters.csv"), encoding="utf-8-sig") as f:
+        ids = {(row["name"], row["base_id"], row["ref_id"]) for row in csv.DictReader(f)}
+    assert game.asked_for - ids == {("Nobody With This Name", "", "")}
+
+
+@pytest.mark.parametrize("right,wrong,failed", [
+    ("_waitPlaces = places", "_waitPlaces = refIds", ["answers", "waits"]),
+    ('return "missing"', 'return "brought"', ["answers"]),
+    ('answer = "at|" + PlaceNameOf(person)', 'answer = "at|"', ["answers"]),
+    ("SetObjectiveDisplayed(FIRST_LINE() + i, true, true)", "SetActive(true)", ["lines", "stays"]),
+    ("&& _places[i] != \"\"", "", ["not-moved"]),
+    ("conversation.repository.storyPlaceHere = placeHere\n    if", "if", ["all-back"]),
+    ("RegisterForSingleUpdate(0.1)", "SetActive(true)", ["waits-at-once"]),
+    ("(!people || people.Find(_people[i]) < 0)", "false", ["stays", "nobody"]),
+    ("Function Close(int i)", "Function Close(int i)\nLetGo(i)", ["stays"]),
+    ("Function LetGo(int i)", "Function LetGo(int i)\nreturn", ["all-back"]),
+    ("person.MoveTo(_waysBack[i])", "person.EvaluatePackage()", ["all-back"]),
+])
+def test_the_short_test_in_the_game_notices_a_mistake(right, wrong, failed):
+    game = Rehearsal({right: wrong})
+    noticed = game.play_waiting()
+    assert set(failed) <= set(noticed), noticed
 
 
 @pytest.mark.parametrize("why", ["older plugin", "a conversation", "somebody is dead"])

@@ -97,7 +97,7 @@ def test_only_people_of_the_story_can_want_to_talk(world: World):
 def test_the_judge_is_told_the_name_of_the_player(world: World):
     is_story_with_wish(world, 2)
     for prompt in world.judge.prompts:
-        assert f'"why this person wants to talk to {PLAYER}. Leave it empty if the name above is empty"' in prompt and "{player_name}" not in prompt
+        assert f'"what this person wants to tell or ask {PLAYER}, and why. Leave it empty if the name above is empty"' in prompt and "{player_name}" not in prompt
 
 
 def test_the_requests_of_world_events_say_nothing_about_it(tmp_path, default_config):

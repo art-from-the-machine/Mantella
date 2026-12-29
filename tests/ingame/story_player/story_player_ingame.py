@@ -1,18 +1,24 @@
-"""In-game test of the player in World Stories: people from a story who want to talk to the player. The game plays it by itself
-(MantellaStoryTest.psc in Mantella-Spell), and MantellaSoftware runs as always. This script stands on both sides of it:
+"""Two in-game tests of the player in World Stories. The game plays them by itself, and MantellaSoftware runs as always. This script stands on
+both sides of it:
 
 - It is the AI service (story_stand_in.py). Nothing goes to a real one, so the test costs nothing, and the story is the same every time.
 - It passes the messages of the game on to MantellaSoftware (game_link.py) and records them.
-- It begins the test with a story about Hulda, with Mikael and Farengar in it. After its second step Hulda wants to talk to the player, after
-  the third all three of them, and after the fourth nobody.
+- It begins the test with a story about Hulda, with Mikael and Farengar in it.
 
 Your playthrough stays as it is: the test has a World ID of its own, so its story and its memories are in a folder of their own.
 MantellaSoftware listens on another port during the test, so nothing your own saves send reaches it.
 
+People from a story who want to talk to the player (MantellaStoryTest.psc in Mantella-Spell, about 20 minutes). After the second step of the
+story Hulda wants to talk to the player, after the third all three of them, and after the fourth nobody:
+
     python tests/ingame/story_player/story_player_ingame.py run --game "<Skyrim folder>"
 
-then follow the steps it prints. It takes about 20 minutes, and the NPCs' lines are silent. At the end it prints PASS or FAIL for each check
-and puts your config.ini back. If it stops halfway, "cleanup" does that. Nothing is deleted: what the test made is moved to another folder."""
+A story that waits for the player (MantellaStoryWaitTest.psc, about 4 minutes). Its second step is only written once the player has not come:
+
+    python tests/ingame/story_player/story_player_ingame.py waiting --game "<Skyrim folder>"
+
+Then follow the steps it prints. The NPCs' lines are silent. At the end it prints PASS or FAIL for each check and puts your config.ini back.
+If it stops halfway, "cleanup" does that. Nothing is deleted: what the test made is moved to another folder."""
 import argparse
 import glob
 import os
@@ -20,9 +26,9 @@ import re
 import shutil
 import sys
 from collections import Counter
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from datetime import datetime
-from typing import Any
+from typing import Any, Callable
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..")))
 from src.game_manager import GameStateManager # noqa: E402
@@ -33,17 +39,11 @@ from src.world_stories.story_store import FILE_NAME, Record # noqa: E402
 from tests.ingame.actions.actions_ingame import is_mantella_running, settings_for_test as settings_for_actions, wait_for_mantella_to_stop # noqa: E402
 from tests.ingame.silent_voice import start_silent_voice # noqa: E402
 from tests.ingame.story_player.game_link import start_game_link # noqa: E402
-from tests.ingame.story_player.story_stand_in import (GAME, GAME_MASTER, JUDGE, MODEL, NOTE, NPC, OTHER, SUMMARY, WISHES, WRITER, Entry, # noqa: E402
-                                                      Recording, judged_step, start_story_stand_in, written_step)
+from tests.ingame.story_player.story_stand_in import (GAME, GAME_MASTER, JUDGE, MODEL, NOTE, NPC, OTHER, SOMEBODY_COMES, STORY_WAITS, SUMMARY, WAITING, # noqa: E402
+                                                      WISHES, WRITER, Entry, Recording, StoryPlan, judged_step, start_story_stand_in, written_step)
 from tests.ingame.talk_settings.talk_settings_ingame import LOG_SETTINGS, TIME_FORMAT, Report, default_mantella_folder, read_log, write_settings # noqa: E402
 from tests.world_stories.story_world import section # noqa: E402
 
-BATCH = "mps"
-BATCH_LINES = [
-    "set gamehour to 14", # The test keeps to this hour, so no day begins by itself in between
-    "player.moveto 1A66E", # Next to Hulda in the Bannered Mare
-    "setpqv MantellaQuest storyTestRun 1", # MantellaListenerScript starts MantellaStoryTest on its next tick
-]
 BACKUP_FILE = "config.ini.bak-story-test" # In Mantella's folder: your config.ini before the test
 RECORDING_FILE = "story_test_recording.jsonl" # In Mantella's folder: everything that happened
 STAND_IN_PORT = 5123
@@ -62,6 +62,9 @@ CHECKS = ["plugin-town", "plugin-distance", "plugin-other-town", "plugin-followe
           "next-day", "talked", "three-people", "one-at-a-time", "one-is-done", "one-per-arrival", "not-free", "from-afar", "fight",
           "older-save", "older-save-comes", "older-save-talked", "next-step"]
 VISITS = 5 # How many conversations begin because somebody comes, at least
+# Those of MantellaStoryWaitTest
+WAITING_CHECKS = ["nobody-yet", "both-wait", "both-stand", "talked", "both-stay", "put-back", "waits-again", "other-meeting", "not-there", "at-jorrvaskr", "met",
+                  "both-again", "follower", "days-over"]
 
 START = comm_consts.KEY_REQUESTTYPE_STARTCONVERSATION
 DAY, NEWS = comm_consts.KEY_REQUESTTYPE_WORLDSTORIES_DAY, comm_consts.KEY_REQUESTTYPE_WORLDSTORIES_NEWS
@@ -141,14 +144,14 @@ def sent(entries: list[Entry], *types: str) -> int:
     return sum(entry.kind == GAME and entry.what in types for entry in entries)
 
 
-def check_notes(entries: list[Entry], report: Report) -> None:
+def check_notes(entries: list[Entry], report: Report, checks: list[str] = CHECKS) -> None:
     """What the test in the game has found"""
     results: dict[str, str] = {}
     for entry in entries:
         found = re.match(r"(PASS|FAIL|SKIP) (\S+) ?(.*)", entry.what, re.IGNORECASE | re.DOTALL) if entry.kind == NOTE else None
         if found and not results.get(found.group(2).lower(), "").startswith("FAIL"):
             results[found.group(2).lower()] = f"{found.group(1).upper()} {found.group(3)}"
-    for check_id in CHECKS:
+    for check_id in checks:
         result = results.pop(check_id, "FAIL never checked (the test stopped before it)")
         if result.startswith("SKIP"):
             report.info(f"{check_id}: not checked, {result[5:]}")
@@ -210,6 +213,31 @@ def check_memories(entries: list[Entry], report: Report) -> None:
     since = section(written[4], "## Since the Last Step") if 4 in written and "## Since the Last Step" in written[4] else ""
     report.check(f"Mikael and Farengar Secret-Fire wanted to talk to {player}, but could not find {player}." in since, f"since-last-step: the fourth step is told who could not find you: {since.strip() or 'nothing'}")
     report.check("Hulda" not in since, "since-last-step-older-save: Hulda isn't among them, as you have talked again after loading the older save")
+
+
+def check_waiting(entries: list[Entry], report: Report) -> None:
+    """How often Mantella asks who waits, what the conversations are told about it, and what the story says about the player who didn't come"""
+    asked = [i for i, entry in enumerate(entries) if entry.kind == MODEL and entry.what == WAITING]
+    report.check(len(asked) == len(STORY_WAITS.waits), f"questions: Mantella asked {len(asked)} times who waits for you, instead of {len(STORY_WAITS.waits)}")
+    starts = [i for i, entry in enumerate(entries) if entry.kind == GAME and entry.what == START]
+    talks = [[entry.data["text"] for entry in entries[start:end] if entry.kind == MODEL and entry.what == NPC] for start, end in zip(starts, [*starts[1:], len(entries)])]
+    report.check(len(talks) == 2 and all(talks), f"conversations: {len(talks)} conversations took place, instead of 2")
+    player = names_in(entries[starts[0]])[0] if starts else ""
+    waits_here = f"Farengar Secret-Fire and Mikael are waiting here for {player}. The reason of Farengar Secret-Fire: {STORY_WAITS.waits[0]['Farengar Secret-Fire']}"
+    meets_here = f"Farengar Secret-Fire and {player} meet here now, as they had agreed."
+    first, second = (talks[i] if i < len(talks) else [] for i in range(2))
+    report.check(bool(first) and all(text.count(waits_here) == 1 for text in first) and not any(meets_here in text for text in first), "told-waiting: in the first conversation, he knew once why he waits there")
+    report.check(any(meets_here in text for text in second) and not any("waiting here for" in text for text in second), "told-meeting: in the second one, he knew that you had agreed to meet there")
+    written = [i for i, entry in enumerate(entries) if entry.kind == MODEL and entry.what == WRITER]
+    steps = {written_step(entries[i].data["text"]) for i in written}
+    report.check(steps == {2} and bool(asked) and written[0] > asked[-1], f"step: only the second step was written, after the last question: {sorted(steps)}")
+    text = entries[written[-1]].data["text"] if written else ""
+    since = section(text, "## Since the Last Step") if "## Since the Last Step" in text else ""
+    report.check(f"Mikael waited for {player} at The Bannered Mare, but {player} did not show up." in since and "Farengar" not in since,
+                 f"since-last-step: it is told that only Mikael waited in vain: {since.strip() or 'nothing'}")
+
+
+def check_stand_in(entries: list[Entry], report: Report) -> None:
     problems = [f"{entry.what}: {entry.data['error']}" for entry in entries if entry.kind == MODEL and entry.data.get("error")]
     report.check(not problems, f"stand-in: the stand-in AI service understood every request {'. '.join(problems)}")
 
@@ -221,7 +249,42 @@ def check(entries: list[Entry]) -> Report:
     check_initiative(entries, report)
     check_visits(entries, report)
     check_memories(entries, report)
+    check_stand_in(entries, report)
     return report
+
+
+def check_story_waits(entries: list[Entry]) -> Report:
+    report = Report()
+    check_notes(entries, report, WAITING_CHECKS)
+    check_waiting(entries, report)
+    check_stand_in(entries, report)
+    return report
+
+
+# --- The two tests ---
+
+@dataclass(frozen=True)
+class GameTest:
+    number: int # What storyTestRun is set to
+    batch: str # The name of the batch file
+    plan: StoryPlan
+    settings: dict[str, str] # Other than those of settings_for_test
+    check: Callable[[list[Entry]], Report]
+    minutes: int
+    who_is_needed: str
+    what_it_does: str
+
+    @property
+    def batch_lines(self) -> list[str]:
+        return ["set gamehour to 14", # The test keeps to this hour, so no day begins by itself in between
+                "player.moveto 1A66E", # Next to Hulda in the Bannered Mare
+                f"setpqv MantellaQuest storyTestRun {self.number}"] # MantellaListenerScript starts the test on its next tick
+
+
+COMES = GameTest(1, "mps", SOMEBODY_COMES, {}, check, 20, "Hulda, Mikael,\n     Farengar and Orgnar are alive",
+                 "moves you around, presses your sneak key, lets days pass and loads a save by\n     itself")
+WAITS = GameTest(6, "mpw", STORY_WAITS, {"world_stories_days_shortest": "1", "world_stories_days_longest": "1", "world_stories_days_waits": "2"}, check_story_waits, 4,
+                 "Hulda, Mikael\n     and Farengar are alive and don't follow you", "moves you around, talks and lets days pass by itself")
 
 
 # --- Setting up and putting back ---
@@ -263,27 +326,28 @@ def put_away(paths: list[str], old_files_folder: str) -> list[str]:
     return moved
 
 
-def setup(game_folder: str, mantella_folder: str) -> str:
+def setup(game_folder: str, mantella_folder: str, test: GameTest = COMES) -> str:
     """Returns why the test can't begin. '' if it can"""
     config_path, backup_path = os.path.join(mantella_folder, "config.ini"), os.path.join(mantella_folder, BACKUP_FILE)
     if os.path.exists(backup_path) or playthroughs_of_test(mantella_folder):
         return "The last test was not put away. Run cleanup first."
     shutil.copyfile(config_path, backup_path)
-    missing = write_settings(config_path, {**settings_for_test(), **LOG_SETTINGS})
+    settings = {**settings_for_test(), **test.settings, **LOG_SETTINGS}
+    missing = write_settings(config_path, settings)
     write_settings(config_path, SETTINGS_TO_BLANK)
-    if missing:
-        shutil.copyfile(backup_path, config_path)
-        return f"These settings are not in config.ini. Start the new version of Mantella once so it writes them, close it, run cleanup, and then run this again: {missing}"
-    with open(os.path.join(game_folder, f"{BATCH}.txt"), "w", encoding="utf-8", newline="\r\n") as f:
-        f.write("\n".join(BATCH_LINES) + "\n")
+    # Newer than your config.ini: Mantella only writes them once you change a setting. It reads them from any section, also the last one
+    with open(config_path, "a", encoding="utf-8") as f:
+        f.write("".join(f"\n{key} = {settings[key]}\n" for key in missing))
+    with open(os.path.join(game_folder, f"{test.batch}.txt"), "w", encoding="utf-8", newline="\r\n") as f:
+        f.write("\n".join(test.batch_lines) + "\n")
     return ""
 
 
-def cleanup(game_folder: str | None, mantella_folder: str, saves_folder: str, old_files_folder: str) -> None:
+def cleanup(game_folder: str | None, mantella_folder: str, saves_folder: str, old_files_folder: str, makes_save: bool = True) -> None:
     config_path, backup_path = os.path.join(mantella_folder, "config.ini"), os.path.join(mantella_folder, BACKUP_FILE)
     paths = [*playthroughs_of_test(mantella_folder), os.path.join(mantella_folder, RECORDING_FILE), *glob.glob(os.path.join(glob.escape(saves_folder), f"{MIDDLE_SAVE}.*"))]
     if game_folder:
-        paths.append(os.path.join(game_folder, f"{BATCH}.txt"))
+        paths += [os.path.join(game_folder, f"{test.batch}.txt") for test in (COMES, WAITS)]
     has_backup = os.path.exists(backup_path)
     if has_backup:
         wait_for_mantella_to_stop(mantella_folder)
@@ -295,7 +359,7 @@ def cleanup(game_folder: str | None, mantella_folder: str, saves_folder: str, ol
         print("Put your config.ini back.")
     for path in moved:
         print(f"Moved to {path}")
-    if not any(MIDDLE_SAVE in path for path in moved):
+    if makes_save and not any(MIDDLE_SAVE in path for path in moved):
         print(f"There was no save named {MIDDLE_SAVE} in {saves_folder}. If the test made it somewhere else, for example in the profile of Mod Organizer, you can delete it in the game.")
 
 
@@ -307,11 +371,11 @@ def print_errors(mantella_folder: str, since: datetime) -> None:
             print(f"  {error}")
 
 
-def run(game_folder: str, mantella_folder: str, saves_folder: str, old_files_folder: str) -> bool:
+def run(test: GameTest, game_folder: str, mantella_folder: str, saves_folder: str, old_files_folder: str) -> bool:
     while is_mantella_running(mantella_folder):
         print("Mantella is running. Close its window, then press Enter here.")
         input()
-    problem = setup(game_folder, mantella_folder)
+    problem = setup(game_folder, mantella_folder, test)
     if problem:
         print(problem)
         return False
@@ -320,7 +384,7 @@ def run(game_folder: str, mantella_folder: str, saves_folder: str, old_files_fol
     servers: list[Any] = []
     try:
         try:
-            servers.append(start_story_stand_in(STAND_IN_PORT, recording))
+            servers.append(start_story_stand_in(STAND_IN_PORT, recording, test.plan))
             servers.append(start_silent_voice())
             servers.append(start_game_link(GAME_PORT, MANTELLA_PORT, recording, lambda message: begin_story(mantella_folder, message)))
         except OSError as e:
@@ -329,15 +393,13 @@ def run(game_folder: str, mantella_folder: str, saves_folder: str, old_files_fol
         print(f"""Saved your config.ini as {BACKUP_FILE}, and set up Mantella for the test. No real AI service is used.
 Now:
   1. Start the new version of Mantella.
-  2. Start the game with the new version of the add-on, and load a normal save (not an autosave or a quicksave) in which Hulda, Mikael,
-     Farengar and Orgnar are alive. Don't save during the test.
-  3. Type in the console: bat {BATCH}
-  4. Close the console and don't touch anything. The test moves you around, presses your sneak key, lets days pass and loads a save by
-     itself. Keep the game window active. It takes about 20 minutes, and what it does appears here.
+  2. Start the game with the new version of the add-on, and load a normal save (not an autosave or a quicksave) in which {test.who_is_needed}. Don't save during the test.
+  3. Type in the console: bat {test.batch}
+  4. Close the console and don't touch anything. The test {test.what_it_does}. Keep the game window active. It takes about {test.minutes} minutes, and what it does appears here.
   5. When a box in the game says that it is done, press Enter here.
 """)
         input()
-        report = check(recording.entries)
+        report = test.check(recording.entries)
         print_errors(mantella_folder, since)
         print(f"\n{'All checks passed' if report.passed else 'Some checks FAILED'}")
         print("\nNow load the save you began with, or close the game. Close Mantella. Then press Enter here to put your config.ini back.")
@@ -346,12 +408,12 @@ Now:
     finally:
         for server in servers:
             server.shutdown()
-        cleanup(game_folder, mantella_folder, saves_folder, old_files_folder)
+        cleanup(game_folder, mantella_folder, saves_folder, old_files_folder, makes_save=test is COMES)
 
 
 def main():
     parser = argparse.ArgumentParser(description="In-game test of the player in World Stories")
-    parser.add_argument("command", choices=["run", "cleanup"])
+    parser.add_argument("command", choices=["run", "waiting", "cleanup"], help="run: people who want to talk to the player. waiting: a story that waits for the player")
     parser.add_argument("--game", help="Skyrim's folder, where the console reads batch files")
     parser.add_argument("--mantella-folder", default=default_mantella_folder(), help="Mantella's user folder (default: Documents/My Games/Mantella)")
     parser.add_argument("--saves", default=default_saves_folder(), help="Where the game saves, to put the test's own save away (default: Documents/My Games/Skyrim Special Edition/Saves)")
@@ -362,8 +424,8 @@ def main():
         cleanup(args.game, args.mantella_folder, args.saves, old_files_folder)
         return
     if not args.game:
-        parser.error("run needs --game")
-    sys.exit(0 if run(args.game, args.mantella_folder, args.saves, old_files_folder) else 1)
+        parser.error(f"{args.command} needs --game")
+    sys.exit(0 if run(WAITS if args.command == "waiting" else COMES, args.game, args.mantella_folder, args.saves, old_files_folder) else 1)
 
 
 if __name__ == "__main__":

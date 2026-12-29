@@ -4,7 +4,7 @@ import logging
 import re
 import time
 from dataclasses import dataclass
-from typing import Any, Callable, Protocol, TypeVar
+from typing import Any, Callable, Collection, Protocol, TypeVar
 
 from src.config.config_loader import ConfigLoader
 from src.config.definitions.prompt_definitions import PromptDefinitions
@@ -24,6 +24,7 @@ timings_log = get_topic_logger(LogTopic.TIMINGS)
 CREATION_PROMPT = "world_stories_creation_prompt"
 STEP_PROMPT = "world_stories_step_prompt"
 JUDGE_PROMPT = "world_stories_judge_prompt"
+WAITING_PROMPT = "world_stories_waiting_prompt"
 
 T = TypeVar("T")
 
@@ -127,18 +128,19 @@ class StoryRequest:
         self.__format = answer_format(format_template, language, player_name)
         self.__texts = texts
 
-    def build(self, values: dict[str, str], texts: dict[str, str]) -> str:
+    def build(self, values: dict[str, str], texts: dict[str, str], conditions: Collection[str] = ()) -> str:
         """The filled prompt.
 
         Args:
             values: short variables
             texts: bios and other texts that people have written. Filled last and in one go, so text in them that looks like a variable is left alone
+            conditions: the conditions of the prompt that are true
         """
         try:
             prompt = self.__config.prompt_profile_manager.resolve_prompt(self.__prompt_type, self.__prompt_text)
         except PromptSectionError as e:
             raise StoryRequestFailed(f"A prompt of {self.__texts.feature} can't be used: {e}") from e
-        prompt = fill_prompt_variables(PromptDefinitions.apply_prompt_conditions(self.__prompt_type, prompt, set()), values)
+        prompt = fill_prompt_variables(PromptDefinitions.apply_prompt_conditions(self.__prompt_type, prompt, set(conditions)), values)
         pattern = "|".join(re.escape("{" + name + "}") for name in texts)
         return tidy(re.sub(pattern, lambda match: texts[match.group(0)[1:-1]], prompt) if pattern else prompt)
 

@@ -59,7 +59,14 @@ In fixed_version, write only the fields that you changed, with the same names as
    "text": "what this person experienced from their pov, in the third person and with names, as a whole paragraph"}],
  "wants_to_talk_to_player": [
    {"name": "usually empty. Only the full name of somebody who has a real reason of their own to talk to {player_name} in private after this step and before the next step, whatever it is",
-    "reason": "why this person wants to talk to {player_name}. Leave it empty if the name above is empty"}]}"""
+    "reason": "what this person wants to tell or ask {player_name}, and why. Leave it empty if the name above is empty"}]}"""
+
+WAITING_FORMAT = FORMAT_START + """Leave the names of the fields, the people and the places exactly as they are given.
+
+{"waits_for_player": [
+  {"name": "usually empty. Only the full name of somebody who will wait for {player_name} because {player_name} has to be present for what is still to come or agreed to be present. Everybody who waits gets an entry of their own",
+   "reason": "why this person waits for {player_name}. Leave it empty if the name above is empty"}],
+ "waiting_place": "null, or the place where they will wait, exactly as it is written in the list of places"}"""
 
 REJECTION = """## Your Last Answer Was Rejected
 It was rejected for this reason:
@@ -115,9 +122,16 @@ def step_result_text(number: int, step: StoryStep) -> str:
     return step.result_sentence or ENDING_SENTENCE
 
 
-def steps_text(steps: list[StoryStep]) -> str:
-    return "\n\n".join(f"Step {number}, Day {step.day}\nHow it turned out: {step_result_text(number, step)}\nWhat happened: {step.what_happens}"
-                       for number, step in enumerate(steps, start=1))
+def steps_text(steps: list[StoryStep], player_name: str) -> str:
+    """Everything that has happened. If somebody waited for the player in vain after a step, this follows it. Otherwise the old promise would still
+    be in people's memories, and they would wait again and again. After the last one, since_last_step_text says it"""
+    texts: list[str] = []
+    for number, step in enumerate(steps, start=1):
+        text = f"Step {number}, Day {step.day}\nHow it turned out: {step_result_text(number, step)}\nWhat happened: {step.what_happens}"
+        if number < len(steps) and step.missed_waiting:
+            text += f"\nAfterwards: {waited_in_vain_text(step.missed_waiting.names, step.missed_waiting.where, player_name)}"
+        texts.append(text)
+    return "\n\n".join(texts)
 
 
 def names_text(names: list[str], most: int | None = None) -> str:
@@ -131,9 +145,20 @@ def names_text(names: list[str], most: int | None = None) -> str:
     return " and ".join([", ".join(names[:-1]), names[-1]] if len(names) > 1 else names)
 
 
-def since_last_step_text(names: list[str], player_name: str) -> str:
-    """Who wanted to talk to the player after the last step, but has not. It says nothing about how they feel or what they do about it"""
-    return f"## Since the Last Step\n- {names_text(names)} wanted to talk to {player_name}, but could not find {player_name}." if names else ""
+def waited_in_vain_text(names: list[str], where: str, player_name: str) -> str:
+    """
+    Args:
+        where: "at The Bannered Mare", or '' if it isn't known
+    """
+    return f"{names_text(names)} waited for {player_name}{f' {where}' if where else ''}, but {player_name} did not show up."
+
+
+def since_last_step_text(could_not_talk: list[str], waited: str, player_name: str) -> str:
+    """Who wanted to talk to the player after the last step but has not, and who waited for them in vain (waited_in_vain_text). It says nothing
+    about how they feel or what they do about it"""
+    lines = [f"- {names_text(could_not_talk)} wanted to talk to {player_name}, but could not find {player_name}."] if could_not_talk else []
+    lines += [f"- {waited}"] if waited else []
+    return "## Since the Last Step\n" + "\n".join(lines) if lines else ""
 
 
 def changes_text(dead: list[str], followers: list[str], player_name: str, heading: str = "##") -> str:
@@ -143,9 +168,14 @@ def changes_text(dead: list[str], followers: list[str], player_name: str, headin
     return f"{heading} Who Is Not There Any More\n" + "\n".join(lines) if lines else ""
 
 
-def story_so_far_text(story: Story, steps: list[StoryStep], changes: str) -> str:
+def places_text(names: list[str]) -> str:
+    """The places where somebody can wait for the player, each name exactly as the game writes it"""
+    return "\n".join(f"- {name}" for name in names) or "None."
+
+
+def story_so_far_text(story: Story, steps: list[StoryStep], changes: str, player_name: str) -> str:
     """The form and all steps, for the judge"""
-    parts = ["### The Story\n" + form_text(story), "### What Has Happened So Far\n" + steps_text(steps)]
+    parts = ["### The Story\n" + form_text(story), "### What Has Happened So Far\n" + steps_text(steps, player_name)]
     return "\n\n".join(parts + ([changes] if changes else []))
 
 

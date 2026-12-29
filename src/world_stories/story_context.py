@@ -43,6 +43,7 @@ class StorySettings:
     want: list[str]
     leave_out: list[str]
     talks_are_remembered: bool = True # Conversation summaries are on
+    days_waits: int = 3 # How long a story waits for the player. 0 for no limit
 
     @property
     def people_suggested(self) -> int:
@@ -57,7 +58,7 @@ class StorySettings:
             people_for_new_story=max(1, config.world_stories_people_new), people_for_step=max(0, config.world_stories_people_step),
             most_steps=max(FEWEST_STEPS, config.world_stories_most_steps), shortest=shortest, longest=max(shortest, config.world_stories_days_longest),
             pause_minutes=max(0, config.world_stories_pause_minutes), want=split_names(config.world_stories_want), leave_out=split_names(config.world_stories_leave_out),
-            talks_are_remembered=bool(config.world_stories_talks_are_remembered))
+            talks_are_remembered=bool(config.world_stories_talks_are_remembered), days_waits=max(0, config.world_stories_days_waits))
 
 
 def people_dead_by_quest_tags(check_list: CheckList, outcomes: Outcomes) -> set[str]:

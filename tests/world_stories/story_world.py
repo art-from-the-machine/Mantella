@@ -16,12 +16,14 @@ from src.quest_tags.conditions import CheckList
 from src.remember.summaries import Summaries
 from src.world_stories import game_messages
 from src.world_stories.daily_work import DailyWork
-from src.world_stories.story import PersonRef, Story
+from src.world_stories.game_news import BROUGHT, GameNews, NewsRequest
+from src.world_stories.places import Places
+from src.world_stories.story import Meeting, PersonRef, Story
 from src.world_stories.story_context import StoryContext
 from src.world_stories.story_dice import StepResults
 from src.world_stories.story_drives import StoryDrives
 from src.world_stories.story_editor import StoryEditor
-from src.world_stories.story_people import Answer, HOLDS_BY_ID
+from src.world_stories.story_people import Answer, HOLD_NAMES, HOLDS_BY_ID
 from src.world_stories.story_tables import StoryTables, TableFolders
 from src.world_stories.world_stories import GameReply, Job, WorldStories
 
@@ -35,6 +37,13 @@ WHITERUN = [("Anna Longhair", "whiterun,bannered_mare"), ("Bjorn Oakhand", "whit
             ("Dagny Bluecloak", "whiterun,dragonsreach"), ("Einar Frost", "whiterun,dragonsreach"), ("Freya Stone", "whiterun,the_companions"),
             ("Gunnar Ash", "whiterun,the_companions"), ("Hilde Marsh", "whiterun"), ("Ivar Reed", "whiterun"), ("Jorunn Vale", "whiterun")]
 RIFTEN = [("Kari Hook", "riften,ragged_flagon"), ("Leif Barrel", "riften,ragged_flagon"), ("Mjoll Rook", "riften"), ("Nils Harbor", "riften")]
+
+
+# As the game sends them: ID, name, hold, town
+MARE, FLAGON = "Skyrim.esm:01605E", "Skyrim.esm:016BD8"
+PLACES = [f"{MARE}|The Bannered Mare|Whiterun Hold|Whiterun", "Skyrim.esm:0165A3|Dragonsreach|Whiterun Hold|Whiterun", "Skyrim.esm:016778|Hall of the Dead|Whiterun Hold|Whiterun",
+          "Skyrim.esm:0133C6|Sleeping Giant Inn|Whiterun Hold|Riverwood", f"{FLAGON}|The Ragged Flagon|The Rift|Riften", "Skyrim.esm:016DF1|Hall of the Dead|The Reach|Markarth",
+          "Skyrim.esm:016BD9|The Bee and Barb|The Rift|Riften"]
 
 
 def person_row(number: int, name: str, tags: str, **values: Any) -> dict[str, Any]:
@@ -52,6 +61,8 @@ class FakeGame:
         self.quest_check_list = CheckList({})
         self.events_by_tag: dict[str, str] = {} # Quest tag -> what people with it know once it has an outcome
         self.with_bio_from_player: set[str] = set()
+        self.places = Places()
+        self.places.take(PLACES, HOLD_NAMES)
 
     def is_from_original_game(self, row: Any) -> bool:
         return self.character_df.loc[row, "author"] == "Bethesda"
@@ -159,6 +170,11 @@ class FakeJudge(FakeModel):
         self.best = 1
         self.skips: set[str] = set() # Who gets no entry
         self.wants: dict[str, str] = {} # Who wants to talk to the player after every step -> why
+        self.waiting = FakeWaiting() # The same model is asked who waits for the player. Its requests and answers are kept apart here
+
+    def request_call(self, messages: Any, topic_log: Any = None) -> str | None:
+        is_waiting_question = '"waits_for_player"' in str(messages.get_openai_messages()[1]["content"]) # The answer format
+        return self.waiting.request_call(messages, topic_log) if is_waiting_question else super().request_call(messages, topic_log)
 
     def good_answer(self, prompt: str) -> dict[str, Any]:
         number = len(self.prompts)
@@ -174,6 +190,18 @@ class FakeJudge(FakeModel):
         return {"pros_and_cons": [{"version": "1", "pros": "good", "cons": "bad"}], "why_best": "it is better", "best": str(self.best), "problems": [], "fixed_version": {},
                 "memories": [{"name": name, "text": f"{name} remembers {number}."} for name in names if name not in self.skips],
                 "wants_to_talk_to_player": [{"name": name, "reason": reason} for name, reason in self.wants.items()] or [{"name": "", "reason": ""}]}
+
+
+class FakeWaiting(FakeModel):
+    """Answers the question who waits for the player. Nobody does, unless a test says so"""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.waits: dict[str, str] = {} # Who waits whenever Mantella asks -> why
+        self.place: str | None = None
+
+    def good_answer(self, prompt: str) -> dict[str, Any]:
+        return {"waits_for_player": [{"name": name, "reason": reason} for name, reason in self.waits.items()] or [{"name": "", "reason": ""}], "waiting_place": self.place}
 
 
 class SummaryModel(FakeModel):
@@ -305,25 +333,29 @@ class World:
         for feature in self.features:
             feature.conversation_ended([self.in_game(name).name for name in names])
 
-    def short_talk(self, *names: str) -> list[str]:
+    def short_talk(self, *names: str, at: str = "") -> list[str]:
         """A conversation that is too short to be remembered. Returns what it was told about the people in it"""
         self.talk_to(*names)
-        events = self.tell(*names)
+        events = self.tell(*names, at=at)
         for feature in self.features:
             feature.conversation_ended()
         self.work()
         return events
 
-    def tell(self, *names: str) -> list[str]:
-        """What the conversation with these people is told about who wants to talk to the player"""
-        return self.stories.tell_conversation([self.in_game(name) for name in names])
+    def tell(self, *names: str, at: str = "") -> list[str]:
+        """What the conversation with these people is told about who wants to talk to the player or waits for them
 
-    def talk(self, *names: str) -> list[str]:
+        Args:
+            at: the ID of the place where it takes place, if somebody waits there
+        """
+        return self.stories.tell_conversation([self.in_game(name) for name in names], at)
+
+    def talk(self, *names: str, at: str = "", text: str = "They talked about the weather.") -> list[str]:
         """A conversation with the player that is remembered. Returns what it was told about the people in it"""
         self.time += 1000
         self.talk_to(*names)
-        events = self.tell(*names)
-        self.end_talk(*names)
+        events = self.tell(*names, at=at)
+        self.end_talk(*names, text=text)
         return events
 
     @property
@@ -335,6 +367,49 @@ class World:
     def shown(self) -> list[str]:
         """The messages in the game"""
         return list(self.stories.news(WORLD_ID).messages)
+
+    @property
+    def waiting(self) -> list[str]:
+        """Who waits for the player now, as the game hears it"""
+        return [waits.person.name for waits in self.stories.news(WORLD_ID).waiting]
+
+    @property
+    def questions(self) -> list[str]:
+        """The requests in which Mantella asked who waits for the player"""
+        return self.judge.waiting.prompts
+
+    def hear(self, *meetings: Meeting, **answers: str) -> GameNews:
+        """The game has received the news, and asks again. It goes on until there is nothing new, as over the open request
+
+        Args:
+            meetings: everything that was agreed on with MeetAt
+            answers: what the game could do about the people who wait, by their first names. By default, they are brought to the place
+        """
+        for _ in range(5):
+            news = self.stories.news(WORLD_ID)
+            if self.ask_for_news(*meetings, **answers) == news:
+                return news
+        raise AssertionError("The news never stay the same")
+
+    def ask_for_news(self, *meetings: Meeting, **answers: str) -> GameNews:
+        """One request of the game, after it has received the news. Returns the ones it gets now"""
+        news = self.stories.news(WORLD_ID)
+        self.stories.request_for_news(WORLD_ID, NewsRequest(news.id, tuple((waits.person, answers.get(waits.person.name.split(" ")[0], BROUGHT)) for waits in news.waiting), meetings))
+        return self.stories.news(WORLD_ID)
+
+    def with_waiting(self, *names: str, reason: str = "They have agreed on it", place: str | None = "The Bannered Mare", steps: int = 1, **values: Any) -> Story:
+        """A story about Anna with Bjorn and Carla that has had this many steps. On the next day, these people begin to wait for the player, and
+        the game has heard of it"""
+        self.with_story(steps, **values)
+        self.judge.waiting.waits, self.judge.waiting.place = {name: reason for name in names or ("Anna Longhair",)}, place
+        self.day(10 + steps)
+        self.judge.waiting.waits, self.judge.waiting.place = {}, None
+        assert len(self.story.steps) == steps and self.waiting, self.message
+        self.hear()
+        return self.story
+
+    def go_on_without_me(self) -> Job:
+        return self.press(self.stories.go_on_without_me(WORLD_ID, 1))
 
     def quest(self, tag: str, outcome: int) -> None:
         """A quest reaches a new point"""

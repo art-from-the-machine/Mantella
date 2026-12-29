@@ -135,7 +135,7 @@ class StoryWriter(VersionWriter):
         }
 
         def build(possible_new: list[Character]) -> str:
-            return request.build(values, {"story": form_text(task.story), "steps": steps_text(task.steps), "changes": task.changes,
+            return request.build(values, {"story": form_text(task.story), "steps": steps_text(task.steps, task.player_name), "changes": task.changes,
                                           "people": self._describe_all(task.people, describe), "possible_new_people": self._describe_all(possible_new, describe)})
 
         prompt, possible_new = self._fit(request, build, task.possible_new)

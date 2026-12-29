@@ -2,7 +2,9 @@
 can go wrong without the game, so a run isn't wasted. Above all, a rehearsal: a small made-up game plays the same story, over the real web
 server of MantellaSoftware, with the settings, the AI service and the voice of the test, and every check has to pass"""
 import json
+import math
 import os
+import queue
 import re
 import threading
 import time
@@ -18,14 +20,18 @@ from src.games.skyrim import Skyrim
 from src.http.communication_constants import communication_constants as comm_consts
 from src.http.http_server import http_server
 from src.http.routes.mantella_route import mantella_route
+from src.world_stories.game_messages import FOLLOWER
 from tests.ingame.silent_voice import start_silent_voice
 from tests.ingame.story_player import story_player_ingame as driver
 from tests.ingame.story_player.game_link import NOTE_TYPE, start_game_link
-from tests.ingame.story_player.story_stand_in import GAME, JUDGE, MODEL, NOTE, NPC, WISHES, WRITER, Entry, Recording, start_story_stand_in
+from tests.ingame.story_player.story_stand_in import GAME, JUDGE, MODEL, NOTE, NPC, WAITING, WISHES, WRITER, Entry, Recording, start_story_stand_in
 from tests.ingame.talk_settings.talk_settings_ingame import write_settings
+from tests.papyrus import load_script
 from tests.test_conversation_events_flow import HULDA, MIKAEL, FakeGame, Person
 from tests.test_conversation_events_flow import PLAYER as PLAYER_PERSON
 from tests.world_stories.conftest import only_this_pc # noqa: F401 (nothing here may reach anything outside of this PC)
+from tests.world_stories.test_story_meetings import INN, JORRVASKR, Rehearsal
+from tests.world_stories.test_story_meetings import Person as Figure
 from tests.world_stories.test_story_messages import answers_message, day_message
 
 SPELL_PATH = os.environ.get("MANTELLA_SPELL_PATH", os.path.join(os.path.dirname(__file__), "..", "..", "Mantella-Spell"))
@@ -76,10 +82,17 @@ def test_the_script_in_the_game_uses_the_same_names():
     assert numbers["TEST_PORT"] == driver.GAME_PORT and numbers["TEST_WORLD"] == driver.WORLD_ID
     for person, name in ((driver.HULDA, "HULDA"), (driver.MIKAEL, "MIKAEL"), (driver.FARENGAR, "FARENGAR")):
         assert numbers[name] == int(person.ref_id, 16) and f'"{person.base_id}"' in text
-    assert f'return "{driver.MIDDLE_SAVE}"' in text and f"(bat {driver.BATCH})" in text and f'"{NOTE_TYPE}"' in text
+    assert f'return "{driver.MIDDLE_SAVE}"' in text and f"(bat {driver.COMES.batch})" in text and f'"{NOTE_TYPE}"' in text
     for note in ("quiet: begins", "quiet: ends", "initiative: Riverwood", "initiative: the inn", "initiative: ends"):
         assert f'repository, "{note}")' in text
-    assert ALL_THREE in text and "storyTestRun" in script("MantellaRepository") and driver.BATCH_LINES[-1].split()[2] == "storyTestRun"
+    assert ALL_THREE in text and "storyTestRun" in script("MantellaRepository") and driver.COMES.batch_lines[-1].split()[2:] == ["storyTestRun", "1"]
+
+
+def test_the_script_of_the_story_that_waits_uses_the_same_names():
+    text = script("MantellaStoryWaitTest")
+    assert re.findall(r'MantellaStoryTest\.Check\(conversation, repository, .*?, "([a-z-]+)", "', text) == driver.WAITING_CHECKS
+    assert f"(bat {driver.WAITS.batch})" in text and driver.WAITS.batch_lines[-1].split()[2:] == ["storyTestRun", "6"]
+    assert re.search(r"numArg == 6\.0.*\n\s*MantellaStoryWaitTest\.Run\(", script("MantellaListenerScript"))
 
 
 # --- Setting up and putting back ---
@@ -119,6 +132,25 @@ def test_everything_is_put_back_and_nothing_is_deleted(tmp_path, monkeypatch, ca
     assert os.path.exists(config_path)
 
 
+def test_settings_newer_than_the_config_file_are_added(tmp_path):
+    """Mantella doesn't write a new setting before the player changes one"""
+    mantella, game = str(tmp_path / "Mantella"), str(tmp_path / "Skyrim")
+    os.makedirs(mantella)
+    os.makedirs(game)
+    ConfigLoader(mantella + os.sep)
+    config_path = os.path.join(mantella, "config.ini")
+    with open(config_path, encoding="utf-8") as f:
+        text = f.read()
+    for key in ("world_stories_days_waits", "world_stories_most_steps"):
+        text, count = re.subn(rf"^{key} = .*\n", "", text, flags=re.MULTILINE)
+        assert count == 1
+    with open(config_path, "w", encoding="utf-8") as f:
+        f.write(text)
+    assert driver.setup(game, mantella, driver.WAITS) == ""
+    config = ConfigLoader(mantella + os.sep)
+    assert (config.world_stories_days_waits, config.world_stories_days_longest, config.world_stories_most_steps) == (2, 1, 6)
+
+
 def test_a_playthrough_of_the_player_is_never_touched(tmp_path):
     with pytest.raises(ValueError):
         driver.begin_story(str(tmp_path), {**day_message(5), comm_consts.KEY_STARTCONVERSATION_WORLDID: "Prisoner12"})
@@ -132,12 +164,14 @@ def test_a_playthrough_of_the_player_is_never_touched(tmp_path):
 
 class SmallGame(FakeGame):
     """Does what MantellaStoryTest and MantellaListenerScript do in the game, and sends the same messages to the same place"""
+    is_visit = True # Conversations begin because somebody comes to the player
 
     def __init__(self, port: int, config: ConfigLoader):
         super().__init__(SimpleNamespace(_GameStateManager__config=config)) # type: ignore[arg-type]
         self.__client = httpx.Client(base_url=f"http://127.0.0.1:{port}", timeout=60)
         self.names: list[str] = [] # Who wants to come
         self.message = "" # What it shows
+        self.followers: set[str] = set() # Who travels with the player
         self.is_closed = False
         self.__news_id = ""
         self.__number = 0
@@ -149,7 +183,7 @@ class SmallGame(FakeGame):
 
     def send(self, request: dict[str, Any]) -> dict[str, Any]:
         if request[comm_consts.KEY_REQUESTTYPE] == driver.START:
-            request = {**request, comm_consts.KEY_STARTCONVERSATION_WORLDID: WORLD, comm_consts.KEY_STARTCONVERSATION_NPCINITIATIVE: True}
+            request = {**request, comm_consts.KEY_STARTCONVERSATION_WORLDID: WORLD, comm_consts.KEY_STARTCONVERSATION_NPCINITIATIVE: self.is_visit}
         return self.post(request)
 
     def note(self, text: str) -> None:
@@ -165,33 +199,55 @@ class SmallGame(FakeGame):
         if is_loaded:
             self.names, self.message, self.__news_id, self.__number = [], "", "", self.__number + 100
         reply = self.post({**day_message(day), comm_consts.KEY_STARTCONVERSATION_WORLDID: WORLD, comm_consts.KEY_WORLDSTORIES_PLAYERNAME: PLAYER,
-                           comm_consts.KEY_WORLDSTORIES_CANCOME: True, comm_consts.KEY_WORLDSTORIES_NOCONVERSATION: is_loaded})
+                           comm_consts.KEY_WORLDSTORIES_CANCOMEANDWAIT: True, comm_consts.KEY_WORLDSTORIES_NOCONVERSATION: is_loaded})
         assert reply[comm_consts.KEY_WORLDSTORIES_ASKNEWS] is True
-        self.__ask()
+        self.ask()
+        if reply[comm_consts.KEY_WORLDSTORIES_ASKPLACES]:
+            self.post({comm_consts.KEY_REQUESTTYPE: comm_consts.KEY_REQUESTTYPE_WORLDSTORIES_PLACES,
+                       comm_consts.KEY_WORLDSTORIES_PLACES: [f"{INN}|The Bannered Mare|Whiterun Hold|Whiterun", f"{JORRVASKR}|Jorrvaskr|Whiterun Hold|Whiterun"]})
         while reply.get(comm_consts.KEY_WORLDSTORIES_NAMES) or reply[comm_consts.KEY_WORLDSTORIES_ASKQUESTS]:
-            reply = self.post({**answers_message(reply, day), comm_consts.KEY_STARTCONVERSATION_WORLDID: WORLD})
+            message = answers_message(reply, day)
+            texts = message[comm_consts.KEY_WORLDSTORIES_ANSWERS]
+            message[comm_consts.KEY_WORLDSTORIES_ANSWERS] = [f"{1 + FOLLOWER}{text[1:]}" if text.split("|")[2] in self.followers else text for text in texts]
+            reply = self.post({**message, comm_consts.KEY_STARTCONVERSATION_WORLDID: WORLD})
 
-    def __ask(self) -> None:
-        """AskForStoryNews, and TakeStoryNews once the answer has come"""
+    def ask(self) -> None:
+        """AskForStoryNews"""
         self.__number += 1
-        number = self.__number
+        request = {comm_consts.KEY_REQUESTTYPE: driver.NEWS, comm_consts.KEY_STARTCONVERSATION_WORLDID: WORLD, comm_consts.KEY_WORLDSTORIES_NEWSID: self.__news_id,
+                   comm_consts.KEY_WORLDSTORIES_NEWSNUMBER: self.__number, **self.about_meetings()}
 
         def wait() -> None:
             try:
-                news = self.post({comm_consts.KEY_REQUESTTYPE: driver.NEWS, comm_consts.KEY_STARTCONVERSATION_WORLDID: WORLD,
-                                  comm_consts.KEY_WORLDSTORIES_NEWSID: self.__news_id, comm_consts.KEY_WORLDSTORIES_NEWSNUMBER: number})
+                news = self.post(request)
             except Exception:
                 if self.is_closed:
                     return # The last request is still open when everything is closed
                 raise
-            if news.get(comm_consts.KEY_WORLDSTORIES_NEWSNUMBER) != self.__number:
-                return
-            self.names = news.get(comm_consts.KEY_WORLDSTORIES_NAMES, [])
-            self.message = " ".join(news.get(comm_consts.KEY_WORLDSTORIES_MESSAGES, []))
-            self.__news_id = news[comm_consts.KEY_WORLDSTORIES_NEWSID]
-            if news[comm_consts.KEY_WORLDSTORIES_ASKNEWS]:
-                self.__ask()
+            self.news_came(news)
         threading.Thread(target=wait, daemon=True).start()
+
+    def about_meetings(self) -> dict[str, Any]:
+        """What MantellaMeetings adds to the request"""
+        return {}
+
+    def news_came(self, news: dict[str, Any]) -> None:
+        """In the thread that has waited for them"""
+        self.take(news)
+
+    def take(self, news: dict[str, Any]) -> None:
+        """TakeStoryNews"""
+        if news.get(comm_consts.KEY_WORLDSTORIES_NEWSNUMBER) != self.__number:
+            return
+        self.names = news.get(comm_consts.KEY_WORLDSTORIES_NAMES, [])
+        self.message = " ".join(news.get(comm_consts.KEY_WORLDSTORIES_MESSAGES, []))
+        self.__news_id = news[comm_consts.KEY_WORLDSTORIES_NEWSID]
+        self.let_wait(news)
+        if news[comm_consts.KEY_WORLDSTORIES_ASKNEWS]:
+            self.ask()
+
+    def let_wait(self, news: dict[str, Any]) -> None:
+        """What MantellaMeetings takes from the news"""
 
     def until(self, names: list[str], message: str) -> None:
         wait_until(lambda: self.names == names and self.message == message, lambda: f"{self.names}: {self.message}")
@@ -218,15 +274,112 @@ def wait_until(is_true: Callable[[], bool], describe: Callable[[], str], seconds
         time.sleep(0.05)
 
 
+class WaitingGame(SmallGame):
+    """For the story that waits for the player. The scripts of this test and MantellaMeetings.psc are the real ones (ScriptedGame)"""
+    is_visit = False
+
+    def __init__(self, port: int, config: ConfigLoader):
+        super().__init__(port, config)
+        self.scripts = ScriptedGame(self)
+        self.came: queue.SimpleQueue[dict[str, Any]] = queue.SimpleQueue() # News the scripts have not taken yet
+
+    def about_meetings(self) -> dict[str, Any]:
+        return self.scripts.request()
+
+    def news_came(self, news: dict[str, Any]) -> None:
+        self.came.put(news)
+
+    def let_wait(self, news: dict[str, Any]) -> None:
+        self.scripts.meetings.TakeStoryPeople(news)
+
+    def context(self) -> dict[str, Any]: # type: ignore[override]
+        events, self.scripts.events[:] = list(self.scripts.events), []
+        place = {comm_consts.KEY_CONTEXT_STORYPLACE: self.scripts.place_here} if self.scripts.place_here else {}
+        return {**super().context(), comm_consts.KEY_CONTEXT_INGAMEEVENTS: events, **place}
+
+
+class ScriptedGame(Rehearsal):
+    """Plays MantellaStoryWaitTest.psc, with MantellaMeetings.psc, in the made-up game of the test of meetings"""
+    SECONDS_PER_SECOND = 0.03 # MantellaSoftware needs real time to answer
+
+    def __init__(self, web: WaitingGame, mistakes: dict[str, str] | None = None):
+        self.web = web
+        self.farengar, self.mikael = (Figure(name, cell, (5.0, 6.0, 7.0)) for name, cell in ((FARENGAR.name, "Dragonsreach"), (MIKAEL.name, INN)))
+        self.day_told, self.changes_told = 10, 0
+        super().__init__(mistakes)
+        self.now = 10 + 14 / 24
+        self.player.name = PLAYER
+        for figure, person in ((self.farengar, FARENGAR), (self.mikael, MIKAEL)):
+            figure.ids = person.base_id, person.ref_id
+            figure.Is3DLoaded = lambda figure=figure: figure.cell == self.player.cell
+            figure.IsDisabled = lambda: False
+            figure.GetCurrentScene = lambda: None
+            figure.SetPlayerTeammate = lambda follows, can_favor, figure=figure: self.follow(figure, follows)
+        self.known = {figure.name: figure for figure in (self.farengar, self.mikael)}
+        self.repository.CanStoryPeopleCome = lambda: True
+        conversation = self.meetings.conversation
+        conversation.mConsts = self.meetings.mConsts
+        listener = SimpleNamespace(ForgetStoryNews=lambda: None, SendWorldStoriesDay=lambda is_loaded: web.day(math.floor(self.now), is_loaded), AllStoryMessages=lambda: web.message,
+                                   HowManyWantToCome=lambda: len(web.names))
+        world = {name: value for name, value in self.found_by_the_script().items() if name != "Quest"} | {"MantellaMeetings": self.meetings, "MantellaMeetTest": self.test}
+        world["Game"].GetPlayer = lambda: self.player
+        world["Debug"].MessageBox, world["Debug"].Trace = self.boxes.append, lambda text: None
+        world["SKSE_HTTP"].setFloat, world["SKSE_HTTP"].sendLocalhostHttpRequest = dict.__setitem__, self.send_note
+        world["MantellaTalkTest"] = SimpleNamespace(WaitForTurn=lambda conversation: self.let_time_pass(0.5), Say=lambda conversation, line: web.say(line))
+        world["MantellaEventTest"] = SimpleNamespace(StartConversation=self.start_conversation, EndConversation=self.end_conversation)
+        world["MantellaStoryTest"] = load_script("MantellaStoryTest", dict(world))
+        self.play_script = lambda: load_script("MantellaStoryWaitTest", world).Run(self.repository, conversation, listener)
+
+    def found_by_the_script(self) -> dict:
+        world = super().found_by_the_script()
+        others = world["Game"].GetFormFromFile
+        people = {FARENGAR.ref_id: self.farengar, MIKAEL.ref_id: self.mikael}
+        world["Game"].GetFormFromFile = lambda number, file: people.get(number) or others(number, file)
+        return world
+
+    def send_note(self, handle: dict[str, Any], port: int, route: str) -> None:
+        assert port == driver.GAME_PORT and handle[comm_consts.KEY_REQUESTTYPE] == NOTE_TYPE
+        self.web.post(handle)
+
+    def follow(self, figure: Figure, follows: bool) -> None:
+        figure.follows = follows
+        (self.web.followers.add if follows else self.web.followers.discard)(figure.name)
+
+    def start_conversation(self, conversation: Any, actors: list[Figure], is_group: bool) -> bool:
+        assert actors[0] is self.player and actors[1].cell == self.player.cell and not is_group
+        self.talking = list(actors)
+        for person in actors:
+            self.meetings.OnSomebodyJoined(person)
+        self.web.start({FARENGAR.name: FARENGAR, MIKAEL.name: MIKAEL}[actors[1].name])
+        return True
+
+    def end_conversation(self, conversation: Any) -> None:
+        self.web.end()
+        self.talking = []
+
+    def let_time_pass(self, seconds: float) -> None:
+        super().let_time_pass(seconds)
+        time.sleep(seconds * self.SECONDS_PER_SECOND)
+        if math.floor(self.now) > self.day_told: # OnUpdateGameTime of MantellaListenerScript
+            self.day_told = math.floor(self.now)
+            self.web.day(self.day_told)
+        while not self.web.came.empty():
+            self.web.take(self.web.came.get())
+        if self.changes != self.changes_told: # OnMeetingsChanged
+            self.changes_told = self.changes
+            self.web.ask()
+
+
 @pytest.fixture
-def rehearsal(config_folder, tmp_path, english_language_info, monkeypatch):
+def rehearsal(request, config_folder, tmp_path, english_language_info, monkeypatch):
     """The game, and everything that has happened so far. Every part listens on a free port"""
+    test = getattr(request, "param", driver.COMES)
     monkeypatch.setenv("TMP", str(tmp_path)) # Where MantellaSoftware writes the voiced lines
     monkeypatch.setattr(Skyrim, "prepare_sentence_for_game", lambda *args, **kwargs: None) # There is no game to copy them into
     recording = Recording(str(tmp_path / "recording.jsonl"))
-    stand_in, voice = start_story_stand_in(0, recording), start_silent_voice(0)
+    stand_in, voice = start_story_stand_in(0, recording, test.plan), start_silent_voice(0)
     config_path = os.path.join(config_folder, "config.ini")
-    assert write_settings(config_path, {**driver.settings_for_test(stand_in.server_address[1]), "xtts_url": f"http://127.0.0.1:{voice.server_address[1]}"}) == []
+    assert write_settings(config_path, {**driver.settings_for_test(stand_in.server_address[1]), **test.settings, "xtts_url": f"http://127.0.0.1:{voice.server_address[1]}"}) == []
     key_file = str(tmp_path / "key.txt")
     with open(key_file, "w", encoding="utf-8") as f:
         f.write("no-real-key")
@@ -240,7 +393,7 @@ def rehearsal(config_folder, tmp_path, english_language_info, monkeypatch):
     wait_until(lambda: mantella.started, lambda: "Mantella didn't start")
     port = mantella.servers[0].sockets[0].getsockname()[1]
     link = start_game_link(0, port, recording, lambda message: driver.begin_story(config_folder, message))
-    game = SmallGame(link.server_address[1], config)
+    game = (WaitingGame if test is driver.WAITS else SmallGame)(link.server_address[1], config)
     yield game, recording
     game.is_closed = True
     mantella.should_exit = mantella.force_exit = True
@@ -326,6 +479,38 @@ def test_the_whole_test_in_a_rehearsal(rehearsal, capsys):
         [*entries[:last], Entry(MODEL, WRITER, {**entries[last].data, "text": entries[last].data["text"].replace("Mikael and Farengar", "Farengar")}), *entries[last + 1:]],
     ):
         assert not driver.check(changed).passed
+
+
+@pytest.mark.parametrize("rehearsal", [driver.WAITS], indirect=True)
+def test_the_story_that_waits_in_a_rehearsal(rehearsal, capsys):
+    """With the real scripts of the test and of the meetings"""
+    game, recording = rehearsal
+    started = game.scripts.real
+    game.scripts.play_script()
+    wait_until(lambda: any(entry.kind == MODEL and entry.what == JUDGE for entry in recording.entries), lambda: "The second step was never written")
+    entries = recording.entries
+    report = driver.check_story_waits(entries)
+    assert report.passed, capsys.readouterr().out
+    assert len(game.scripts.boxes) == 1 and "done" in game.scripts.boxes[0] and game.scripts.journal == [] and game.scripts.real - started < 240
+
+    # Each check finds what it is there for
+    question = next(i for i, entry in enumerate(entries) if entry.kind == MODEL and entry.what == WAITING)
+    talks = [i for i, entry in enumerate(entries) if entry.kind == MODEL and entry.what == NPC]
+    step = next(i for i, entry in enumerate(entries) if entry.kind == MODEL and entry.what == WRITER)
+
+    def other_text(i: int, before: str, after: str) -> list[Entry]:
+        text = entries[i].data["text"]
+        assert before in text
+        return [*entries[:i], Entry(MODEL, entries[i].what, {**entries[i].data, "text": text.replace(before, after)}), *entries[i + 1:]]
+    for changed in (
+        [entry for entry in entries if not entry.what.startswith("PASS follower")],
+        [*entries, entries[question]],
+        [entries[step], *entries], # It didn't wait
+        other_text(talks[0], "are waiting here for", "wait for"),
+        other_text(talks[-1], "meet here now", "is waiting here for"),
+        other_text(step, "Mikael waited for", "Mikael and Farengar Secret-Fire waited for"),
+    ):
+        assert not driver.check_story_waits(changed).passed
 
 
 def test_a_skipped_check_does_not_fail(capsys):

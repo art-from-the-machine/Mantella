@@ -16,6 +16,16 @@ WAITING = "waiting" # Not in the memory file, but belongs there as soon as its s
 WRITTEN = "written"
 GONE = "gone" # Was written, but is no longer there: the memories were shortened, or the player deleted it. Never written again
 
+# Why somebody no longer waits for the player
+TALKED = "talked"
+NOT_COME = "not come" # The days are over
+SKIPPED = "skipped" # Go On Without Me, or a button that writes the next step
+PERSON_GONE = "person gone"
+NOT_POSSIBLE = "not possible" # Conversation summaries were turned off, or the add-on in the game is an older one now
+MEETING_INSTEAD = "meeting instead" # One of them has agreed on a meeting with the action MeetAt since then
+TRAVELS = "travels with the player" # The days are over, or a button was pressed, and everybody who waited is with the player anyway
+MISSED = (NOT_COME, SKIPPED)
+
 # Why a story ended without an ending of its own
 MAIN_DIED = "died"
 MAIN_GONE = "gone"
@@ -113,6 +123,114 @@ class WantsToTalk:
 
 
 @dataclass
+class Waiter:
+    """Somebody who waits for the player at a place"""
+    person: PersonRef
+    reason: str = "" # '' if the answer gave none
+    is_missing: bool = False # The game can't bring them to the place
+    was_with_player: bool = False # They traveled with the player when the waiting began or ended, so they did not wait in vain
+
+    @staticmethod
+    def from_dict(data: dict[str, Any]) -> "Waiter":
+        return Waiter(PersonRef.from_dict(data.get("person", {})), str(data.get("reason", "")), bool(data.get("is_missing", False)),
+                      bool(data.get("was_with_player", False)))
+
+
+@dataclass
+class WaitingEnd:
+    """Why and when somebody no longer waits for the player. After the last step, it has memories, like a step"""
+    day: int
+    how: str
+    memories: list[MemoryEntry] = field(default_factory=list)
+    is_waiting: bool = False # An older save was loaded in which they still wait
+    hidden_at: int = 0 # The real time at which it was hidden. 0 if it isn't
+    quest_outcomes: dict[str, dict[str, int]] = field(default_factory=dict) # Always empty: it can happen again whatever has changed
+
+    @staticmethod
+    def from_dict(data: dict[str, Any]) -> "WaitingEnd":
+        return WaitingEnd(int(data.get("day", 0)), str(data.get("how", "")), [MemoryEntry.from_dict(entry) for entry in data.get("memories", [])],
+                          bool(data.get("is_waiting", False)), int(data.get("hidden_at", 0)))
+
+
+@dataclass
+class WaitsForPlayer:
+    """People from a story who wait for the player after a step, and the story with them"""
+    people: list[Waiter]
+    day: int # On which it began
+    place: str = "" # As the game names it. '' if nobody knows where they are
+    place_id: str = "" # '' if they are not brought anywhere: they wait where they are anyway
+    is_area: bool = False # The place is a town or a hold, and not a building
+    received_day: int | None = None # When the game heard of it. The days the story waits begin with it
+    end: WaitingEnd | None = None
+    is_meeting: bool = False # Agreed on with the action MeetAt. The game takes care of it, and it is only kept here if the player missed it
+    hidden_at: int = 0 # The real time at which an older save hid it. 0 if none did
+
+    @staticmethod
+    def from_dict(data: dict[str, Any]) -> "WaitsForPlayer":
+        received_day, end = data.get("received_day"), data.get("end")
+        return WaitsForPlayer([Waiter.from_dict(waiter) for waiter in data.get("people", [])], int(data.get("day", 0)), str(data.get("place", "")),
+                              str(data.get("place_id", "")), bool(data.get("is_area", False)), None if received_day is None else int(received_day),
+                              WaitingEnd.from_dict(end) if end else None, bool(data.get("is_meeting", False)), int(data.get("hidden_at", 0)))
+
+    @property
+    def is_hidden(self) -> bool:
+        return bool(self.hidden_at)
+
+    @property
+    def is_open(self) -> bool:
+        """Whether they wait now"""
+        return not self.is_hidden and (self.end is None or self.end.is_waiting)
+
+    @property
+    def how_it_ended(self) -> str:
+        """'' while they wait, and while an older save hides it"""
+        return self.end.how if self.end and not self.is_hidden and not self.is_open else ""
+
+    @property
+    def was_missed(self) -> bool:
+        return self.how_it_ended in MISSED
+
+    @property
+    def where(self) -> str:
+        """"at The Bannered Mare", "in Whiterun", or '' """
+        return f"{'in' if self.is_area else 'at'} {self.place}" if self.place else ""
+
+    @property
+    def names(self) -> list[str]:
+        """Without those who travel with the player or can't be there, as long as there is anybody else"""
+        apart = [waiter for waiter in self.people if not waiter.was_with_player] or self.people
+        return [waiter.person.name for waiter in apart if not waiter.is_missing] or [waiter.person.name for waiter in apart]
+
+    def has(self, person: PersonRef) -> bool:
+        return any(waiter.person.is_same(person) for waiter in self.people)
+
+    def bring_back(self, with_end: bool) -> None:
+        """Its day has come again.
+
+        Args:
+            with_end: the step after it has come back as well, so they don't wait any more
+        """
+        if self.is_meeting and not with_end:
+            return # The game knows whether there is a meeting in this save
+        self.hidden_at = 0
+        if with_end and self.end:
+            self.end.is_waiting, self.end.hidden_at = False, 0
+
+
+@dataclass
+class Meeting:
+    """Somebody has agreed to meet the player somewhere, with the action MeetAt. The game keeps it, and says so with its request for news"""
+    person: PersonRef
+    place: str
+    reason: str = ""
+    was_missed: bool = False # It is over, and the player did not come
+
+    @staticmethod
+    def from_dict(data: dict[str, Any]) -> "Meeting":
+        return Meeting(PersonRef.from_dict(data.get("person", {})), str(data.get("place", "")), str(data.get("reason", "")), bool(data.get("was_missed", False)))
+
+
+@dataclass
 class StoryStep:
     day: int
     what_happens: str
@@ -126,10 +244,43 @@ class StoryStep:
     hidden_at: int = 0 # The real time at which an older save hid it. 0 if none did
     quest_outcomes: dict[str, dict[str, int]] = field(default_factory=dict) # Person -> quest tag -> outcome, when it was written
     wants_to_talk: list[WantsToTalk] = field(default_factory=list) # Who wants to talk to the player after it
+    waitings: list[WaitsForPlayer] = field(default_factory=list) # Who has waited for the player after it. The last one can still be open
+    asks_who_waits: bool = False # The last step: the question whether somebody waits now has not been answered yet
 
     @property
     def is_ending(self) -> bool:
         return self.status in ENDINGS
+
+    @property
+    def waiting(self) -> WaitsForPlayer | None:
+        """The last one that has begun, also if it is over"""
+        return next((waiting for waiting in reversed(self.waitings) if not waiting.is_hidden), None)
+
+    @property
+    def open_waiting(self) -> WaitsForPlayer | None:
+        """Who waits for the player now"""
+        return self.waiting if self.waiting and self.waiting.is_open else None
+
+    @property
+    def missed_waiting(self) -> WaitsForPlayer | None:
+        """Who has waited for the player in vain"""
+        return self.waiting if self.waiting and self.waiting.was_missed else None
+
+    @property
+    def has_hidden_waiting(self) -> bool:
+        """Whether somebody waits for the player again as soon as its day has come. A meeting only does if the game says so"""
+        return any(waiting.is_hidden and not waiting.is_meeting for waiting in self.waitings)
+
+    @property
+    def is_question_needed(self) -> bool:
+        """Whether Mantella asks who waits for the player before the next step. Not after a waiting that ended without the player"""
+        return self.waiting is None or self.waiting.how_it_ended in (TALKED, MEETING_INSTEAD)
+
+    def who_wants_to_talk(self) -> list[WantsToTalk]:
+        """Who has not talked to the player yet, as far as this step is concerned. Before a next step, waiting for the player takes the place of
+        wanting to talk to them. After the last step, whoever waits comes to the player first, but no longer once the waiting is over"""
+        waited = [waiting for waiting in self.waitings if not waiting.is_hidden and not (self.is_ending and waiting.is_open)]
+        return [wants for wants in self.wants_to_talk if wants.talked_day is None and not any(waiting.has(wants.person) for waiting in waited)]
 
     def entry_of(self, person: PersonRef) -> MemoryEntry | None:
         return next((entry for entry in self.memories if entry.person.is_same(person)), None)
@@ -140,7 +291,8 @@ class StoryStep:
                          str(data.get("result_sentence", "")), str(data.get("status", GOES_ON)),
                          [MemoryEntry.from_dict(entry) for entry in data.get("memories", [])], bool(data.get("is_written_ahead", False)),
                          bool(data.get("is_waiting", False)), int(data.get("hidden_at", 0)), dict(data.get("quest_outcomes", {})),
-                         [WantsToTalk.from_dict(wants) for wants in data.get("wants_to_talk", [])])
+                         [WantsToTalk.from_dict(wants) for wants in data.get("wants_to_talk", [])],
+                         [WaitsForPlayer.from_dict(waiting) for waiting in data.get("waitings", [])], bool(data.get("asks_who_waits", False)))
 
 
 @dataclass
@@ -238,13 +390,32 @@ class Story:
         """The last step that has happened, with its number"""
         return next(((number, step) for number, step in reversed(list(enumerate(self.steps, start=1))) if not step.is_waiting), None)
 
+    def step_about_player(self) -> tuple[int, StoryStep] | None:
+        """The step after which somebody can want to talk to the player or wait for them, with its number. Only the newest one counts: what comes
+        after a step replaces what somebody wanted because of it. None in a story that was written ahead, as nothing they talk about could change it"""
+        return None if any(step.is_written_ahead for step in self.waiting_steps()) else self.newest_step()
+
     def who_wants_to_talk(self) -> list[WantsToTalk]:
-        """Who wants to talk to the player now, and has not yet. Only the newest step counts: what comes after a step replaces what somebody
-        wanted because of it. Nobody does in a story that was written ahead, as nothing they talk about could change it"""
-        newest = self.newest_step()
-        if newest is None or any(step.is_written_ahead for step in self.waiting_steps()):
-            return []
-        return [wants for wants in newest[1].wants_to_talk if wants.talked_day is None]
+        """Who wants to talk to the player now, and has not yet"""
+        step = self.step_about_player()
+        return step[1].who_wants_to_talk() if step else []
+
+    def open_waiting(self) -> WaitsForPlayer | None:
+        """Who waits for the player now. Nobody after the main person has died"""
+        step = self.step_about_player()
+        return step[1].open_waiting if step and self.cut_short_day is None else None
+
+    def has_question_after_last_step(self) -> bool:
+        """Whether Mantella still has to ask who waits for the player now that the story is over"""
+        step = self.step_about_player()
+        return bool(step and self.cut_short_day is None and step[1].is_ending and step[1].asks_who_waits)
+
+    def busy_people(self) -> list[PersonRef]:
+        """Who can't be part of another story now: everybody until this one is over, and then whoever still waits for the player"""
+        if not self.is_over():
+            return self.people()
+        waiting = self.open_waiting()
+        return [waiter.person for waiter in waiting.people] if waiting else []
 
     def texts(self) -> list[str]:
         """Every text of the story in which somebody could be mentioned"""

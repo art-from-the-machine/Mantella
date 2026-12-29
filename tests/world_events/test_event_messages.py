@@ -236,11 +236,12 @@ def test_every_setting_of_the_page_reaches_world_events(default_config):
 
 
 def test_world_events_has_its_own_of_every_setting(default_config):
-    """The same ones as World Stories, except for those about steps"""
+    """The same ones as World Stories, except for those about steps, and about waiting for the player"""
     stories = {value.identifier for value in WorldDefinitions.get_config_values()}
     events = {value.identifier for value in WorldEventsDefinitions.get_config_values()}
     assert not stories & events
-    renamed = {name.replace("world_stories_", "world_events_").replace("people_new", "people") for name in stories if name not in ("world_stories_most_steps", "world_stories_people_step")}
+    only_stories = ("world_stories_most_steps", "world_stories_people_step", "world_stories_days_waits")
+    renamed = {name.replace("world_stories_", "world_events_").replace("people_new", "people") for name in stories if name not in only_stories}
     assert events == renamed
     names = [value.name for value in WorldDefinitions.get_config_values() + WorldEventsDefinitions.get_config_values()]
     assert len(names) == len(set(names)) # Nobody mixes them up in the search or in the log

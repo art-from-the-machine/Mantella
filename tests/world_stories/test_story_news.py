@@ -11,18 +11,18 @@ import pytest
 from src.game_manager import GameStateManager
 from src.http.communication_constants import communication_constants as comm_consts
 from src.world_stories import game_messages
-from src.world_stories.game_news import GameNews, OpenRequests, wants_to_talk_message
-from src.world_stories.story import PersonRef
+from src.world_stories.game_news import GameNews, NewsRequest, OpenRequests, WaitsInGame, wants_to_talk_message
+from src.world_stories.story import Meeting, PersonRef
 from tests.test_conversation_events_flow import HULDA, MIKAEL, NPC_LINE, YSOLDA, FakeGame, FakeModel, manager, model  # noqa: F401 (fixtures)
 from tests.test_conversation_events_flow import PLAYER as PLAYER_PERSON
-from tests.world_stories.story_world import PLAYER, WORLD_ID, FakeJudge, FakeWriter, World
+from tests.world_stories.story_world import MARE, PLAYER, WORLD_ID, FakeJudge, FakeWriter, World
 from tests.world_stories.test_story_messages import DAY, END, answers_message, day_message, models, turn_on  # noqa: F401 (fixtures)
 
 ANNA, BJORN, CARLA, FREYA, GUNNAR = "Anna Longhair", "Bjorn Oakhand", "Carla Swift", "Freya Stone", "Gunnar Ash"
 NEWS = comm_consts.KEY_REQUESTTYPE_WORLDSTORIES_NEWS
 MESSAGES, NAMES, NEWS_ID, NUMBER, ASK = (comm_consts.KEY_WORLDSTORIES_MESSAGES, comm_consts.KEY_WORLDSTORIES_NAMES, comm_consts.KEY_WORLDSTORIES_NEWSID,
                                          comm_consts.KEY_WORLDSTORIES_NEWSNUMBER, comm_consts.KEY_WORLDSTORIES_ASKNEWS)
-CAN_COME = {comm_consts.KEY_WORLDSTORIES_CANCOME: True}
+CAN_COME = {comm_consts.KEY_WORLDSTORIES_CANCOMEANDWAIT: True}
 
 
 def news_message(news_id: str = "", number: int = 1, world_id: str = WORLD_ID):
@@ -106,7 +106,8 @@ def test_a_playthrough_without_stories(world: World):
 
 def test_the_add_on_says_that_it_can_do_it():
     assert game_messages.can_people_come(CAN_COME)
-    assert not game_messages.can_people_come({}) and not game_messages.can_people_come({comm_consts.KEY_WORLDSTORIES_CANCOME: 1})
+    assert not game_messages.can_people_come({}) and not game_messages.can_people_come({comm_consts.KEY_WORLDSTORIES_CANCOMEANDWAIT: 1})
+    assert not game_messages.can_people_come({"mantella_world_stories_can_people_come": True}) # From before people waited for the player
 
 
 def test_the_reply_with_news():
@@ -119,6 +120,43 @@ def test_the_reply_with_news():
     assert game_messages.write_news(news_message(), GameNews(is_over=True))[ASK] is False
     replaced = game_messages.write_news(news_message(), None)
     assert NUMBER not in replaced and NEWS_ID not in replaced and replaced[ASK] is False
+
+
+WAITING_KEYS = (comm_consts.KEY_WORLDSTORIES_WAITNAMES, comm_consts.KEY_WORLDSTORIES_WAITBASEIDS, comm_consts.KEY_WORLDSTORIES_WAITREFIDS,
+                comm_consts.KEY_WORLDSTORIES_WAITPLACES, comm_consts.KEY_WORLDSTORIES_WAITLINES)
+
+
+def test_the_reply_with_people_who_wait():
+    news = GameNews(waiting=(WaitsInGame(PersonRef("Jon", "00A001", "00B001"), "Skyrim.esm:01605E", "Meet Jon at The Bannered Mare"), WaitsInGame(PersonRef("Idolaf"), "", "Meet Idolaf")))
+    reply = game_messages.write_news(news_message(), news)
+    assert [reply[key] for key in WAITING_KEYS] == [["Jon", "Idolaf"], ["00A001", ""], ["00B001", ""], ["Skyrim.esm:01605E", ""], ["Meet Jon at The Bannered Mare", "Meet Idolaf"]]
+    assert not any(key in game_messages.write_news(news_message(), GameNews()) for key in WAITING_KEYS) # The add-on can't read an empty list
+
+
+def test_what_the_game_says_with_its_request():
+    request = game_messages.read_news_request({**news_message("abc"), NAMES: ["Jon", "Idolaf"], comm_consts.KEY_WORLDSTORIES_BASEIDS: ["00A001", ""],
+                                               comm_consts.KEY_WORLDSTORIES_REFIDS: ["00B001", ""], comm_consts.KEY_WORLDSTORIES_ANSWERS: ["brought", "at|Dragonsreach"],
+                                               comm_consts.KEY_WORLDSTORIES_MEETINGS: ["1|80467|106107|Hulda|The Bannered Mare|a|reason ", "2|-33552384|0|Jon||"]})
+    assert request.known_id == "abc" and request.answers == ((PersonRef("Jon", "00A001", "00B001"), "brought"), (PersonRef("Idolaf"), "at|Dragonsreach"))
+    assert request.meetings == (Meeting(PersonRef("Hulda", "013A53", "019E7B"), "The Bannered Mare", "a|reason"), Meeting(PersonRef("Jon", "000800"), "", "", was_missed=True))
+    assert game_messages.read_news_request(news_message()) == NewsRequest()
+
+
+@pytest.mark.parametrize("values", [{comm_consts.KEY_WORLDSTORIES_MEETINGS: ["", "3|1|2|Hulda|x|y", "1|1|2||x|y", "1|2|3", None]},
+                                    {NAMES: ["Jon"], comm_consts.KEY_WORLDSTORIES_ANSWERS: ["brought"]}, {comm_consts.KEY_WORLDSTORIES_MEETINGS: None, NAMES: None}])
+def test_what_can_not_be_read_is_left_out(values):
+    assert game_messages.read_news_request({**news_message(), **values}) == NewsRequest()
+
+
+def test_the_names_of_the_holds():
+    names = game_messages.read_hold_names({comm_consts.KEY_WORLDSTORIES_HOLDNAMES: ["92018|Fürstentum Weißlauf", "1|Nowhere", "x|y", "92016|"]})
+    assert names["whiterun_hold"] == "Fürstentum Weißlauf" and names["eastmarch"] == "Eastmarch" and len(names) == 10
+    assert game_messages.read_hold_names({})["whiterun_hold"] == "Whiterun Hold" # An older add-on doesn't send them
+
+
+def test_the_place_in_the_context():
+    assert game_messages.read_place_here({comm_consts.KEY_CONTEXT: {comm_consts.KEY_CONTEXT_STORYPLACE: "Skyrim.esm:01605E"}}) == "Skyrim.esm:01605E"
+    assert game_messages.read_place_here({}) == game_messages.read_place_here({comm_consts.KEY_CONTEXT: {}}) == ""
 
 
 @pytest.mark.parametrize("is_enabled,is_new,expected", [(True, True, True), (True, False, False), (False, True, False)])
@@ -306,6 +344,74 @@ def test_a_save_without_the_conversation_is_loaded(hulda_wants: GameStateManager
     assert [person.name for person in news_of(hulda_wants).can_come] == ["Hulda"]
 
 
+# --- Somebody waits, in the real game manager ---
+
+LIST = [f"{MARE}|The Bannered Mare|Whiterun Hold|Whiterun", "Skyrim.esm:0165A3|Dragonsreach|Whiterun Hold|Whiterun"]
+
+
+@pytest.fixture
+def hulda_waits(manager: GameStateManager, default_config, models) -> GameStateManager:  # noqa: F811
+    """Hulda is in a story, and waits for the player at the Bannered Mare"""
+    turn_on(default_config, want="Hulda")
+    assert play_day(manager, 10)[comm_consts.KEY_WORLDSTORIES_ASKPLACES] is True
+    manager.world_stories_places({comm_consts.KEY_WORLDSTORIES_PLACES: LIST, comm_consts.KEY_WORLDSTORIES_HOLDNAMES: ["92018|Whiterun Hold"]})
+    models.judge.waiting.waits, models.judge.waiting.place = {"Hulda": "The Prisoner has promised to be there"}, "Bannered Mare"
+    assert play_day(manager, 11)[comm_consts.KEY_WORLDSTORIES_ASKPLACES] is False
+    models.judge.waiting.waits = {}
+    assert news_of(manager).messages == ("Hulda is waiting for you at The Bannered Mare.",)
+    return manager
+
+
+WAITS = "Hulda is waiting here for Prisoner. Reason: The Prisoner has promised to be there"
+
+
+def test_a_whole_conversation_at_the_place(hulda_waits: GameStateManager, model: FakeModel, monkeypatch):  # noqa: F811
+    game = FakeGame(hulda_waits)
+    monkeypatch.setattr(FakeGame, "context", staticmethod(lambda: {comm_consts.KEY_CONTEXT_LOCATION: "The Bannered Mare", comm_consts.KEY_CONTEXT_TIME: 12,
+                                                                   comm_consts.KEY_CONTEXT_INGAMEEVENTS: [], comm_consts.KEY_CONTEXT_STORYPLACE: MARE}))
+    game.start(HULDA)
+    game.say("Here I am")
+    assert WAITS in model.npc_requests[0] and REMEMBERS in model.npc_requests[0]
+    for text in ("Tell me more.", "I will help you."):
+        game.say(text)
+    assert model.npc_requests[-1].count(WAITS) == 1
+    end(game)
+    assert news_of(hulda_waits) == GameNews()
+
+
+def test_a_conversation_somewhere_else(hulda_waits: GameStateManager, model: FakeModel):  # noqa: F811
+    game = FakeGame(hulda_waits)
+    game.start(HULDA)
+    game.say("Hello")
+    assert "Hulda is waiting for Prisoner at The Bannered Mare. Reason: The Prisoner has promised to be there" in model.npc_requests[0] and WAITS not in model.npc_requests[0]
+
+
+def test_the_request_of_the_game_starts_the_days(hulda_waits: GameStateManager):  # noqa: F811
+    news = news_of(hulda_waits)
+    hulda_waits.world_stories_news_request({**news_message(news.id, world_id=GAME_WORLD), NAMES: ["Hulda"], comm_consts.KEY_WORLDSTORIES_BASEIDS: [news.waiting[0].person.base_id],
+                                            comm_consts.KEY_WORLDSTORIES_REFIDS: [news.waiting[0].person.ref_id], comm_consts.KEY_WORLDSTORIES_ANSWERS: ["at|Dragonsreach"]})
+    waits = hulda_waits.world_stories.who_waits(GAME_WORLD, 1).waits
+    assert waits.received_day == 11 and waits.place == "Dragonsreach" and news_of(hulda_waits).messages == ("Hulda is waiting for you at Dragonsreach.",)
+
+
+def test_the_places_are_only_asked_for_if_they_are_needed(manager: GameStateManager, default_config, models):  # noqa: F811
+    asks = comm_consts.KEY_WORLDSTORIES_ASKPLACES
+    assert manager.world_stories_day({**day_message(), **CAN_COME})[asks] is False # World Stories is off
+    turn_on(default_config)
+    assert manager.world_stories_day(day_message())[asks] is False # An older add-on
+    default_config.world_stories_talks_are_remembered = False
+    assert manager.world_stories_day({**day_message(), **CAN_COME})[asks] is False
+    default_config.world_stories_talks_are_remembered = True
+    assert manager.world_stories_day({**day_message(), **CAN_COME})[asks] is True
+
+
+def test_the_game_asks_for_news_if_somebody_still_waits_there(manager: GameStateManager, default_config, models):  # noqa: F811
+    """World Stories was turned off, so the line in the journal has to go"""
+    has_waiting = {comm_consts.KEY_WORLDSTORIES_HASWAITING: True}
+    assert manager.world_stories_day({**day_message(), **CAN_COME, **has_waiting})[ASK] is True
+    assert news_of(manager) == GameNews(is_over=True)
+
+
 def test_max_count_events_and_ignored_events_do_not_drop_it(hulda_wants: GameStateManager, model: FakeModel, default_config):  # noqa: F811
     default_config.max_count_events = 0
     game = FakeGame(hulda_wants)
@@ -412,7 +518,7 @@ def test_the_request_waits_until_a_step_is_written(route, models):  # noqa: F811
         await real.day(11)
         news = await asyncio.wait_for(request, 5)
         assert news[MESSAGES] == [f"{name} wants to talk to you."] and news[NAMES] == [name] and news[NUMBER] == 2 and news[ASK] is True
-        assert news[comm_consts.KEY_WORLDSTORIES_REFIDS][0] or news[comm_consts.KEY_WORLDSTORIES_BASEIDS][0] # Some have only one of them
+        assert len(news[comm_consts.KEY_WORLDSTORIES_REFIDS]) == len(news[comm_consts.KEY_WORLDSTORIES_BASEIDS]) == 1 # Empty for people whose IDs nobody has written down
         assert await real.still_waits(real.ask(news[NEWS_ID], 3))
         end_all(real)
     route(test)
@@ -463,6 +569,39 @@ def test_every_change_is_heard_at_once(route, models, default_config):  # noqa: 
         news = await asyncio.wait_for(request, 5)
         assert news[NAMES] == [name]
         assert MESSAGES not in await hears(real.stories.delete_story, WORLD_ID, 1)
+        end_all(real)
+    route(test)
+
+
+def test_somebody_waits_and_the_game_hears_every_change(route, models):  # noqa: F811
+    """What the game says with its request can change the news, and is then answered at once. So is the button"""
+    async def test(real: RealRoute):
+        assert (await real.day(10))[comm_consts.KEY_WORLDSTORIES_ASKPLACES] is True
+        await real.send({comm_consts.KEY_REQUESTTYPE: comm_consts.KEY_REQUESTTYPE_WORLDSTORIES_PLACES, comm_consts.KEY_WORLDSTORIES_PLACES: LIST})
+        nothing = await real.ask()
+        with real.stories.store(WORLD_ID).reading() as record:
+            name = record.stories[0].main.name
+        request = real.ask(nothing[NEWS_ID])
+        assert await real.still_waits(request)
+        models.judge.waiting.waits, models.judge.waiting.place = {name: "a reason"}, "Dragonsreach"
+        await real.day(11)
+        news = await asyncio.wait_for(request, 5)
+        models.judge.waiting.waits = {}
+        waiting_names, base_ids, ref_ids, places, lines = (news[key] for key in WAITING_KEYS)
+        assert waiting_names == [name] and places == ["Skyrim.esm:0165A3"] and lines == [f"Meet {name} at Dragonsreach"] and NAMES not in news
+
+        def waits():
+            return real.stories.who_waits(WORLD_ID, 1).waits
+        assert waits().received_day is None
+        about_them = {NAMES: waiting_names, comm_consts.KEY_WORLDSTORIES_BASEIDS: base_ids, comm_consts.KEY_WORLDSTORIES_REFIDS: ref_ids}
+        news = await asyncio.wait_for(real.send({**news_message(news[NEWS_ID]), **about_them, comm_consts.KEY_WORLDSTORIES_ANSWERS: ["at|Whiterun"]}), 5)
+        assert waits().received_day == 11 and news[MESSAGES] == [f"{name} is waiting for you in Whiterun."] and news[WAITING_KEYS[3]] == [""]
+        request = asyncio.ensure_future(real.send({**news_message(news[NEWS_ID]), **about_them, comm_consts.KEY_WORLDSTORIES_ANSWERS: ["at|Riverwood"]}))
+        assert await real.still_waits(request)
+        await asyncio.to_thread(real.stories.go_on_without_me, WORLD_ID, 1)
+        news = await asyncio.wait_for(request, 10)
+        assert MESSAGES not in news and WAITING_KEYS[0] not in news
+        assert await asyncio.to_thread(real.stories.wait_until_idle, 20)
         end_all(real)
     route(test)
 

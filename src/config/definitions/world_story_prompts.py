@@ -18,6 +18,7 @@ CREATION_PROMPT = """## Core Task
 - You may also use people who are not on that list, if they fit better. They must be people who really exist in Skyrim or are mentioned below. Never invent a person. Write their full names.
 - These people cannot take part: {unavailable_people}.
 - {player_name} is the player's character. Only involve {player_name} if somebody in the story already has a clear reason in what they know or remember; otherwise, leave {player_name} out. {player_name} is never present during the first step. During this step, somebody may mention {player_name} or set up involving {player_name} after the first step, but the first step must still play out to its full end without {player_name}. Never invent or assume what {player_name} says or does.
+- {player_name} knows nothing about what happens in this step. If they need to know or someone wants them to know, someone has to go and tell {player_name} afterwards.
 
 ## What Makes a Good Story
 - A good story has a person who wants something specific, for a reason that comes from their own life or their own motivation, and a real obstacle or conflict that makes it hard to get. You can be creative about the obstacle or conflict. Characters act from believable motives, not cartoonish villainy.
@@ -54,6 +55,7 @@ STEP_PROMPT = """## Core Task
 - You may also use people who are not on that list, if they fit better. They must be people who really exist in Skyrim or are mentioned below. Never invent a person. Write their full names.
 - These people cannot take part: {unavailable_people}.
 - {player_name} is the player's character. Only involve {player_name} if somebody in the story already has a clear reason in what they know or remember; otherwise, leave {player_name} out. {player_name} is never present during this step. During this step, somebody may mention {player_name} or set up involving {player_name} after this step, but this step must still play out to its full end without {player_name}. Never invent or assume what {player_name} says or does.
+- {player_name} knows nothing about what happens in this step. If they need to know or someone wants them to know, someone has to go and tell {player_name} afterwards.
 
 ## What Makes a Good Story
 - Use common sense and don't make the plot feel forced. Events must happen naturally. Every character needs a real reason to be in a location and must act in a way that fits their personality, desires, and background as defined in their bio—never make someone show up somewhere or do something just because the story needs it.
@@ -124,6 +126,7 @@ First, list the pros and cons of each version. Then compare all of them and pick
 - Loose ends may stay open while the story goes on. If the story ends with this version, tie them up.
 - If the story ends on this step, check the ending: make sure no one permanently changes their location.
 - {player_name} is the player's character, and is not around when this happens. If a version makes up or assumes what {player_name} does or says, change that.
+- {player_name} knows nothing about what happens in this step. If they need to know or someone wants them to know, someone has to go and tell {player_name} afterwards.
 
 ## What People Remember
 - For everybody who took part in the version you picked or learned something from it, write what they experienced from their pov, in the third person and with names. This is a whole paragraph, like a summary of a conversation. If they would keep it to themselves, say so.
@@ -141,3 +144,33 @@ First, list the pros and cons of each version. Then compare all of them and pick
 
 ## The People
 {people}"""
+
+WAITING_PROMPT = """## Core Task
+Below is a story that takes place in Skyrim. {player_name} is the player's character.
+{if story_is_over}
+Its last step has just happened, on Day {this_day}, and nothing more will be written.
+{else}
+Its next step is about to happen, on Day {this_day}.
+{end if}
+Decide whether anybody from the story now waits for {player_name}. Do not write what happens next.
+
+## How to Decide
+{if story_is_over}
+- Somebody only waits if something that the story has led up to is still to come, and {player_name} has to be present for it or agreed to be present. Wanting {player_name} to be there is not enough. Look for it in what has happened so far and in what people remember.
+{else}
+- Somebody only waits if {player_name} has to be present for what is still to come in this story, or agreed to be present. Wanting {player_name} to be there is not enough. Look for it in what has happened so far and in what people remember.
+{end if}
+- An agreement must be something that {player_name} really said or did. A hint is not an agreement. Never assume it.
+- An agreement that was kept, missed or called off no longer counts.
+
+## The Story
+{story}
+
+## What Has Happened So Far
+{steps}
+
+## People in the Story
+{people}
+
+## Places Where Somebody Can Wait for {player_name}
+{places}"""

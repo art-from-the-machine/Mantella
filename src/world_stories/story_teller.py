@@ -7,7 +7,8 @@ from typing import Any, Callable
 
 from src.logs.log_topic import LogTopic
 from src.logs.topic_logger import get_topic_logger
-from src.world_stories.story import DriveText, MemoryEntry, OtherPerson, PersonRef, Story, StoryStep, WantsToTalk
+from src.world_stories.player_talks import how_waiting_ends
+from src.world_stories.story import SKIPPED, DriveText, MemoryEntry, OtherPerson, PersonRef, Story, StoryStep, WantsToTalk
 from src.world_stories.story_checker import StoryChecker, Verdict
 from src.world_stories.story_context import StoryBios, StoryContext
 from src.world_stories.story_judge import StoryJudge
@@ -15,7 +16,7 @@ from src.world_stories.story_keeper import names_with
 from src.world_stories.story_people import HOLD_NAMES, Character, Problem, StoryPeople
 from src.world_stories.story_requests import RequestCancelled, StoryRequestFailed
 from src.world_stories.story_store import Record, StoryStore, WorldRecord, WorldStore
-from src.world_stories.story_texts import changes_text, since_last_step_text
+from src.world_stories.story_texts import changes_text, since_last_step_text, waited_in_vain_text
 from src.world_stories.story_writer import CreationTask, StepTask, StoryWriter
 
 log = get_topic_logger(LogTopic.WORLD_STORIES)
@@ -180,9 +181,14 @@ class StoryTeller:
         gone = names_with(people, members, Problem.NOT_IN_GAME) + [person.name for person in members if people.is_left_out(person) or people.find(person) is None]
         dead, followers = names_with(people, members, Problem.DEAD), names_with(people, members, Problem.FOLLOWER)
         # Somebody who has died or travels with the player since then was not looking for them all the time
-        did_not_find_player = [wants.person.name for wants in steps[-1].wants_to_talk if wants.talked_day is None and wants.person.name not in dead + gone + followers] \
+        did_not_find_player = [wants.person.name for wants in steps[-1].who_wants_to_talk() if wants.person.name not in dead + gone + followers] \
             if self.__can_anybody_talk(store) else []
-        changes = "\n\n".join(text for text in (since_last_step_text(did_not_find_player, player_name), changes_text(dead, followers, player_name)) if text)
+        skips_waiting = replaced is None and steps[-1].open_waiting is not None # A button writes the step although somebody waits for the player
+        waited_for_player = steps[-1].missed_waiting
+        if (still_waits := steps[-1].open_waiting) and how_waiting_ends(still_waits, people, SKIPPED) == SKIPPED:
+            waited_for_player = still_waits # A step whose day hasn't come again yet only happens if the player doesn't come
+        waited =waited_in_vain_text(waited_for_player.names, waited_for_player.where, player_name) if waited_for_player else ""
+        changes = "\n\n".join(text for text in (since_last_step_text(did_not_find_player, waited, player_name), changes_text(dead, followers, player_name)) if text)
         task = StepTask(story, steps, step_number, last_step, this_day, result.sentence if result else "", changes, in_story,
                         [*mentioned, *drawn], without([], list(dict.fromkeys(people.unavailable_names(story.hold, number) + dead + gone))), player_name)
         bios = StoryBios(context, store, people, story, kept)
@@ -200,12 +206,17 @@ class StoryTeller:
             self.__check_nobody_is_in_two(record, [person.person for person in verdict.version.people], number)
             if replaced is not None:
                 record.cut_steps(saved, kept)
+            else:
+                record.drop_hidden_waitings(saved, kept) # A button was pressed before their day has come again
+            if skips_waiting and (waits := saved.open_waiting()):
+                record.end_waiting(saved, how_waiting_ends(waits, people, SKIPPED))
             now_today = record.current_day or 0
             day = max(this_day, now_today) if is_on_its_own_day else now_today # Otherwise, it happens on the day on which the answer arrives
             step = self.__make_step(store, record, verdict.version.fields["what_happens"], verdict.version.fields["why_now"], verdict, verdict.version.people, day, now_today,
                                     is_ahead or bool(replaced and replaced.is_written_ahead), in_story)
             step.status = verdict.version.fields["story_status"]
             step.result_id, step.result_sentence = (result.id, result.sentence) if result else ("", "")
+            step.asks_who_waits = step.is_ending and not step.is_written_ahead and self.__can_anybody_talk(store)
             saved.steps.append(step)
             saved.ends_next = False
             saved.version += 1
@@ -256,7 +267,7 @@ class StoryTeller:
 
     @staticmethod
     def __check_nobody_is_in_two(record: Record, persons: list[PersonRef], except_story: int | None) -> None:
-        for story in record.running():
+        for story in record.stories:
             for person in persons:
-                if story.number != except_story and any(person.is_same(other) for other in story.people()):
+                if story.number != except_story and any(person.is_same(other) for other in story.busy_people()):
                     raise StoryRequestFailed(f"{person.name} has become part of another story in the meantime: {story.title}.")

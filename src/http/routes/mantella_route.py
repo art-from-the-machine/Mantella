@@ -379,7 +379,7 @@ class mantella_route(routeable):
         return reply
 
     async def __wait_for_world_stories_news(self, received_json: dict[str, Any]) -> dict[str, Any]:
-        """The game asks who wants to talk to the player. Answered once this is something else than what the game knows already. It holds up
+        """The game asks who wants to talk to the player or waits for them. Answered once this is something else than what the game knows already. It holds up
         no other request, and is never answered with an error, which would end a running conversation"""
         self._log_received(received_json)
         news: GameNews | None = None
@@ -391,6 +391,7 @@ class mantella_route(routeable):
             else:
                 request = stories.open_request()
                 try:
+                    await asyncio.to_thread(game.world_stories_news_request, received_json)
                     while not request.is_replaced:
                         request.is_looking() # Before looking, so nothing that changes meanwhile is missed
                         found = await asyncio.to_thread((self.__game or game).world_stories_news, received_json)

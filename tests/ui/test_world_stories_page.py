@@ -56,7 +56,7 @@ def test_the_page_can_be_built(world: World):
         with gr.Tab("World") as tab:
             build_world_stories_page(world.config, tab)
     names = {block_fn.fn.__name__ for block_fn in blocks.fns if block_fn.fn}
-    assert {"start", "next_step", "to_the_end", "end", "delete", "rewind", "step_again", "save_text", "save_step", "save_memory", "remove_person", "add_person"} <= names
+    assert {"start", "next_step", "to_the_end", "end", "delete", "rewind", "step_again", "go_on_without_me", "save_text", "save_step", "save_memory", "remove_person", "add_person"} <= names
     for block_fn in blocks.fns: # Every handler returns as many values as it has outputs
         if block_fn.fn and block_fn.fn.__name__ == "show":
             assert len(block_fn.fn()) == len(block_fn.outputs)
@@ -301,6 +301,73 @@ def test_why_nobody_comes_to_talk(world: World, section: StoriesSection):
     world.is_add_on_new = False
     world.answer_questions(world.send_day(11))
     assert world.stories.wait_until_idle() and "add-on in your game is too old" in section.show(1)[STATUS]
+
+
+WITHOUT_ME = -3 # The button Go On Without Me
+
+
+@pytest.fixture
+def waiting(world: World, section: StoriesSection) -> str:
+    """The main person of the only story waits for the player, and the game has heard of it. Returns their name"""
+    list(section.start(0, 0))
+    assert not section.show(1)[WITHOUT_ME]["visible"]
+    main = world.story.main.name
+    world.judge.waiting.waits, world.judge.waiting.place = {main: "You have agreed to come along"}, "Dragonsreach"
+    world.answer_questions(world.send_day(11))
+    assert world.stories.wait_until_idle()
+    world.judge.waiting.waits = {}
+    return main
+
+
+def test_who_waits_for_you(world: World, section: StoriesSection, waiting: str):
+    page = section.show(1)
+    assert page[WITHOUT_ME]["visible"] and f"{waiting} is waiting for you at Dragonsreach because of" in page[STATUS]
+    before = page[HEADER].split("**Main person:**")[0]
+    assert f"**{waiting} is waiting for you at Dragonsreach.**\n\n{waiting}: You have agreed to come along\n\n" in before
+    assert "the story goes on without you 3 days after your game has heard of it." in before and "**Running. Waits for you**" in before
+    world.hear()
+    page = section.show(1)
+    assert "If you don't come, the story goes on without you on Day 14." in page[HEADER]
+    assert shown(page[STORIES]).loc[0, "Where it stands"] == "Running. Waits for you until Day 14"
+    assert not section.show()[WITHOUT_ME]["visible"] # No story is open
+    world.config.definitions.get_config_value_definition("world_stories_days_waits").value = 0
+    world.config.sync_world_stories_settings_from_definitions()
+    page = section.show(1)
+    assert "The story waits until you come." in page[HEADER] and shown(page[STORIES]).loc[0, "Where it stands"] == "Running. Waits for you"
+    world.config.world_stories_enabled = False
+    assert not section.show(1)[WITHOUT_ME]["visible"] and "waiting for you" not in section.show(1)[HEADER]
+
+
+def test_go_on_without_me(world: World, section: StoriesSection, waiting: str):
+    page = last(section.go_on_without_me(1, 0))
+    assert page[MESSAGE].startswith("Step 2 of") and len(page[STEPS]) == 2 and not page[WITHOUT_ME]["visible"]
+    assert "Nobody waits for you" in last(section.go_on_without_me(1, 0))[MESSAGE]
+
+
+def test_who_waits_with_several_people(world: World):
+    world.with_waiting(ANNA, "Bjorn Oakhand", "Carla Swift", reason="")
+    world.hear(Bjorn="missing")
+    story, waits = world.story, world.stories.who_waits(WORLD_ID, 1)
+    assert rows.waiting_lines(story, waits, 1) == [f"**{ANNA} and Carla Swift are waiting for you at The Bannered Mare.**", "Your game could not find Bjorn Oakhand, so they may not be there.",
+                                                   "If you don't come, the story goes on without you on Day 12."]
+    story.steps[0].status = "goal reached"
+    assert rows.waiting_lines(story, waits, 1)[-1] == "If you don't come, they stop waiting on Day 12."
+    assert rows.waiting_lines(story, waits, 0)[-1] == "They wait until you come."
+    waits.waits.received_day = None
+    assert "stop waiting 1 day after your game" in rows.waiting_lines(story, waits, 1)[-1]
+
+
+def test_who_waits_and_travels_with_the_player(world: World):
+    world.with_waiting(ANNA, "Bjorn Oakhand", reason="")
+    world.is_like("Bjorn Oakhand", follower=True)
+    world.day(12)
+    story, waits = world.story, world.stories.who_waits(WORLD_ID, 1)
+    assert rows.waiting_lines(story, waits, 3) == [f"**{ANNA} is waiting for you at The Bannered Mare.**", "**Bjorn Oakhand travels with you and wants to talk to you.**",
+                                                   "If you don't come, the story goes on without you on Day 14."]
+    world.is_like(ANNA, follower=True)
+    world.day(13)
+    assert rows.waiting_lines(story, world.stories.who_waits(WORLD_ID, 1), 0) == [f"**{ANNA} and Bjorn Oakhand travel with you and want to talk to you.**",
+                                                                                  "The story waits until you talk to them."]
 
 
 def test_nothing_is_said_about_it_without_stories(world: World, section: StoriesSection):

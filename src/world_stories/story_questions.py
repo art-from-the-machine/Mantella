@@ -14,9 +14,12 @@ SPARES = 5 # How many more people are asked about than needed, in case somebody 
 MOST_ROUNDS = 6
 
 
-def is_due(story: Story, day: int) -> bool:
-    """Whether the next step has to be written now. Not while written steps still wait for their day"""
-    return not story.is_fully_written() and not story.waiting_steps() and story.next_step_day <= day
+def is_due(record: Record, story: Story, day: int) -> bool:
+    """Whether the next step has to be written now. Not while written steps still wait for their day, while somebody waits for the player, or
+    while somebody has agreed to meet them"""
+    if story.is_fully_written() or story.waiting_steps() or story.next_step_day > day:
+        return False
+    return story.open_waiting() is None and not story.steps[-1].has_hidden_waiting and record.meeting_with(story.people()) is None
 
 
 def counted_as_running(record: Record, people: StoryPeople) -> list[Story]:
@@ -129,17 +132,20 @@ class StoryQuestions(Questions):
     """Also about everybody in the stories that go on today, and those who could join them"""
 
     def __init__(self, record: Record, people: StoryPeople, settings: StorySettings, day: int, hold: str, rng: random.Random):
-        due = [story for story in record.running() if is_due(story, day)]
+        about_to_end = len([story for story in record.running() if is_due(record, story, day)])
+        # While somebody waits for the player, the answers can show that they no longer can, and then the step is written
+        due = [story for story in record.running() if is_due(record, story, day) or story.open_waiting()]
         first: list[PersonRef] = [person for story in record.running() if story in due or any(step.day <= day for step in story.waiting_steps()) for person in story.people()]
         # Whoever travels with the player may have stopped, so their story can go on
         first += [story.main for story in record.running() if story not in due]
-        # Whoever wants to talk to the player, also in a story that is over: the game says so for as long as they live
+        # Whoever wants to talk to the player or waits for them, also in a story that is over: the game says so for as long as they live
         first += [wants.person for story in record.stories for wants in story.who_wants_to_talk()]
+        first += [person for story in record.stories if story.is_over() for person in (story.people() if story.has_question_after_last_step() else story.busy_people())]
         for_steps: dict[int, list[Character]] = {}
         for story in due:
             mentioned = people.mentioned_in(story.texts(), story.hold, story.people())
             drawn = people.draw_for_step(story, mentioned, rng)[:settings.people_for_step + SPARES] if settings.people_for_step else []
             for_steps[story.number] = drawn
             first += [character.person for character in [*mentioned, *drawn]]
-        super().__init__(people, settings.people_for_new_story, day, hold, rng, first, new_stories_wanted(record, people, settings, day, hold, stories_about_to_end=len(due)))
+        super().__init__(people, settings.people_for_new_story, day, hold, rng, first, new_stories_wanted(record, people, settings, day, hold, stories_about_to_end=about_to_end))
         self.drawn.for_steps = for_steps

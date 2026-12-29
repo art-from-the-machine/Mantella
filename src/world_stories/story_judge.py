@@ -89,7 +89,7 @@ class StoryJudge(VersionJudge):
     def pick_step(self, task: StepTask, versions: list[Version], describe: Describe, finder_for: FinderFor, is_cancelled: Callable[[], bool]) -> Verdict:
         people = self._with_everybody(task.people, versions)
         find = finder_for(people)
-        so_far = story_so_far_text(task.story, task.steps, re.sub(r"^## ", "### ", task.changes, flags=re.MULTILINE))
+        so_far = story_so_far_text(task.story, task.steps, re.sub(r"^## ", "### ", task.changes, flags=re.MULTILINE), task.player_name)
 
         def takes_part(version: Version) -> list[str]:
             return [person.name for person in version.people]

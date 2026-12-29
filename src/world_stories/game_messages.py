@@ -2,7 +2,7 @@
 
 The daily message says which playthrough, day and hold it is. The reply can ask about people, and for the quest checks. The game answers
 with the second message, and the reply to that can ask about more people. With the third one, the game asks for news of the people who want
-to talk to the player, and waits for it. The reply to the daily message can also ask for the game's list of indoor places, which comes in a
+to talk to the player or wait for them, and waits for it. The reply to the daily message can also ask for the game's list of indoor places, which comes in a
 message of its own. All of them can also arrive during a conversation.
 """
 from typing import Any, Iterable
@@ -10,10 +10,10 @@ from typing import Any, Iterable
 from src import utils
 from src.http.communication_constants import communication_constants as comm_consts
 from src.world_stories.daily_work import GameReply
-from src.world_stories.game_news import GameNews
+from src.world_stories.game_news import GameNews, NewsRequest
 from src.world_stories.places import Place
-from src.world_stories.story import PersonRef, clean_id, without_repeats
-from src.world_stories.story_people import Answer
+from src.world_stories.story import Meeting, PersonRef, clean_id, without_repeats
+from src.world_stories.story_people import HOLD_NAMES, HOLDS_BY_ID, Answer
 
 # What the add-on says about a person, as one number (MantellaQuestChecks.AskAboutPeople)
 EXISTS = 1
@@ -104,6 +104,21 @@ def read_places(message: dict[str, Any]) -> list[str]:
     return places if isinstance(places, list) else []
 
 
+def read_hold_names(message: dict[str, Any]) -> dict[str, str]:
+    """The tag of each hold -> what the game calls it, from the message with the list of places. The English names for those it doesn't name"""
+    names = dict(HOLD_NAMES)
+    for line in message.get(comm_consts.KEY_WORLDSTORIES_HOLDNAMES) or []:
+        form_id, _, name = str(line).partition("|")
+        if form_id.isdigit() and name.strip() and (hold := HOLDS_BY_ID.get(f"{int(form_id) & 0xFFFFFF:06X}")):
+            names[hold] = name.strip()
+    return names
+
+
+def read_place_here(message: dict[str, Any]) -> str:
+    """The ID of the building the player is in, if somebody from a story waits for them there. In the messages of a conversation"""
+    return str((message.get(comm_consts.KEY_CONTEXT) or {}).get(comm_consts.KEY_CONTEXT_STORYPLACE) or "")
+
+
 def read_place_question(message: dict[str, Any]) -> str | None:
     """The place of a meeting that could not be looked up before the list was there. None if the list comes without a question"""
     return str(message.get(comm_consts.KEY_WORLDSTORIES_PLACENAME) or "") if comm_consts.KEY_WORLDSTORIES_PLACENUMBER in message else None
@@ -119,13 +134,34 @@ def write_place(message: dict[str, Any], place: Place | None) -> dict[str, Any]:
 # --- The request for news, which stays open until there is some ---
 
 def can_people_come(message: dict[str, Any]) -> bool:
-    """Whether the add-on can let people come to the player. An older one doesn't say so"""
-    return message.get(comm_consts.KEY_WORLDSTORIES_CANCOME) is True
+    """Whether the add-on can let people from stories come to the player and wait for them. An older one doesn't say so"""
+    return message.get(comm_consts.KEY_WORLDSTORIES_CANCOMEANDWAIT) is True
+
+
+def has_waiting(message: dict[str, Any]) -> bool:
+    """Whether people from stories wait for the player in this save. Then the game has to hear about it if they no longer do"""
+    return message.get(comm_consts.KEY_WORLDSTORIES_HASWAITING) is True
 
 
 def read_news_id(message: dict[str, Any]) -> str:
     """Which news the game has already. '' if none, such as after a save was loaded"""
     return str(message.get(comm_consts.KEY_WORLDSTORIES_NEWSID) or "")
+
+
+def read_news_request(message: dict[str, Any]) -> NewsRequest:
+    """What the game says with its request: also what it could do about each person who waits, and everything agreed on with MeetAt, each as
+    "1|base ID|reference ID|name|place|reason", with 2 instead of 1 if the player has missed it. The IDs are plain numbers"""
+    names, base_ids, ref_ids, texts = (message.get(key) or [] for key in (comm_consts.KEY_WORLDSTORIES_NAMES, comm_consts.KEY_WORLDSTORIES_BASEIDS,
+                                                                          comm_consts.KEY_WORLDSTORIES_REFIDS, comm_consts.KEY_WORLDSTORIES_ANSWERS))
+    is_complete = len(names) == len(base_ids) == len(ref_ids) == len(texts)
+    answers = tuple((PersonRef.of(name, base_id, ref_id), str(text)) for name, base_id, ref_id, text in zip(names, base_ids, ref_ids, texts)) if is_complete else ()
+    meetings: list[Meeting] = []
+    for line in message.get(comm_consts.KEY_WORLDSTORIES_MEETINGS) or []:
+        parts = str(line).split("|", 5)
+        if len(parts) == 6 and parts[0] in ("1", "2") and parts[3]:
+            base_id, ref_id = (utils.convert_to_skyrim_hex_format(number) if number.lstrip("-").isdigit() and int(number) else "" for number in parts[1:3])
+            meetings.append(Meeting(PersonRef.of(parts[3], base_id, ref_id), parts[4], parts[5].strip(), was_missed=parts[0] == "2"))
+    return NewsRequest(read_news_id(message), answers, tuple(meetings))
 
 
 def write_news(message: dict[str, Any], news: GameNews | None) -> dict[str, Any]:
@@ -142,4 +178,10 @@ def write_news(message: dict[str, Any], news: GameNews | None) -> dict[str, Any]
               comm_consts.KEY_WORLDSTORIES_ASKNEWS: not news.is_over, **_write_people(news.can_come)}
     if news.messages:
         reply[comm_consts.KEY_WORLDSTORIES_MESSAGES] = list(news.messages)
+    if news.waiting:
+        reply |= {comm_consts.KEY_WORLDSTORIES_WAITNAMES: [waits.person.name for waits in news.waiting],
+                  comm_consts.KEY_WORLDSTORIES_WAITBASEIDS: [waits.person.base_id for waits in news.waiting],
+                  comm_consts.KEY_WORLDSTORIES_WAITREFIDS: [waits.person.ref_id for waits in news.waiting],
+                  comm_consts.KEY_WORLDSTORIES_WAITPLACES: [waits.place_id for waits in news.waiting],
+                  comm_consts.KEY_WORLDSTORIES_WAITLINES: [waits.line for waits in news.waiting]}
     return reply

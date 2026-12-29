@@ -3338,7 +3338,7 @@ People in Skyrim live through their own stories, without you. Somebody wants som
 
 You find out by talking to people. Everybody in a story remembers their own part of it, and only that: one person knows the whole plan, another only overheard a sentence. What you tell them in a Mantella conversation can change how the story goes on, because every step is written from what its people remember.
 
-Sometimes somebody has a reason to come to you: to ask you for help, for example, or to tell you what they have found out. A message in the game says who wants to talk to you, and when you are in their town, they walk up to you.
+Sometimes somebody has a reason to come to you: to ask you for help, for example, or to tell you what they have found out. A message in the game says who wants to talk to you, and when you are in their town, they walk up to you. And if you promise somebody to be there for something, they wait for you at a place, and their story waits too.
 
 - **Everything else is text.** Nobody walks anywhere else because of a story, and nothing in the game world changes. NPCs know about it and talk about it.
 - **Stories begin in the hold where you are**, with people who live there. NPCs from mods take part too, if they have a bio and a tag that says where they live.
@@ -3349,10 +3349,10 @@ Sometimes somebody has a reason to come to you: to ask you for help, for example
 ### Where to find it
 
 - **World** tab: **Enable World Stories**, all its settings, and the list of your stories.
-- **Large Language Model** tab: **World Stories Writer** and **World Stories Judge**, the two models. The Writer invents three versions of everything. The Judge picks the best one, fixes what doesn't make sense in it, and writes what everybody remembers.
-- **Prompts** tab: **World Stories: New Story Prompt**, **World Stories: Next Step Prompt** and **World Stories: Judge Prompt**.
+- **Large Language Model** tab: **World Stories Writer** and **World Stories Judge**, the two models. The Writer invents three versions of everything. The Judge picks the best one, fixes what doesn't make sense in it, and writes what everybody remembers. It also decides who wants to talk to you and who waits for you.
+- **Prompts** tab: **World Stories: New Story Prompt**, **World Stories: Next Step Prompt**, **World Stories: Judge Prompt** and **World Stories: Who Waits for You Prompt**.
 - **Bio Editor** -> **Start a Story About This NPC**, and **Tag Editor** -> **Start a Story with This Tag**.
-- In game: **MCM → Mantella → General → Show Story Messages** turns the messages about who wants to talk to you on or off.
+- In game: **MCM → Mantella → General → Show Story Messages** turns the messages about who wants to talk to you or waits for you on or off.
 - **Other** tab -> **Log** -> **World Stories**: at Short, which requests were sent, which story began or got a step, and what went wrong. At Full, also what happens in the stories, why the Judge picked it, and the whole requests and answers.
 
 ### Quick start
@@ -3372,6 +3372,19 @@ After each step, the AI decides whether somebody in the story has a reason to ta
 - **The story doesn't wait.** If you haven't talked before the next step, the story goes on, and the AI knows that they couldn't find you. After the last step, they want to talk to you until you have.
 - **On the World tab,** a story shows who wants to talk to you and why.
 - **It needs** **Enable Conversation Summaries**, because people have to remember what you tell them, and the newest Mantella add-on in your game. The **World** tab says if one of them is missing.
+
+### When somebody waits for you
+
+Jon wants to confront Idolaf, and you tell him: "When you face him, I want to be there." Before the next step, the AI notices that you agreed to be there. So Jon waits for you at the Bannered Mare, and nothing happens in the story until then. People also wait if what comes next can't happen without you, or if a story ends with something for you, such as a birthday party.
+
+- **In the game:** "Jon Battle-Born is waiting for you at The Bannered Mare." appears every ten seconds. Your journal gets a line too, with an arrow to the place.
+- **Come whenever you like.** There is no fixed hour. They stand near the door when you come in, and know what they are waiting for. Walk up to one of them and talk. If several people wait, one conversation is enough. When you leave, they go back to where they were before.
+- **The story goes on one or two days later,** and follows from what you said. If you agreed to something new, they may wait for you again.
+- **If you don't come within three days,** the story goes on without you, and people know that you didn't show up. Change this with **Days a Story Waits for You** on the **World** tab. With 0, they wait until you come.
+- **Don't want to go?** Click the story on the **World** tab and press **Go On Without Me**. There you also see who waits, where, why and until when.
+- **Does the person travel with you?** Then they don't wait anywhere. The message says that they want to talk to you, and you can do that at any time.
+- **Did you agree on a meeting yourself,** with the action [MeetAt](#npc-actions)? If the person is in a story, it doesn't go on before the meeting. If they were already waiting for you somewhere, the new meeting counts instead.
+- **It needs** the same as above: **Enable Conversation Summaries** and the newest Mantella add-on in your game.
 
 ### Reading and changing stories
 
@@ -3401,7 +3414,7 @@ The list on the **World** tab shows who is in each story, what drives the main p
 - **Stories go on while you talk to somebody.** Only a story with somebody from your conversation waits until you're done, so what you tell them counts in its next step.
 - When you turn World Stories off, nothing is written by itself. The buttons still work, and people still remember what has happened.
 - A story can contradict the game. Somebody who fell out with the innkeeper in a story may still sit in the inn every evening.
-- Short Mantella conversations (fewer than five messages) aren't saved as a memory, so stories don't notice them. Somebody who wanted to talk to you still does afterwards.
+- Short Mantella conversations (fewer than five messages) aren't saved as a memory, so stories don't notice them. Somebody who wanted to talk to you or waited for you still does afterwards.
 - Skyrim only.
 
 ## World Events
