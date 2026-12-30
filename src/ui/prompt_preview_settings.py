@@ -112,6 +112,12 @@ PROMPT_MODELS: dict[str, IModelRule] = {
     "world_stories_waiting_prompt": ModelSetting("world_stories_judge_model"),
     "world_events_creation_prompt": ModelSetting("world_events_writer_model"), # Also sent while World Events is off, by the buttons
     "world_events_judge_prompt": ModelSetting("world_events_judge_model"),
+    "world_stories_creation_format": ModelSetting("world_stories_writer_model"), # The answer formats follow their prompts
+    "world_stories_step_format": ModelSetting("world_stories_writer_model"),
+    "world_stories_judge_format": ModelSetting("world_stories_judge_model"),
+    "world_stories_waiting_format": ModelSetting("world_stories_judge_model"),
+    "world_events_creation_format": ModelSetting("world_events_writer_model"),
+    "world_events_judge_format": ModelSetting("world_events_judge_model"),
 }
 
 

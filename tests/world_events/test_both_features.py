@@ -12,6 +12,7 @@ from src.world_stories.story_drives import StoryDrives
 from src.world_stories.story_store import FILE_NAME as STORIES_FILE
 from src.world_stories.story_tables import StoryTables
 from tests.world_events.event_world import ANNA, KARI, WHITERUN_NAMES, WORLD_ID, WorldWithBoth, names_of, section
+from tests.world_stories.story_world import since_last_step
 
 
 def no_new_ones(both: WorldWithBoth) -> None:
@@ -91,8 +92,8 @@ def test_each_reads_what_the_other_has_added(both: WorldWithBoth):
     main = section(both.event_writer.prompts[-1], "## The Main Person")
     assert all(f"{ANNA} remembers {number}." in main for number in (1, 2, 3))
     both.day(13)
-    assert f"{ANNA} remembers event 1." in section(both.writer.prompts[-1], "## People in the Story")
-    assert f"{ANNA} remembers event 1." in both.judge.prompts[-1]
+    for prompt in (both.writer.prompts[-1], both.judge.prompts[-1]):
+        assert since_last_step(prompt) == ([], {ANNA: f"[Day 12]\n- {ANNA} remembers event 1."}) and prompt.count(f"{ANNA} remembers event 1.") == 1
 
 
 def test_no_mark_is_in_any_request(both: WorldWithBoth):

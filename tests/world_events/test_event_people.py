@@ -1,4 +1,4 @@
-"""Who can be in an event: once a day, not again as the main person for 30 days, never a child, and nobody who can't be there"""
+"""Who can be in an event: once a day, not again as the main person for 30 days, and nobody who can't be there"""
 import os
 import random
 
@@ -98,19 +98,15 @@ def test_somebody_on_the_list_is_left_out_of_an_answer_too(world: EventWorld):
 
 
 @pytest.mark.parametrize("values", [{"voice_model": "MaleChild"}, {"race": "NordRaceChild"}, {"bio": "Tim Young is a 10-year-old boy."}])
-def test_a_child_is_never_in_an_event(world: EventWorld, values):
+def test_a_child_can_be_in_an_event(world: EventWorld, values):
     world.game.add("Tim Young", tags="whiterun,bannered_mare", **values)
     world.game.with_bio_from_player = {"Tim Young"}
-    world.config.world_events_want = "Tim Young"
-    world.config.world_events_additional = 0
-    for day in range(10, 20):
-        world.day(day)
-    assert len(world.all) == 10 and not any("Tim Young" in names_of(event) for event in world.all)
-    assert not any("This is the bio of Tim Young." in prompt or "### Tim Young" in prompt for prompt in world.writer.prompts + world.judge.prompts)
-    assert "is under eighteen" in world.start("Tim Young").message
+    world.only_buttons()
+    world.day(10)
+    assert not world.start("Tim Young").has_failed
 
 
-@pytest.mark.parametrize("state", [{"dead": True}, {"follower": True}, {"exists": False}, {"hidden": True}, {"child": True}])
+@pytest.mark.parametrize("state", [{"dead": True}, {"follower": True}, {"exists": False}, {"hidden": True}])
 def test_somebody_who_cannot_is_replaced_by_the_next_one(world: EventWorld, state):
     for name in WHITERUN_NAMES - {ANNA, "Hilde Marsh"}:
         world.is_like(name, **state)

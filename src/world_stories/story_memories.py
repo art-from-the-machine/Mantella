@@ -158,22 +158,22 @@ class MarkedFile:
 
 
 class MemoryFile(MarkedFile):
-    """One summary file, with the entries of stories"""
+    """One summary file, with the entries of stories. The numbers of an entry are those of its story and its step, and of the waiting after that step"""
 
-    def has(self, story: int, step: int) -> bool:
-        return self._has(mark_line(story, step))
+    def has(self, *numbers: int) -> bool:
+        return self._has(mark_line(*numbers))
 
-    def text_of(self, story: int, step: int) -> str | None:
-        return self._text_of(mark_line(story, step))
+    def text_of(self, *numbers: int) -> str | None:
+        return self._text_of(mark_line(*numbers))
 
-    def add(self, story: int, step: int, day: int, saved_at: int, text: str) -> None:
-        self._add(mark_line(story, step), day, saved_at, text)
+    def add(self, *numbers: int, day: int, saved_at: int, text: str) -> None:
+        self._add(mark_line(*numbers), day, saved_at, text)
 
-    def remove(self, story: int, step: int) -> str | None:
-        return self._remove(mark_line(story, step))
+    def remove(self, *numbers: int) -> str | None:
+        return self._remove(mark_line(*numbers))
 
-    def change(self, story: int, step: int, text: str) -> bool:
-        return self._change(mark_line(story, step), text)
+    def change(self, *numbers: int, text: str) -> bool:
+        return self._change(mark_line(*numbers), text)
 
 
 class StoryMemories:

@@ -5,7 +5,8 @@ import os
 import random
 import re
 from collections import deque
-from typing import Any, Callable
+from dataclasses import replace
+from typing import Any, Callable, Sequence
 
 import pandas as pd
 
@@ -23,8 +24,10 @@ from src.world_stories.story_context import StoryContext
 from src.world_stories.story_dice import StepResults
 from src.world_stories.story_drives import StoryDrives
 from src.world_stories.story_editor import StoryEditor
+from src.world_stories.story_mark import read_mark
 from src.world_stories.story_people import Answer, HOLD_NAMES, HOLDS_BY_ID
 from src.world_stories.story_tables import StoryTables, TableFolders
+from src.world_stories.story_texts import NEW_MEMORIES
 from src.world_stories.world_stories import GameReply, Job, WorldStories
 
 WORLD_ID = "Dova1"
@@ -84,6 +87,11 @@ class FakeGame:
         return [(outcomes[tag][1], text) for tag, text in self.events_by_tag.items() if tag in tags.split(",") and tag in (outcomes or {})]
 
 
+def is_nobody_expected(news: GameNews) -> bool:
+    """Nobody wants to talk to the player or waits for them. Only the journal may have stories"""
+    return replace(news, journal=()) == GameNews()
+
+
 class FakeModel:
     """A language model that answers at once. By default, its answer is a good one. A test can change the next answers, or what happens
     while the request is on its way"""
@@ -134,6 +142,34 @@ def names_in(prompt: str, heading: str) -> list[str]:
     return re.findall(r"^### (.+)$", section(prompt, heading), re.MULTILINE)
 
 
+def since_last_step(prompt: str) -> tuple[list[str], dict[str, str]]:
+    """What the writer or the judge is told about the time since the last step: the lines about the player at the beginning, and the new memories
+    below the name of each person. Both are empty if the request has no such part"""
+    match = re.search(r"^(##+) Since the Last Step$", prompt, re.MULTILINE)
+    if not match:
+        return [], {}
+    text = section(prompt, match.group(0))
+    lines, _, news = text.partition(NEW_MEMORIES) if NEW_MEMORIES in text else (text, "", "")
+    parts = re.split(rf"^{match.group(1)}# (.+)\n", news, flags=re.MULTILINE)
+    assert not parts[0].strip() and (parts[1:] or not news), text
+    return [line for line in lines.split("\n") if line], {name: memories.strip() for name, memories in zip(parts[1::2], parts[2::2])}
+
+
+OTHER_PEOPLE, SUGGESTED_PEOPLE = "## Other People", "## Other People that might get involved"
+PLAYERS_IDEA = "## The Player's Idea"
+
+
+def new_ones_wanted(prompt: str) -> tuple[list[dict[str, str]], list[str]]:
+    """What a request for new stories or events asks for: the drive of each of the three, or no drive if the player had an idea, and who takes
+    part: everybody who was selected, then the first of those who are suggested, two people at least"""
+    drives = [{}] * 3 if PLAYERS_IDEA in prompt else [{"drive": name} for name in re.findall(r"^- (.+?):", section(prompt, "## Possible Drives"), re.MULTILINE)]
+    selected = re.search(r"^- All of these people take part in (?:the first step|the event)(, and nobody else)?: (.+)\.$", prompt, re.MULTILINE)
+    names = selected.group(2).split(", ")[1:] if selected else [] # Without the main person
+    if not (selected and selected.group(1)):
+        names += [name for name in names_in(prompt, SUGGESTED_PEOPLE) if name not in names][:max(0, 2 - len(names))]
+    return drives, names
+
+
 class FakeWriter(FakeModel):
     """Everybody it is told about takes part. A step goes on until it is the last possible one"""
 
@@ -144,11 +180,10 @@ class FakeWriter(FakeModel):
 
     def good_answer(self, prompt: str) -> dict[str, Any]:
         number = len(self.prompts)
-        if "## Possible Drives" in prompt:
-            others = names_in(prompt, "## Other People that might get involved")[:2]
-            drives = re.findall(r"^- (.+?):", section(prompt, "## Possible Drives"), re.MULTILINE)
+        if "## Possible Drives" in prompt or PLAYERS_IDEA in prompt:
+            drives, others = new_ones_wanted(prompt)
             return {"stories": [{
-                "drive": drive, "just_happened": f"just happened {number}{letter}", "goal": f"goal {number}{letter}", "reason": f"reason {number}{letter}",
+                **drive, "just_happened": f"just happened {number}{letter}", "goal": f"goal {number}{letter}", "reason": f"reason {number}{letter}",
                 "loses_if_fails": f"loses {number}{letter}", "obstacle": f"obstacle {number}{letter}", "why_no_easy_way_out": f"no way out {number}{letter}",
                 "others": [{"name": name, "wants": f"wants {number}{letter}", "part_in_story": f"part {number}{letter}"} for name in others],
                 "first_step": f"first step {number}{letter}", "title": f"Title {number}{letter}"} for drive, letter in zip(drives, "abc")]}
@@ -157,7 +192,7 @@ class FakeWriter(FakeModel):
         people = [name for name in people if not cannot or name not in cannot.group(1).split(", ")]
         people += names_in(prompt, "## Other People that might get involved")[:self.joins]
         is_last = "What happens in this step: Nothing is decided in advance." in prompt
-        status = "goal reached" if is_last and self.status == "goes on" else self.status
+        status = "ends" if is_last else self.status
         return {"versions": [{"why_now": f"why {number}{letter}", "what_happens": f"happens {number}{letter}", "story_status": status, "people": people} for letter in "abc"]}
 
 
@@ -170,6 +205,7 @@ class FakeJudge(FakeModel):
         self.best = 1
         self.skips: set[str] = set() # Who gets no entry
         self.wants: dict[str, str] = {} # Who wants to talk to the player after every step -> why
+        self.days: Any = 1 # When the next step happens. None: the answer doesn't say it
         self.waiting = FakeWaiting() # The same model is asked who waits for the player. Its requests and answers are kept apart here
 
     def request_call(self, messages: Any, topic_log: Any = None) -> str | None:
@@ -189,6 +225,7 @@ class FakeJudge(FakeModel):
             names = [main.group(1), *re.findall(r"^- name: (.+)$", version.group(1), re.MULTILINE)]
         return {"pros_and_cons": [{"version": "1", "pros": "good", "cons": "bad"}], "why_best": "it is better", "best": str(self.best), "problems": [], "fixed_version": {},
                 "memories": [{"name": name, "text": f"{name} remembers {number}."} for name in names if name not in self.skips],
+                **({} if self.days is None else {"days_until_next_step": self.days}),
                 "wants_to_talk_to_player": [{"name": name, "reason": reason} for name, reason in self.wants.items()] or [{"name": "", "reason": ""}]}
 
 
@@ -199,9 +236,17 @@ class FakeWaiting(FakeModel):
         super().__init__()
         self.waits: dict[str, str] = {} # Who waits whenever Mantella asks -> why
         self.place: str | None = None
+        self.places: dict[str, str] = {} # Whoever waits somewhere else
+        self.days: dict[str, Any] = {} # Who has agreed to meet the player on which day
+        self.hours: dict[str, Any] = {}
 
     def good_answer(self, prompt: str) -> dict[str, Any]:
-        return {"waits_for_player": [{"name": name, "reason": reason} for name, reason in self.waits.items()] or [{"name": "", "reason": ""}], "waiting_place": self.place}
+        return {"waits_for_player": [self.__entry(name, reason) for name, reason in self.waits.items()] or [self.__entry("", "")]}
+
+    def __entry(self, name: str, reason: str) -> dict[str, Any]:
+        day = self.days.get(name)
+        return {"name": name, "reason": reason, "how_the_day_was_counted": None if day is None else f"They agreed on Day {day}", "meeting_day": day,
+                "meeting_hour": self.hours.get(name), "waiting_place": self.places.get(name, self.place)}
 
 
 class SummaryModel(FakeModel):
@@ -222,6 +267,7 @@ class World:
         config.world_stories_new_per_day = 0
         config.world_stories_days_shortest = 1
         config.world_stories_days_longest = 1
+        config.world_stories_days_waits = 2 # Without word from the game, they stop waiting on the third day after it has heard of it
         self.rows = [person_row(number, name, tags) for number, (name, tags) in enumerate(WHITERUN + RIFTEN, start=1)]
         self.game = FakeGame(folder, self.rows)
         self.time = 1_800_000_000.0
@@ -233,7 +279,7 @@ class World:
         self.hold = "whiterun_hold"
         self.today = 0
         self.is_add_on_new = True # Whether the add-on can let people come to the player
-        self.stories =WorldStories(self.make_context(), runs_in_background=False)
+        self.stories = WorldStories(self.make_context(), runs_in_background=False)
         self.editor = StoryEditor(self.stories)
 
     def make_context(self) -> StoryContext:
@@ -256,7 +302,7 @@ class World:
     # --- The game ---
 
     def is_like(self, name: str, **values: Any) -> None:
-        """exists, dead, child, follower, hidden (None: they are far away), game_name, game_ref_id"""
+        """exists, dead, follower, hidden (None: they are far away), game_name, game_ref_id"""
         self.people_in_game.setdefault(name, {}).update(values)
 
     def answer(self, person: PersonRef) -> Answer:
@@ -264,7 +310,7 @@ class World:
         state = self.people_in_game.get(person.name, {})
         if not state.get("exists", True):
             return Answer(person, self.today, exists=False)
-        return Answer(person, self.today, True, state.get("dead", False), state.get("child", False), state.get("follower", False), state.get("hidden"),
+        return Answer(person, self.today, True, state.get("dead", False), state.get("follower", False), state.get("hidden"),
                       game_name=state.get("game_name", person.name), game_ref_id=state.get("game_ref_id", person.ref_id))
 
     def send_day(self, day: int, hold: str | None = None, is_without_conversation: bool = False) -> GameReply:
@@ -467,10 +513,9 @@ class World:
         with open(path, encoding="utf-8", newline="") as f:
             return f.read()
 
-    def entries_in_files(self) -> dict[str, list[tuple[int, int]]]:
-        """In whose file which entries are: name in the game -> story and step of each"""
-        found = {file.split("_summary_")[0]: [(int(story), int(step)) for story, step in re.findall(r"^\[Story (\d+), Step (\d+)\]\r?$", text, re.MULTILINE)]
-                 for file, text in self.all_memories().items()}
+    def entries_in_files(self) -> dict[str, list[tuple[int, ...]]]:
+        """In whose file which entries are: name in the game -> story and step of each, and a third number for having waited in vain after a step"""
+        found = {file.split("_summary_")[0]: [mark for line in text.splitlines() if (mark := read_mark(line))] for file, text in self.all_memories().items()}
         return {name: entries for name, entries in found.items() if entries}
 
     def all_memories(self, world_id: str = WORLD_ID) -> dict[str, str]:
@@ -497,8 +542,8 @@ class World:
         assert job.is_done
         return job
 
-    def start(self, name: str = "", tag: str = "") -> Job:
-        return self.press(self.stories.start_story(WORLD_ID, self.person(name) if name else None, tag))
+    def start(self, name: str = "", tag: str = "", others: Sequence[str] = (), idea: str = "") -> Job:
+        return self.press(self.stories.start_story(WORLD_ID, self.person(name) if name else None, tag, [self.person(other) for other in others], idea))
 
     def with_story(self, steps: int = 1, name: str = "Anna Longhair") -> Story:
         """A story that has had this many steps, one a day from Day 10 on"""
@@ -522,4 +567,4 @@ class World:
         return StepResults(StoryTables(self.folders))
 
 
-__all__ = ["World", "WORLD_ID", "PLAYER", "HOLD_IDS", "WHITERUN", "RIFTEN", "FakeModel", "FakeWriter", "FakeJudge", "FakeGame", "section", "names_in", "person_row", "game_messages"]
+__all__ = ["World", "is_nobody_expected", "WORLD_ID", "PLAYER", "HOLD_IDS", "WHITERUN", "RIFTEN", "FakeModel", "FakeWriter", "FakeJudge", "FakeGame", "section", "names_in", "person_row", "game_messages"]

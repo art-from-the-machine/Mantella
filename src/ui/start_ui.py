@@ -30,7 +30,7 @@ from src.ui.tag_editor_page import build_tag_editor_page
 from src.ui.world_events_page import build_world_events_page, start_event_messages
 from src.ui.world_stories_page import build_world_stories_page, start_story_messages
 from src.config.definitions.world_definitions import WORLD_PAGE, WorldEventsDefinitions
-from src.world_stories.story import PersonRef
+from src.ui.npc_labels import build_labels_and_map, people_by_label
 from src.world_stories.story_mark import strip_story_marks
 from src.ui import bio_voice_effect
 from src.ui import bio_voice_service
@@ -485,26 +485,6 @@ class StartUI(routeable):
                 log.error(f"Bio Editor: failed to save to user-defined path '{target_path}': {e}")
                 return ''
 
-        def _build_labels_and_map(df: pd.DataFrame):
-            if df is None or df.empty:
-                return [], {}, {}
-            labels: list[str] = []
-            label_to_key: dict[str, str] = {}
-            key_to_label: dict[str, str] = {}
-            try:
-                for _, row in df.iterrows():
-                    name = str(row.get('name', ''))
-                    base_id = str(row.get('base_id', ''))
-                    race = str(row.get('race', ''))
-                    label = f"{name} ({base_id}) — {race}"
-                    key = f"{name}§{base_id}§{race}"
-                    labels.append(label)
-                    label_to_key[label] = key
-                    key_to_label[key] = label
-            except Exception as e:
-                log.error(f"Bio Editor: failed to build labels: {e}")
-            return labels, label_to_key, key_to_label
-
         def _filter_labels(query: str, all_labels: list[str], limit: int = 200):
             if not query:
                 return all_labels[:limit]
@@ -804,7 +784,7 @@ class StartUI(routeable):
 
         # Initial data
         resolved_df = _get_resolved_character_df()
-        labels, label_to_key, key_to_label = _build_labels_and_map(resolved_df)
+        labels, label_to_key, key_to_label = build_labels_and_map(resolved_df)
 
         with gr.Column():
             state_df = gr.State(value=resolved_df)
@@ -1098,7 +1078,7 @@ class StartUI(routeable):
                             _refresh_runtime_tags_for_npc(cn, cb, cr, override_tags)
                 except Exception as e:
                     log.warning(f"Bio Editor: cached df update after manual save failed: {e}")
-                new_labels, new_l2k, new_k2l = _build_labels_and_map(new_df)
+                new_labels, new_l2k, new_k2l = build_labels_and_map(new_df)
                 # Preserve selection by key
                 current_key = l2k.get(label, '')
                 keep_label = new_k2l.get(current_key, None) if current_key else None
@@ -1151,7 +1131,7 @@ class StartUI(routeable):
                         new_df = _apply_override_file_to_df(new_df, user_csv_path)
                 except Exception:
                     pass
-                new_labels, new_l2k, new_k2l = _build_labels_and_map(new_df)
+                new_labels, new_l2k, new_k2l = build_labels_and_map(new_df)
                 # Clear selection and editor (including tags + runtime tags), disable save
                 return (
                     "Bios refreshed.",
@@ -1259,24 +1239,15 @@ class StartUI(routeable):
                 return "Prompt deleted.", gr.Dropdown(choices=names, value=None, label="Prompt profile"), gr.Text(value=""), gr.Text(value="")
 
 
-            def _open_person(label: str, df: pd.DataFrame, l2k: dict[str, str]) -> PersonRef | None:
-                key = _key_from_label(label, l2k)
-                if not key:
-                    return None
-                name, base_id, race = _split_key(key)
-                view = df[(df['name'].fillna('').astype(str) == name) & (df['base_id'].fillna('').astype(str) == base_id) & (df['race'].fillna('').astype(str) == race)]
-                ref_id = '' if view.empty or 'ref_id' not in view.columns or pd.isna(view.iloc[0]['ref_id']) else view.iloc[0]['ref_id']
-                return PersonRef.of(name, base_id, ref_id)
-
-            def on_start_story(label: str, df: pd.DataFrame, l2k: dict[str, str]):
-                person = _open_person(label, df, l2k)
+            def on_start_story(label: str, df: pd.DataFrame):
+                person = people_by_label(df).get(label)
                 if not person:
                     yield "Pick an NPC first."
                     return
                 yield from start_story_messages(config, about=person)
 
-            def on_start_event(label: str, df: pd.DataFrame, l2k: dict[str, str]):
-                person = _open_person(label, df, l2k)
+            def on_start_event(label: str, df: pd.DataFrame):
+                person = people_by_label(df).get(label)
                 if not person:
                     yield "Pick an NPC first."
                     return
@@ -1831,7 +1802,7 @@ class StartUI(routeable):
                 except Exception as e:
                     log.warning(f"Bio Editor: {npc_name} was saved, but the running game gets them only after Reload Character Data: {e}")
 
-                new_labels, new_l2k, new_k2l = _build_labels_and_map(new_df)
+                new_labels, new_l2k, new_k2l = build_labels_and_map(new_df)
                 new_label = new_k2l.get(f"{npc_name}§{npc_base_id}§{npc_race}")
                 file_name = os.path.basename(target)
                 kept = f" The file as it was is kept as `{os.path.basename(backed_up)}`." if backed_up else ""
@@ -1960,8 +1931,8 @@ class StartUI(routeable):
                 remember_opened, inputs=[npc_dropdown, bio_editor, tags_editor, voice_effect_ui, voice_service_ui], outputs=[state_opened], show_progress="hidden")
             create_npc_btn.click(on_create, inputs=[new_npc_name, new_npc_base_id, new_npc_race, npc_dropdown, bio_editor, tags_editor, voice_effect_ui, state_opened, state_df, state_label_to_key, override_csv_path, voice_service_ui, new_npc_ref_id],
                                  outputs=[new_npc_message, state_df, state_labels, state_label_to_key, state_key_to_label, npc_dropdown, new_npc_name, new_npc_base_id, new_npc_ref_id, new_npc_race])
-            start_story_btn.click(on_start_story, inputs=[npc_dropdown, state_df, state_label_to_key], outputs=[start_story_message], show_progress="hidden", concurrency_limit=3)
-            start_event_btn.click(on_start_event, inputs=[npc_dropdown, state_df, state_label_to_key], outputs=[start_event_message], show_progress="hidden", concurrency_limit=3)
+            start_story_btn.click(on_start_story, inputs=[npc_dropdown, state_df], outputs=[start_story_message], show_progress="hidden", concurrency_limit=3)
+            start_event_btn.click(on_start_event, inputs=[npc_dropdown, state_df], outputs=[start_event_message], show_progress="hidden", concurrency_limit=3)
             save_btn.click(on_save, inputs=[npc_dropdown, bio_editor, tags_editor, state_label_to_key, state_key_to_label, override_csv_path, voice_effect_ui, state_df, voice_service_ui], outputs=[info_line, state_df, state_labels, state_label_to_key, state_key_to_label, npc_dropdown])
             refresh_btn.click(on_refresh, inputs=[override_csv_path], outputs=[info_line, state_df, state_labels, state_label_to_key, state_key_to_label, npc_dropdown, bio_editor, tags_editor, runtime_tags_display, save_btn, voice_effect_ui, voice_service_ui])
             _memory_refresh_outputs = [info_line, summary_editor, thoughts_editor, reflections_editor, save_summary_btn, save_thoughts_btn, save_reflections_btn, generate_reflection_btn]

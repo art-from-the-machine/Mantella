@@ -79,8 +79,7 @@ def test_who_cannot_be_added(world: World):
     world.with_story(steps=1)
     world.start("Kari Hook")
     other_story_person = world.all[1].others[0].person.name
-    world.game.add("Tim Young", voice_model="MaleChild")
-    for name, reason in ((ANNA, "already part of this step"), (other_story_person, "already in a story"), ("Tim Young", "under eighteen"), ("Nobody", "nobody with this name"), ("", "nobody")):
+    for name, reason in ((ANNA, "already part of this step"), (other_story_person, "already in a story"), ("Nobody", "nobody with this name"), ("", "nobody")):
         with pytest.raises(ChangeRefused, match=reason):
             world.editor.add_person(WORLD_ID, 1, 1, name, "text")
     with pytest.raises(ChangeRefused, match="can't be empty"):

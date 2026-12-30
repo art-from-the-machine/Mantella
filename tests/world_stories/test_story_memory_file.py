@@ -29,12 +29,12 @@ def read(path: str) -> str:
 def test_add_and_remove_leave_every_other_byte_alone(path):
     before = read(path)
     file = MemoryFile(path)
-    file.add(7, 2, 2, 200, "In the middle.")
+    file.add(7, 2, day=2, saved_at=200, text="In the middle.")
     line_end = "\r\n" if "\r\n" in before else "\n"
     assert read(path) == before.replace("ts=300", line_end.join(["ts=200", "[Day 2]", "[Story 7, Step 2]", "- In the middle.", "", "ts=300"]))
-    file.add(7, 3, 4, 400, "At the end.")
+    file.add(7, 3, day=4, saved_at=400, text="At the end.")
     assert read(path).endswith(f"- At the end.{line_end}{line_end}")
-    file.add(7, 3, 4, 400, "Not twice.")
+    file.add(7, 3, day=4, saved_at=400, text="Not twice.")
     assert "Not twice." not in read(path)
     assert MemoryFile(path).remove(7, 2) == "In the middle." and MemoryFile(path).remove(7, 3) == "At the end."
     assert read(path) == before
@@ -44,18 +44,35 @@ def test_add_and_remove_leave_every_other_byte_alone(path):
 def test_change_an_entry(path):
     before = read(path)
     file = MemoryFile(path)
-    file.add(7, 2, 2, 200, "Old text.")
+    file.add(7, 2, day=2, saved_at=200, text="Old text.")
     with_entry = read(path)
-    assert file.change(7, 2, "- New\ntext.") and read(path) == with_entry.replace("Old text.", "New text.")
+    assert file.change(7, 2, text="- New\ntext.") and read(path) == with_entry.replace("Old text.", "New text.")
     assert file.text_of(7, 2) == "New text."
-    assert not file.change(8, 1, "Nobody.")
+    assert not file.change(8, 1, text="Nobody.")
     file.remove(7, 2)
+    assert read(path) == before
+
+
+def test_having_waited_in_vain_after_a_step_is_an_entry_of_its_own(path):
+    """More than once after the same step. The next step has its own as well"""
+    before = read(path)
+    file = MemoryFile(path)
+    file.add(7, 2, day=2, saved_at=200, text="The step.")
+    file.add(7, 2, 1, day=3, saved_at=400, text="Once.")
+    file.add(7, 2, 2, day=4, saved_at=500, text="Twice.")
+    file.add(7, 3, day=5, saved_at=600, text="The next step.")
+    assert [file.text_of(*numbers) for numbers in ((7, 2), (7, 2, 1), (7, 2, 2), (7, 3), (7, 3, 1))] == ["The step.", "Once.", "Twice.", "The next step.", None]
+    assert "[Story 7, Step 2, Waiting 1]" in read(path) and file.newest_conversation() == 300
+    file.change(7, 2, 1, text="Changed.")
+    assert file.remove(7, 2) == "The step." and file.text_of(7, 2, 1) == "Changed." and file.text_of(7, 2, 2) == "Twice."
+    for numbers in ((7, 2, 1), (7, 2, 2), (7, 3)):
+        file.remove(*numbers)
     assert read(path) == before
 
 
 def test_an_entry_the_player_changed_is_still_found(path):
     before = read(path)
-    MemoryFile(path).add(7, 2, 2, 200, "Old text.")
+    MemoryFile(path).add(7, 2, day=2, saved_at=200, text="Old text.")
     with open(path, "w", encoding="utf-8", newline="") as f:
         text = before.replace("ts=300", "ts=200\n[Day 2]\n[Story 7, Step 2]\nTwo lines\nof the player.\n\nts=300")
         f.write(text)
@@ -67,13 +84,13 @@ def test_a_file_without_an_empty_line_at_the_end(tmp_path):
     path = str(tmp_path / "Anna_summary_1.txt")
     with open(path, "w", encoding="utf-8", newline="") as f:
         f.write("ts=5\nNo end")
-    MemoryFile(path).add(1, 1, 1, 10, "Text.")
+    MemoryFile(path).add(1, 1, day=1, saved_at=10, text="Text.")
     assert read(path) == "ts=5\nNo end\n\nts=10\n[Day 1]\n[Story 1, Step 1]\n- Text.\n\n"
 
 
 def test_the_newest_conversation_ignores_stories(path):
     file = MemoryFile(path)
-    file.add(1, 1, 9, 900, "Later.")
+    file.add(1, 1, day=9, saved_at=900, text="Later.")
     assert file.newest_conversation() == 300
     assert MemoryFile(path + "x").newest_conversation() == 0
 

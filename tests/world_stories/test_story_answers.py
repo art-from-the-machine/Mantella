@@ -4,7 +4,7 @@ import re
 
 import pytest
 
-from tests.world_stories.story_world import PLAYER, World, names_in, section
+from tests.world_stories.story_world import PLAYER, World, names_in, section, since_last_step
 
 ANNA = "Anna Longhair"
 
@@ -130,8 +130,10 @@ def test_every_memory_shows_its_day_whatever_is_set_for_conversations(world: Wor
     world.with_story(steps=1)
     world.conversation(ANNA, text="They talked about fish.")
     world.step()
-    people = section(world.writer.prompts[-1], "## People in the Story")
-    assert "They talked about fish." in people and people.count("[Day 10") >= 2 # The entry of the story and the conversation
+    assert since_last_step(world.writer.prompts[-1]) == ([], {ANNA: "[Day 10, noon]\nThey talked about fish."})
+    assert f"[Day 10]\n- {ANNA} remembers 1." in section(world.writer.prompts[-1], "## People in the Story")
+    world.step()
+    assert f"[Day 10]\n- {ANNA} remembers 1.\n[Day 10, noon]\nThey talked about fish." in section(world.writer.prompts[-1], "## People in the Story")
 
 
 def test_the_player_is_named_in_bios(world: World):
@@ -214,18 +216,24 @@ def test_a_fixed_new_story(world: World):
     assert all(other.wants == "a better wish" and other.part_in_story.startswith("part 1") for other in story.others)
 
 
-@pytest.mark.parametrize("before,after", [("goal reached", "goal not reached"), ("goal not reached", "goal reached")])
-def test_the_judge_can_change_one_ending_into_the_other(world: World, before, after):
-    world.with_story(steps=2)
-    world.writer.status = before
-    world.judge.answer_next(lambda data: data.update(fixed_version={"story_status": after}))
-    world.day(12)
-    assert world.story.steps[2].status == after and world.story.is_over()
+@pytest.mark.parametrize("status", ["goes on", "ends"])
+@pytest.mark.parametrize("fix", ["goes on", "ends", "goal reached", "maybe", "", None, ["ends"]])
+def test_the_judge_never_changes_whether_the_story_ends(world: World, status, fix):
+    world.with_story(steps=1)
+    world.writer.status = status
+    world.judge.answer_next(lambda data: data.update(fixed_version={"story_status": fix, "what_happens": "This is fixed."}))
+    world.day(11)
+    assert len(world.judge.prompts) == 2 # The unnecessary field costs no second request
+    assert world.story.steps[1].status == status and world.story.steps[1].what_happens == "This is fixed."
+    assert len(re.findall(f"^story_status: {status}$", world.judge.prompts[-1], re.MULTILINE)) == 3 # The judge sees it
+
+
+def test_a_status_from_the_judge_for_a_new_story(world: World):
+    world.judge.answer_next(lambda data: data.update(fixed_version={"story_status": "ends"}))
+    assert not world.with_story(steps=1).is_over() and len(world.judge.prompts) == 1
 
 
 @pytest.mark.parametrize("fix,reason", [
-    ({"story_status": "goal reached"}, "story_status can only change"),
-    ({"story_status": "maybe"}, "story_status can only change"),
     ({"people": ["Kari Hook"]}, "The people must stay the same"),
     ({"mood": "sad"}, "The field mood in fixed_version does not exist"),
     ({"what_happens": ""}, "does not pass the checks"),
@@ -334,7 +342,10 @@ def test_a_new_story_with_an_empty_field_is_left_out(world: World, field):
 @pytest.mark.parametrize("change,reason", [
     (set_all("versions", why_now=""), "The field why_now is empty."),
     (set_all("versions", what_happens=None), "The field what_happens is empty."),
-    (set_all("versions", story_status="to be continued"), "The field story_status must be"),
+    (set_all("versions", story_status="to be continued"), 'The field story_status must be "goes on" or "ends".'),
+    (set_all("versions", story_status="goal reached"), 'The field story_status must be "goes on" or "ends".'),
+    (set_all("versions", story_status="goes on, or ends"), 'The field story_status must be "goes on" or "ends".'),
+    (lambda data: [version.pop("story_status") for version in data["versions"]] and None, 'The field story_status must be "goes on" or "ends".'),
     (set_all("versions", people=["Ulf the Invented"]), "Ulf the Invented takes part, but nobody with this name exists in the game."),
     (set_all("versions", people=[]), "The field people is empty."),
     (set_all("versions", people=ANNA), "The field people is empty."),
@@ -373,12 +384,21 @@ def test_an_answer_with_text_around_it_and_a_comma_too_much(world: World):
     assert len(world.writer.prompts) == 2 and len(world.story.steps) == 2
 
 
-@pytest.mark.parametrize("status", ["Goes on", "goes_on", "GOES ON.", "goes on"])
-def test_ways_to_write_the_status(world: World, status):
+@pytest.mark.parametrize("status,is_over", [("Goes on", False), ("goes_on", False), ("GOES ON.", False), ("goes on", False), ("ends", True), ("Ends.", True), ('"ENDS"', True)])
+def test_ways_to_write_the_status(world: World, status, is_over):
     world.with_story(steps=1)
     world.writer.answer_next(set_all("versions", story_status=status))
     world.day(11)
-    assert len(world.writer.prompts) == 2 and world.story.steps[1].status == "goes on"
+    assert len(world.writer.prompts) == 2 and world.story.steps[1].status == ("ends" if is_over else "goes on") and world.story.is_over() == is_over
+
+
+def test_a_story_that_goes_on_after_the_last_possible_step_is_asked_for_once_more(world: World):
+    world.config.world_stories_most_steps = 2
+    world.with_story(steps=1)
+    world.writer.answer_next(set_all("versions", story_status="goes on"))
+    world.day(11)
+    assert 'so story_status must be "ends".' in world.writer.prompts[-1].split("## Your Last Answer Was Rejected")[1]
+    assert world.story.is_over() and len(world.story.steps) == 2
 
 
 def test_the_last_step_has_to_be_an_ending(world: World):
@@ -416,7 +436,7 @@ def test_somebody_who_was_not_drawn_can_be_in_a_new_story(world: World):
     assert [other.person.name for other in story.others] == ["Kari Hook"]
 
 
-@pytest.mark.parametrize("state,reason", [({"dead": True}, "they are dead"), ({"child": True}, "they are a child"), ({"exists": False}, "nobody with this name exists"),
+@pytest.mark.parametrize("state,reason", [({"dead": True}, "they are dead"), ({"exists": False}, "nobody with this name exists"),
                                           ({"follower": True}, "they are traveling with the player")])
 def test_a_version_with_somebody_who_cannot_take_part_is_left_out(world: World, state, reason):
     world.with_story(steps=1)

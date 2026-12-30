@@ -124,7 +124,7 @@ def test_a_tag_that_only_one_person_has(world: World):
     assert world.story.main.name == ANNA and world.story.others
 
 
-@pytest.mark.parametrize("state,reason", [({"dead": True}, "is dead"), ({"child": True}, "is under eighteen"), ({"follower": True}, "is traveling with you"),
+@pytest.mark.parametrize("state,reason", [({"dead": True}, "is dead"), ({"follower": True}, "is traveling with you"),
                                           ({"exists": False}, "is not in your game"), ({"hidden": True}, "has not appeared in your game yet")])
 def test_starting_a_story_about_somebody_who_cannot_be_in_one(world: World, state, reason):
     world.config.world_stories_at_once = 0

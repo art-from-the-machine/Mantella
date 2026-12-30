@@ -2,7 +2,7 @@
 import random
 import time
 from dataclasses import dataclass
-from typing import Any, Callable
+from typing import Any, Callable, Collection
 
 from src import utils
 from src.bio_section_filter import apply_bio_section_filter
@@ -14,7 +14,7 @@ from src.world_stories.story import WAITING, WRITTEN, MemoryEntry, PersonRef, St
 from src.world_stories.story_checker import Finder
 from src.world_stories.story_dice import StepResults, StoryDice
 from src.world_stories.story_drives import StoryDrives
-from src.world_stories.story_mark import read_mark
+from src.world_stories.story_mark import mark_line, read_mark
 from src.world_stories.story_memories import StoryMemories
 from src.world_stories.story_people import Character, Problem, StoryFacts, StoryPeople, TakesPart, split_names
 from src.world_stories.story_requests import StoryClient
@@ -43,7 +43,7 @@ class StorySettings:
     want: list[str]
     leave_out: list[str]
     talks_are_remembered: bool = True # Conversation summaries are on
-    days_waits: int = 3 # How long a story waits for the player. 0 for no limit
+    days_waits: int = 1 # How long somebody without an agreed day waits for the player, each day 24 hours. 0 for no limit
 
     @property
     def people_suggested(self) -> int:
@@ -207,25 +207,33 @@ class WorldBios:
 
     def describe(self, character: Character) -> str:
         if character.key not in self.__texts:
-            self.__texts[character.key] = self.__make(character)
+            self.__texts[character.key] = self._person_text(character, self._memories(character)[0])
         return self.__texts[character.key]
-
-    def __make(self, character: Character) -> str:
-        context, tags = self.__context, ",".join(character.tags)
-        with self.__store.reading() as record:
-            player_name = record.player_name
-        bio = context.game.expand_bio_with_tags(character.bio, tags, self.__outcomes)
-        bio = apply_bio_section_filter(bio, character.name, context.config, enabled=bool(getattr(context.config, "enable_bio_section_filter", False)))
-        entries, replaced = self.__entries_not_in_file(character.person)
-        name, ref_id = context.name_and_ref_id(self.__people, character.person)
-        memories = context.rememberer().get_memories_for_story(name, ref_id, self.__store.world_id, context.game.extract_dynamic_events(tags, self.__outcomes), entries,
-                                                               lambda block: (key := self._key_of(block)) is not None and (key in replaced or self._is_replaced(key)))
-        return person_text(character.name, utils.resolve_player_name_placeholder(bio, player_name) or "", utils.resolve_player_name_placeholder(memories, player_name) or "")
 
     # --- For subclasses ---
 
+    def _person_text(self, character: Character, memories: str) -> str:
+        context = self.__context
+        bio = context.game.expand_bio_with_tags(character.bio, ",".join(character.tags), self.__outcomes)
+        bio = apply_bio_section_filter(bio, character.name, context.config, enabled=bool(getattr(context.config, "enable_bio_section_filter", False)))
+        return person_text(character.name, self.__with_player_name(bio), memories)
+
+    def _memories(self, character: Character, is_new: Callable[[int, str], bool] | None = None) -> tuple[str, str]:
+        """See Summaries.get_memories_for_story"""
+        context = self.__context
+        entries, replaced = self.__entries_not_in_file(character.person)
+        name, ref_id = context.name_and_ref_id(self.__people, character.person)
+        others, new = context.rememberer().get_memories_for_story(
+            name, ref_id, self.__store.world_id, context.game.extract_dynamic_events(",".join(character.tags), self.__outcomes), entries,
+            lambda block: (key := self._key_of(block)) is not None and (key in replaced or self._is_replaced(key)), is_new)
+        return self.__with_player_name(others), self.__with_player_name(new)
+
     def _key_of(self, block: str) -> tuple[int, ...] | None:
         """What an entry of the own feature is called, by its mark. None for every other memory"""
+        raise NotImplementedError
+
+    def _mark_of(self, key: tuple[int, ...]) -> str:
+        """The mark of an entry of the own feature"""
         raise NotImplementedError
 
     def _is_replaced(self, key: tuple[int, ...]) -> bool:
@@ -237,6 +245,10 @@ class WorldBios:
         return False
 
     # --- Inside ---
+
+    def __with_player_name(self, text: str) -> str:
+        with self.__store.reading() as record:
+            return utils.resolve_player_name_placeholder(text, record.player_name) or ""
 
     def __entries_not_in_file(self, person: PersonRef) -> tuple[list[tuple[int, str]], set[tuple[int, ...]]]:
         """Entries that belong into this person's memories, but are not in the file yet: those of steps that were written ahead in this
@@ -250,29 +262,59 @@ class WorldBios:
                 if entry is None or self._is_replaced(key) or (happening.is_waiting and not self._happens_now(key)):
                     continue
                 if entry.state == WAITING or (entry.state == WRITTEN and entry.is_changed):
-                    entries.append((entry.saved_at or now, f"[Day {happening.day}]\n- {entry.text}"))
+                    entries.append((entry.saved_at or now, f"{self._mark_of(key)}\n[Day {happening.day}]\n- {entry.text}")) # As in the file
                     replaced.add(key)
         return entries, replaced
 
 
 class StoryBios(WorldBios):
-    """The bios for the requests of World Stories"""
+    """The bios for the requests of World Stories. What the people in a story remember since its last step can be shown apart from their bios"""
 
-    def __init__(self, context: StoryContext, store: StoryStore, people: StoryPeople, story: Story | None = None, steps_kept: int = 0):
+    def __init__(self, context: StoryContext, store: StoryStore, people: StoryPeople, story: Story | None = None, steps_kept: int = 0, in_story: Collection[Character] = ()):
         """
         Args:
             story: the story that is being written, None for a new one
             steps_kept: its later steps are being written again, so nobody remembers them in the request
+            in_story: for the next step, those whose new memories are shown apart from their bios
         """
         super().__init__(context, store, people)
         self.__story = story
         self.__steps_kept = steps_kept
+        self.__in_story = in_story
+        steps = story.steps[:steps_kept] if story else []
+        self.__last_known = steps[-1].last_known if steps else None
+        self.__apart: dict[str, tuple[str, str]] = {}
+
+    def new_memories(self) -> list[tuple[str, str]]:
+        """The name of everybody in the story who has new memories, and these memories. It doesn't matter what they are about"""
+        return [(character.name, new) for character in self.__in_story if (new := self.__memories_apart(character)[1])]
+
+    def describe_without_new(self, character: Character) -> str:
+        """Without what is in new_memories. For everybody else, the same as describe"""
+        if not any(character.key == other.key for other in self.__in_story):
+            return self.describe(character)
+        return self._person_text(character, self.__memories_apart(character)[0])
+
+    def __memories_apart(self, character: Character) -> tuple[str, str]:
+        if character.key not in self.__apart: # Read once, so the writer and the judge are told the same
+            self.__apart[character.key] = self._memories(character, self.__is_new)
+        return self.__apart[character.key]
+
+    def __is_new(self, saved_at: int, block: str) -> bool:
+        key = self._key_of(block)
+        if self.__story and key and key[0] == self.__story.number and (len(key) == 2 or key[1] < self.__steps_kept):
+            return False # The steps themselves, and who waited in vain before the last one. It was told about them, even if they were saved after it was written
+        return self.__last_known is not None and saved_at > self.__last_known
 
     def _key_of(self, block: str) -> tuple[int, ...] | None:
         return next((mark for line in block.split("\n") if (mark := read_mark(line))), None)
+
+    def _mark_of(self, key: tuple[int, ...]) -> str:
+        return mark_line(*key)
 
     def _is_replaced(self, key: tuple[int, ...]) -> bool:
         return self.__story is not None and key[0] == self.__story.number and key[1] > self.__steps_kept
 
     def _happens_now(self, key: tuple[int, ...]) -> bool:
-        return self.__story is not None and key[0] == self.__story.number
+        """Steps that were written ahead. Not that somebody has waited in vain, which can end differently in an older save"""
+        return self.__story is not None and key[0] == self.__story.number and len(key) == 2 and key[1] <= len(self.__story.steps)

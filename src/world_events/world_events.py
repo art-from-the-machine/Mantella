@@ -3,6 +3,8 @@
 This is the part the rest of Mantella talks to. When a check is made, and everything else that World Stories does in the same way, is in
 src/world_stories/daily_work.py. The two features know nothing about each other. See world-events-doc.md in Mantella-Spell.
 """
+from typing import Sequence
+
 from src.logs.log_topic import LogTopic
 from src.logs.topic_logger import get_topic_logger
 from src.world_events.event import Event
@@ -77,24 +79,27 @@ class WorldEvents(DailyWork):
 
     # --- The buttons ---
 
-    def start_event(self, world_id: str, about: PersonRef | None = None, tag: str = "") -> Job:
-        """Start an Event, on the World tab. With about: Start an Event About This NPC. With tag: Start an Event with This Tag"""
-        return self._start(world_id, about, tag)
+    def start_event(self, world_id: str, about: PersonRef | None = None, tag: str = "", others: Sequence[PersonRef] = (), idea: str = "") -> Job:
+        """Start an Event, on the World tab, with what the player chose there. Only with about: Start an Event About This NPC. Only with tag:
+        Start an Event with This Tag. For what they mean together, see _start"""
+        return self._start(world_id, about, tag, others, idea)
 
     def write_event_again(self, world_id: str, number: int) -> Job:
-        """Replaces an event with a new one, with the same main person, suggested people and drives"""
+        """Replaces an event with a new one, with the same main person, suggested people and drives, or from the same idea with the same selected people"""
         store = self.store(world_id)
 
         def check() -> None:
             self._check_ready(store)
-            self.__main_of(store, number)
+            _, people = self.__main_of(store, number)
+            with store.reading() as record:
+                self._choice_of(self._needed(record, number), people)
 
         def work() -> str:
             main, people = self.__main_of(store, number)
             with store.reading() as record:
                 old: Event = self._needed(record, number)
                 others = people.who_can([character for character in (people.find(person) for person in old.suggested) if character], except_story=number)
-                beginning = Beginning(main, others, old.hold, old.drives_drawn or self._context.drives.draw(record.drives_used, self._context.rng), old.tag, number)
+                beginning = Beginning(main, others, old.hold, self._drives_again(record, old), old.tag, number, self._choice_of(old, people))
             _, notes, event = self._create(store, beginning)
             self._say(store, notes)
             if event is None:

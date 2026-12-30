@@ -6,7 +6,7 @@ import pytest
 from src.remember.memory_files_lock import memory_files_lock
 from src.world_stories.current_conversation import CurrentConversation
 from src.world_stories.story import WAITING, WRITTEN, PersonRef
-from tests.world_stories.story_world import RIFTEN, WHITERUN, WORLD_ID, World, names_in, section
+from tests.world_stories.story_world import RIFTEN, WHITERUN, WORLD_ID, World, names_in, since_last_step
 
 ANNA = "Anna Longhair"
 
@@ -49,7 +49,8 @@ def test_the_step_after_the_conversation_knows_what_was_said(world: World):
     assert len(world.story.steps) == 1
     world.end_talk(ANNA, text="Dova told Anna Longhair the truth.")
     assert [step.day for step in world.story.steps] == [10, 11]
-    assert "Dova told Anna Longhair the truth." in section(world.writer.prompts[-1], "## People in the Story")
+    [memories] = since_last_step(world.writer.prompts[-1])[1].values()
+    assert "Dova told Anna Longhair the truth." in memories
 
 
 def test_several_days_in_one_conversation(world: World):

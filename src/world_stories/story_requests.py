@@ -14,19 +14,27 @@ from src.llm.messages import Message
 from src.llm.reply_end import ReplyCause, ReplyEnd
 from src.logs.log_topic import LogTopic
 from src.logs.topic_logger import get_topic_logger
-from src.prompt_label import label_prompt
+from src.prompt_label import label_prompt, prompt_display_name
 from src.prompt_profile_manager import PromptSectionError
-from src.world_stories.story_texts import UNREADABLE, answer_format, rejection_text, tidy
+from src.world_stories.story_texts import UNREADABLE, rejection_text, tidy
 
 log = get_topic_logger(LogTopic.WORLD_STORIES)
 timings_log = get_topic_logger(LogTopic.TIMINGS)
 
-CREATION_PROMPT = "world_stories_creation_prompt"
-STEP_PROMPT = "world_stories_step_prompt"
-JUDGE_PROMPT = "world_stories_judge_prompt"
-WAITING_PROMPT = "world_stories_waiting_prompt"
-
 T = TypeVar("T")
+
+
+@dataclass(frozen=True)
+class PromptWithFormat:
+    """The settings with a prompt and with the answer format that follows it"""
+    prompt_type: str
+    format_type: str
+
+
+CREATION = PromptWithFormat("world_stories_creation_prompt", "world_stories_creation_format")
+STEP = PromptWithFormat("world_stories_step_prompt", "world_stories_step_format")
+JUDGING = PromptWithFormat("world_stories_judge_prompt", "world_stories_judge_format")
+WHO_WAITS = PromptWithFormat("world_stories_waiting_prompt", "world_stories_waiting_format")
 
 
 @dataclass(frozen=True)
@@ -109,38 +117,52 @@ def read_json(text: str | None) -> Any:
 
 
 class StoryRequest:
-    """One prompt with its variables, for one language model"""
+    """One prompt with its variables and its answer format, for one language model"""
 
-    def __init__(self, config: ConfigLoader, client: StoryClient | None, model_name: str, prompt_type: str, prompt_text: str, format_template: str, language: str,
-                 texts: RequestTexts = WORLD_STORIES, player_name: str = ""):
-        """
+    def __init__(self, config: ConfigLoader, client: StoryClient | None, model_name: str, prompt: PromptWithFormat, values: dict[str, str],
+                 conditions: Collection[str] = (), texts: RequestTexts = WORLD_STORIES):
+        """Raises StoryRequestFailed if the answer format from the settings can't be used
+
         Args:
             model_name: how the World tab calls the model, "World Stories Writer" or "World Stories Judge"
-            prompt_text: the prompt from the settings
-            format_template: the answer format, which is always added after the prompt
-            player_name: only needed if the answer format names the player
+            prompt: the names of the two settings
+            values: short variables, for the prompt and for its answer format
+            conditions: the conditions that are true, also for both
         """
         self.__config = config
         self.__client = client
         self.__model_name = model_name
-        self.__prompt_type = prompt_type
-        self.__prompt_text = prompt_text
-        self.__format = answer_format(format_template, language, player_name)
+        self.__prompt_type = prompt.prompt_type
+        self.__values = values
+        self.__conditions = set(conditions)
         self.__texts = texts
+        self.__format = tidy(self.__fill(prompt.format_type))
 
-    def build(self, values: dict[str, str], texts: dict[str, str], conditions: Collection[str] = ()) -> str:
-        """The filled prompt.
+    def __fill(self, prompt_type: str) -> str:
+        """The text of a setting with its conditions and its short variables"""
+        try:
+            text = self.__config.prompt_profile_manager.resolve_prompt(prompt_type, getattr(self.__config, prompt_type))
+        except PromptSectionError as e:
+            raise StoryRequestFailed(f"{prompt_display_name(prompt_type)} can't be used: {e}") from e
+        return fill_prompt_variables(PromptDefinitions.apply_prompt_conditions(prompt_type, text, self.__conditions), self.__values)
+
+    def has(self, name: str) -> bool:
+        """Whether the prompt has a variable for this text. A prompt that the player has changed may not"""
+        return "{" + name + "}" in self.__fill(self.__prompt_type)
+
+    def build(self, texts: dict[str, str], needed: Collection[str] = ()) -> str:
+        """The filled prompt, without its answer format.
 
         Args:
-            values: short variables
             texts: bios and other texts that people have written. Filled last and in one go, so text in them that looks like a variable is left alone
-            conditions: the conditions of the prompt that are true
+            needed: those of them the prompt has to have, or else the player would not get what they asked for. Raises StoryRequestFailed if one
+                is missing, which can only be in a prompt that the player has changed
         """
-        try:
-            prompt = self.__config.prompt_profile_manager.resolve_prompt(self.__prompt_type, self.__prompt_text)
-        except PromptSectionError as e:
-            raise StoryRequestFailed(f"A prompt of {self.__texts.feature} can't be used: {e}") from e
-        prompt = fill_prompt_variables(PromptDefinitions.apply_prompt_conditions(self.__prompt_type, prompt, set(conditions)), values)
+        prompt = self.__fill(self.__prompt_type)
+        if missing := next((name for name in needed if not self.has(name)), None):
+            name = prompt_display_name(self.__prompt_type)
+            raise StoryRequestFailed(f"Your {name} has no {{{missing}}}, so the {self.__model_name} would not know what you asked for. "
+                                     f"Add {{{missing}}} to it on the Prompts tab, or press Default there")
         pattern = "|".join(re.escape("{" + name + "}") for name in texts)
         return tidy(re.sub(pattern, lambda match: texts[match.group(0)[1:-1]], prompt) if pattern else prompt)
 
@@ -158,7 +180,7 @@ class StoryRequest:
             read: turns the JSON object of the answer into the result, or gives the reasons why it can't be used
         """
         client = self.__needed_client()
-        request = message_thread(self.__config, label_prompt(prompt, self.__config.prompt_profile_manager, self.__prompt_type))
+        request = message_thread(self.__config, label_prompt(prompt, self.__config.prompt_profile_manager, self.__prompt_type, self.__conditions))
         request.add_message(_PlainMessage(self.__format, self.__config)) # type: ignore[arg-type]
         reasons: list[str] = []
         for attempt in range(2):

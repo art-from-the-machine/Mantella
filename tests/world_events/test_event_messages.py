@@ -1,6 +1,7 @@
 """World Events in the running Mantella: the messages of the game, the game manager, the two models, and the settings"""
 import threading
 import time
+from collections.abc import Iterator
 from types import SimpleNamespace
 
 import pytest
@@ -20,22 +21,22 @@ from src.world_stories.story import PersonRef
 from tests.test_conversation_events_flow import HULDA, YSOLDA, FakeGame, manager, model  # noqa: F401 (fixtures)
 from tests.world_events.event_world import WORLD_ID, FakeEventJudge, FakeEventWriter, names_of
 from tests.world_stories.story_world import PLAYER, FakeJudge, FakeWriter
-from tests.world_stories.test_story_messages import END, answers_message, day_message, manager_send, play_day
+from tests.world_stories.test_story_messages import END, answers_message, day_message, manager_send, play_day, put_models_in_place
 from tests.world_stories.test_story_messages import turn_on as turn_on_stories
 
 FEATURES = ["world_stories", "world_events"]
 
 
 @pytest.fixture
-def models(monkeypatch) -> SimpleNamespace:
+def models(monkeypatch) -> Iterator[SimpleNamespace]:
     """The two models of World Stories and the two of World Events"""
     fakes = SimpleNamespace(world_stories_writer=FakeWriter(), world_stories_judge=FakeJudge(), world_events_writer=FakeEventWriter(), world_events_judge=FakeEventJudge(), asked_for=[])
 
-    def get_client(self, key, label):
+    def get_model(key, label):
         fakes.asked_for.append(label)
         return getattr(fakes, key)
-    monkeypatch.setattr(GameStateManager, "_GameStateManager__get_story_client", get_client)
-    return fakes
+    for _ in put_models_in_place(monkeypatch, get_model):
+        yield fakes
 
 
 def turn_on_events(config, **values) -> None:

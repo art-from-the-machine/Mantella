@@ -8,8 +8,9 @@ from typing import Any, Callable
 from src.logs.log_topic import LogTopic
 from src.logs.topic_logger import get_topic_logger
 from src.world_stories.player_talks import how_waiting_ends
-from src.world_stories.story import SKIPPED, DriveText, MemoryEntry, OtherPerson, PersonRef, Story, StoryStep, WantsToTalk
-from src.world_stories.story_checker import StoryChecker, Verdict
+from src.world_stories.player_choice import NOTHING_CHOSEN, PlayerChoice
+from src.world_stories.story import SKIPPED, DriveText, MemoryEntry, OtherPerson, PersonRef, Story, StoryStep, WaitsForPlayer, WantsToTalk
+from src.world_stories.story_checker import StoryChecker, Verdict, Version
 from src.world_stories.story_context import StoryBios, StoryContext
 from src.world_stories.story_judge import StoryJudge
 from src.world_stories.story_keeper import names_with
@@ -24,22 +25,36 @@ log = get_topic_logger(LogTopic.WORLD_STORIES)
 
 @dataclass
 class Beginning:
-    """What Mantella has drawn for a new story, or for an event"""
+    """What Mantella has drawn for a new story, or for an event, and what the player chose"""
     main: Character
-    others: list[Character]
+    others: list[Character] # Who is suggested, besides those the player selected
     hold: str # Where the people who can join later live
-    drives: list[DriveText]
+    drives: list[DriveText] # None if the player had an idea
     tag: str | None = "" # The one everybody who is suggested shares with the main person. '' if they come from the whole hold, None if not known any more
     replaces: int | None = None # The number of a story that is invented again from its first step, or of an event, with the same people
+    choice: PlayerChoice = NOTHING_CHOSEN
+
+    @property
+    def people(self) -> list[Character]:
+        """Everybody the request says something about"""
+        return [self.main, *self.choice.people, *self.others]
+
+    def drive_of(self, version: Version) -> DriveText:
+        """The drive of the version that was picked. An empty one if the player had an idea"""
+        return next((drive for drive in self.drives if drive.name == version.fields["drive"]), DriveText("", "", ""))
 
     def describe(self, a_kind: str) -> str:
         """For the log"""
         if self.replaces is not None:
             tag = "no new one, the same people as before"
+        elif not self.choice.may_others_join:
+            tag = "none, as only the selected people take part"
         else:
             tag = self.tag or f"{self.hold} (the whole hold, as {self.main.name} shares no tag for a place or group with anybody)"
+        selected = f"Selected: {', '.join(self.choice.names)}. " if self.choice.people else ""
+        beginning = f"Your idea: {self.choice.idea}" if self.choice.idea else f"Drives: {', '.join(drive.name for drive in self.drives)}"
         return (f"Inventing {a_kind} about {self.main.name}. Hold: {HOLD_NAMES.get(self.hold, 'unknown')}. Tag: {tag}. "
-                f"Suggested: {', '.join(person.name for person in self.others) or 'nobody'}. Drives: {', '.join(drive.name for drive in self.drives)}")
+                f"{selected}Suggested: {', '.join(person.name for person in self.others) or 'nobody'}. {beginning}")
 
 
 @dataclass(frozen=True)
@@ -90,15 +105,15 @@ class StoryTeller:
             is_by_itself: Mantella starts it, so it counts for Most New Stories per Day
         """
         context = self.__get_context()
-        settings = context.settings
+        settings, asked_at = context.settings, context.now()
         with store.reading() as record:
             replaced = record.story(new_story.replaces) if new_story.replaces is not None else None
             ticket = Ticket.of(record, replaced)
             player_name = record.player_name
         people = context.people(store, is_by_itself)
         bios = StoryBios(context, store, people, replaced)
-        task = CreationTask(new_story.main, new_story.others, new_story.drives, without([new_story.main, *new_story.others], people.unavailable_names(new_story.hold, new_story.replaces)),
-                            player_name, settings.people_for_new_story, settings.shortest, settings.longest)
+        task = CreationTask(new_story.main, new_story.choice, new_story.others, new_story.drives,
+                            without(new_story.people, people.unavailable_names(new_story.hold, new_story.replaces)), player_name, settings.people_for_new_story, settings.shortest, settings.longest)
         writer, judge = self.__writer_and_judge()
         finder_for = context.finder_for(people, new_story.replaces)
         is_cancelled = ticket.cancel_check(store)
@@ -107,9 +122,9 @@ class StoryTeller:
         verdict = judge.pick_story(task, versions, bios.describe, finder_for, is_cancelled)
         with store.changing() as record:
             self.__check_still_wanted(record, ticket)
-            return self.__save_story(store, record, new_story, verdict, is_by_itself)
+            return self.__save_story(store, record, new_story, verdict, is_by_itself, asked_at)
 
-    def __save_story(self, store: StoryStore, record: Record, new_story: Beginning, verdict: Verdict, is_by_itself: bool) -> Story:
+    def __save_story(self, store: StoryStore, record: Record, new_story: Beginning, verdict: Verdict, is_by_itself: bool, asked_at: int) -> Story:
         context = self.__get_context()
         settings = context.settings
         fields, now, today = verdict.version.fields, context.now(), record.current_day or 0
@@ -117,20 +132,20 @@ class StoryTeller:
         old = record.story(new_story.replaces) if new_story.replaces is not None else None
         day = max(old.steps[0].day, today) if old and old.steps and old.steps[0].is_waiting else today
         is_ahead = bool(old and old.steps and old.steps[0].is_written_ahead)
-        drive = next(drive for drive in new_story.drives if drive.name == fields["drive"])
+        drive, choice = new_story.drive_of(verdict.version), new_story.choice
         step = self.__make_step(store, record, fields["first_step"], fields["just_happened"], verdict, [new_story.main, *verdict.version.people], day, today, is_ahead)
+        step.known_until = asked_at
         story = Story(
             number=old.number if old else record.next_number, title=fields["title"], main=new_story.main.person, drive=drive, just_happened=fields["just_happened"],
             goal=fields["goal"], reason=fields["reason"], loses_if_fails=fields["loses_if_fails"], obstacle=fields["obstacle"],
             why_no_easy_way_out=fields["why_no_easy_way_out"],
             others=[OtherPerson(person.person, other["wants"], other["part_in_story"]) for person, other in zip(verdict.version.people, fields["others"])],
             steps=[step], hold=new_story.hold, last_step=old.last_step if old else settings.most_steps, created_at=now,
-            next_step_day=day + context.dice.days_until_next(settings.shortest, settings.longest),
-            suggested=[person.person for person in new_story.others], drives_drawn=new_story.drives, tag=new_story.tag, version=old.version + 1 if old else 1)
+            next_step_day=day + self.__days_until_next(verdict),
+            suggested=[person.person for person in new_story.others], drives_drawn=new_story.drives, tag=new_story.tag,
+            idea=choice.idea, selected=[person.person for person in choice.people], may_others_join=choice.may_others_join, version=old.version + 1 if old else 1)
         if old:
-            for number, old_step in enumerate(old.steps, start=1):
-                for entry in old_step.memories:
-                    record.forget_entry(old, number, entry)
+            record.forget_steps(old)
             record.stories[record.stories.index(old)] = story
         else:
             record.next_number += 1
@@ -139,7 +154,8 @@ class StoryTeller:
                 if record.new_stories_day != today:
                     record.new_stories_day, record.new_stories = today, 0
                 record.new_stories += 1
-        record.drives_used.append(drive.id)
+        if drive.id:
+            record.drives_used.append(drive.id)
         log.debug(f"Day {day}: {story.title} has begun. {story.main.name}: {story.goal}\nStep 1: {step.what_happens}")
         return story
 
@@ -156,7 +172,7 @@ class StoryTeller:
             is_by_itself: in the check of a day, so nobody joins who is in a conversation
         """
         context = self.__get_context()
-        settings = context.settings
+        settings, asked_at = context.settings, context.now()
         with store.reading() as record:
             original = record.story(number)
             if original is None:
@@ -183,22 +199,22 @@ class StoryTeller:
         # Somebody who has died or travels with the player since then was not looking for them all the time
         did_not_find_player = [wants.person.name for wants in steps[-1].who_wants_to_talk() if wants.person.name not in dead + gone + followers] \
             if self.__can_anybody_talk(store) else []
-        skips_waiting = replaced is None and steps[-1].open_waiting is not None # A button writes the step although somebody waits for the player
-        waited_for_player = steps[-1].missed_waiting
-        if (still_waits := steps[-1].open_waiting) and how_waiting_ends(still_waits, people, SKIPPED) == SKIPPED:
-            waited_for_player = still_waits # A step whose day hasn't come again yet only happens if the player doesn't come
-        waited =waited_in_vain_text(waited_for_player.names, waited_for_player.where, player_name) if waited_for_player else ""
-        changes = "\n\n".join(text for text in (since_last_step_text(did_not_find_player, waited, player_name), changes_text(dead, followers, player_name)) if text)
+        skips_waiting = replaced is None # A button writes the step although somebody waits for the player
+        # A step whose day hasn't come again yet only happens if the player doesn't come to whoever still waits
+        in_vain = [waiting for waiting in steps[-1].waitings if waiting.was_missed or (waiting.is_open and how_waiting_ends(waiting, people, SKIPPED) == SKIPPED)]
+        bios = StoryBios(context, store, people, story, kept, in_story)
+        new_memories = bios.new_memories()
+        changes = "\n\n".join(text for text in (since_last_step_text(did_not_find_player, self.__waited_but_not_in(new_memories, in_vain, player_name), new_memories, player_name),
+                                                changes_text(dead, followers, player_name)) if text)
         task = StepTask(story, steps, step_number, last_step, this_day, result.sentence if result else "", changes, in_story,
-                        [*mentioned, *drawn], without([], list(dict.fromkeys(people.unavailable_names(story.hold, number) + dead + gone))), player_name)
-        bios = StoryBios(context, store, people, story, kept)
+                        [*mentioned, *drawn], without([], list(dict.fromkeys(people.unavailable_names(story.hold, number) + dead + gone))), player_name, settings.shortest, settings.longest)
         writer, judge = self.__writer_and_judge()
         finder_for = context.finder_for(people, number)
         is_cancelled = ticket.cancel_check(store)
         log.info(f"Writing step {step_number} of {story.title} for Day {this_day}. Result: {result.name if result else 'the ending'}. "
                  f"Could join: {', '.join(person.name for person in task.possible_new) or 'nobody'}")
-        versions = writer.invent_steps(task, bios.describe, finder_for, is_cancelled)
-        verdict = judge.pick_step(task, versions, bios.describe, finder_for, is_cancelled)
+        versions = writer.invent_steps(task, bios.describe, bios.describe_without_new, finder_for, is_cancelled)
+        verdict = judge.pick_step(task, versions, bios.describe, bios.describe_without_new, finder_for, is_cancelled)
         with store.changing() as record:
             self.__check_still_wanted(record, ticket)
             saved = record.story(number)
@@ -208,22 +224,40 @@ class StoryTeller:
                 record.cut_steps(saved, kept)
             else:
                 record.drop_hidden_waitings(saved, kept) # A button was pressed before their day has come again
-            if skips_waiting and (waits := saved.open_waiting()):
-                record.end_waiting(saved, how_waiting_ends(waits, people, SKIPPED))
+            for waits in saved.open_waitings() if skips_waiting else []:
+                record.end_waiting(saved, waits, how_waiting_ends(waits, people, SKIPPED))
             now_today = record.current_day or 0
             day = max(this_day, now_today) if is_on_its_own_day else now_today # Otherwise, it happens on the day on which the answer arrives
             step = self.__make_step(store, record, verdict.version.fields["what_happens"], verdict.version.fields["why_now"], verdict, verdict.version.people, day, now_today,
                                     is_ahead or bool(replaced and replaced.is_written_ahead), in_story)
-            step.status = verdict.version.fields["story_status"]
+            step.status, step.known_until = verdict.version.fields["story_status"], asked_at
             step.result_id, step.result_sentence = (result.id, result.sentence) if result else ("", "")
             step.asks_who_waits = step.is_ending and not step.is_written_ahead and self.__can_anybody_talk(store)
             saved.steps.append(step)
             saved.ends_next = False
             saved.version += 1
             if not step.is_ending:
-                saved.next_step_day = day + context.dice.days_until_next(settings.shortest, settings.longest)
+                saved.next_step_day = day + self.__days_until_next(verdict)
             log.debug(f"Day {day}: step {step_number} of {saved.title}{' (the ending)' if step.is_ending else ''}: {step.what_happens}")
             return saved
+
+    def __days_until_next(self, verdict: Verdict) -> int:
+        """The judge chooses when the next step happens. Without a number in its answer, it is drawn"""
+        if verdict.days_until_next is not None:
+            log.debug(f"The judge chose when the next step happens. Days until then: {verdict.days_until_next}")
+            return verdict.days_until_next
+        context = self.__get_context()
+        days = context.dice.days_until_next(context.settings.shortest, context.settings.longest)
+        log.debug(f"The judge did not say when the next step happens, so it was drawn. Days until then: {days}")
+        return days
+
+    @staticmethod
+    def __waited_but_not_in(new_memories: list[tuple[str, str]], in_vain: list[WaitsForPlayer], player_name: str) -> list[str]:
+        """Who waited for the player in vain, one sentence for each place. Without those whose new memories say the same. Nobody remembers it yet if
+        a button writes the step while they still wait, or any more if the player deleted it or the memories were shortened"""
+        remembered = "\n".join(memories for _, memories in new_memories)
+        missing = [(waiting.where, [name for name in waiting.names if waited_in_vain_text([name], waiting.where, player_name) not in remembered]) for waiting in in_vain]
+        return [waited_in_vain_text(names, where, player_name) for where, names in missing if names]
 
     @staticmethod
     def __texts_until(story: Story, kept: int) -> list[str]:

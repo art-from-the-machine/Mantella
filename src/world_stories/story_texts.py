@@ -1,6 +1,4 @@
-"""How a story, its people and its versions are written into the requests. The prompts themselves can be edited by the player;
-the answer formats are always added after them, so an edited prompt can't break them.
-"""
+"""How a story, its people and its versions are written into the requests. The prompts and the answer formats themselves are settings"""
 import re
 from typing import Any
 
@@ -9,64 +7,8 @@ from src.world_stories.story import DriveText, Story, StoryStep
 NOTHING_YET = "Nothing yet. This is a new story."
 ENDING_SENTENCE = "Nothing is decided in advance. This is the ending, and it must follow from what has happened."
 NOBODY = "nobody"
-
-FORMAT_START = ("## Answer Format\n"
-                "Answer with one JSON object and nothing else. The text in each field below only explains what belongs there. Fill in every field with your own answer instead. "
-                "Do not use double quotation marks inside the texts. Write the texts in {language}. ")
-
-CREATION_FORMAT = FORMAT_START + """Leave the names of the fields, the people and the drives exactly as they are given.
-
-{"stories": [
- {"drive": "the drive of this story",
-  "just_happened": "the one particular event that has just happened, and with which the story begins",
-  "goal": "something specific that the main person can clearly achieve or fail to achieve",
-  "reason": "why the main person wants it, from their own life or their own motivation",
-  "loses_if_fails": "what is personally at stake for the main person",
-  "obstacle": "the real obstacle or conflict that makes the goal hard to get",
-  "why_no_easy_way_out": "the simplest solution that common sense suggests, and why it does not work here",
-  "others": [
-   {"name": "full name",
-    "wants": "something this person wants for themselves, which would matter to them even without the main person",
-    "part_in_story": "this person's real reason to be involved, how they come to deal with the main person, and what they already know about the matter"}],
-  "first_step": "the main person's first attempt to reach the goal, which happens today: where it happens, what happens, and the result, told in full",
-  "title": "a few words"},
- the story for the second drive, with the same fields,
- the story for the third drive, with the same fields]}"""
-
-STEP_FORMAT = FORMAT_START + """Leave the names of the fields and the people exactly as they are given. For story_status, write one of the three given answers in English.
-
-{"versions": [
- {"why_now": "what happened earlier that causes this step, who acts because of it, and what they hope to gain",
-  "what_happens": "this step: where it happens, what happens, and the result, told in full",
-  "story_status": "goes on, goal reached, or goal not reached",
-  "people": ["full name of everybody who takes part in this step or learns something from it"]},
- the second version, with the same fields,
- the third version, with the same fields]}"""
-
-JUDGE_FORMAT = FORMAT_START + """Leave the names of the fields and the people exactly as they are given.
-In fixed_version, write only the fields that you changed, with the same names as in the version you picked. The drive and the people stay the same. story_status can only change from goal reached to goal not reached, or the other way round. If nothing needs fixing, leave problems and fixed_version empty.
-
-{"pros_and_cons": [
-  {"version": "the number of the version",
-   "pros": "what is good about this version",
-   "cons": "what is weak about this version or does not make sense in it"}],
- "why_best": "what makes this version better than the others",
- "best": "the number of the version you picked",
- "problems": ["things in this version that do not make sense, are not explained, or do not fit what has already happened, and how you fix it"],
- "fixed_version": {"the name of a field that you changed": "the whole new text of this field"},
- "memories": [
-  {"name": "full name of somebody who took part in this version or learned something from it",
-   "text": "what this person experienced from their pov, in the third person and with names, as a whole paragraph"}],
- "wants_to_talk_to_player": [
-   {"name": "usually empty. Only the full name of somebody who has a real reason of their own to talk to {player_name} in private after this step and before the next step, whatever it is",
-    "reason": "what this person wants to tell or ask {player_name}, and why. Leave it empty if the name above is empty"}]}"""
-
-WAITING_FORMAT = FORMAT_START + """Leave the names of the fields, the people and the places exactly as they are given.
-
-{"waits_for_player": [
-  {"name": "usually empty. Only the full name of somebody who will wait for {player_name} because {player_name} has to be present for what is still to come or agreed to be present. Everybody who waits gets an entry of their own",
-   "reason": "why this person waits for {player_name}. Leave it empty if the name above is empty"}],
- "waiting_place": "null, or the place where they will wait, exactly as it is written in the list of places"}"""
+NEW_MEMORIES = ("These people have new memories. They may or may not have to do with this story, depends on the contents. "
+                "Only the person themselves knows what is under their name, unless the memories of others say it too.")
 
 REJECTION = """## Your Last Answer Was Rejected
 It was rejected for this reason:
@@ -77,10 +19,6 @@ Write a new, complete answer in the same format that solves this."""
 UNREADABLE = "The answer could not be read. It must be one JSON object with exactly the fields that were asked for."
 
 _HEADING_RE = re.compile(r"^(\s*)(#+)(?=\s)", re.MULTILINE)
-
-
-def answer_format(template: str, language: str, player_name: str = "") -> str:
-    return template.replace("{language}", language).replace("{player_name}", player_name)
 
 
 def rejection_text(reasons: list[str]) -> str:
@@ -105,9 +43,9 @@ def drives_text(drives: list[DriveText]) -> str:
 
 
 def form_text(story: Story) -> str:
-    """The form from the creation of the story, without the first step"""
+    """The form from the creation of the story, without the first step. One that came from an idea of the player has no drive"""
     lines = [
-        f"Main person: {story.main.name}", f"Drive: {story.drive.name} ({story.drive.sentence})", f"What has just happened: {story.just_happened}",
+        f"Main person: {story.main.name}", *([f"Drive: {story.drive.name} ({story.drive.sentence})"] if not story.idea else []), f"What has happened: {story.just_happened}",
         f"Goal: {story.goal}", f"Reason: {story.reason}", f"What they lose if they fail: {story.loses_if_fails}", f"What makes it hard: {story.obstacle}",
         f"Why there is no easy way out: {story.why_no_easy_way_out}", "The others:",
     ]
@@ -128,8 +66,8 @@ def steps_text(steps: list[StoryStep], player_name: str) -> str:
     texts: list[str] = []
     for number, step in enumerate(steps, start=1):
         text = f"Step {number}, Day {step.day}\nHow it turned out: {step_result_text(number, step)}\nWhat happened: {step.what_happens}"
-        if number < len(steps) and step.missed_waiting:
-            text += f"\nAfterwards: {waited_in_vain_text(step.missed_waiting.names, step.missed_waiting.where, player_name)}"
+        if number < len(steps) and step.missed_waitings:
+            text += f"\nAfterwards: {' '.join(waited_in_vain_text(waiting.names, waiting.where, player_name) for waiting in step.missed_waitings)}"
         texts.append(text)
     return "\n\n".join(texts)
 
@@ -153,12 +91,27 @@ def waited_in_vain_text(names: list[str], where: str, player_name: str) -> str:
     return f"{names_text(names)} waited for {player_name}{f' {where}' if where else ''}, but {player_name} did not show up."
 
 
-def since_last_step_text(could_not_talk: list[str], waited: str, player_name: str) -> str:
-    """Who wanted to talk to the player after the last step but has not, and who waited for them in vain (waited_in_vain_text). It says nothing
-    about how they feel or what they do about it"""
+def hour_text(hour: int) -> str:
+    """As the game writes it: "8 PM", "noon" or "midnight" """
+    hour %= 24
+    if hour in (0, 12):
+        return "noon" if hour else "midnight"
+    return f"{hour % 12} {'AM' if hour < 12 else 'PM'}"
+
+
+def since_last_step_text(could_not_talk: list[str], waited: list[str], new_memories: list[tuple[str, str]], player_name: str) -> str:
+    """Who wanted to talk to the player after the last step but has not, who waited for them in vain (waited_in_vain_text), and what the people in
+    the story remember since then. It says nothing about how they feel or what they do about it
+
+    Args:
+        new_memories: the name of each person and what is new for them
+    """
     lines = [f"- {names_text(could_not_talk)} wanted to talk to {player_name}, but could not find {player_name}."] if could_not_talk else []
-    lines += [f"- {waited}"] if waited else []
-    return "## Since the Last Step\n" + "\n".join(lines) if lines else ""
+    lines += [f"- {text}" for text in waited]
+    parts = ["\n".join(lines)] if lines else []
+    if new_memories:
+        parts += [NEW_MEMORIES, *(f"### {name}\n{with_smaller_headings(memories)}" for name, memories in new_memories)]
+    return "## Since the Last Step\n" + "\n\n".join(parts) if parts else ""
 
 
 def changes_text(dead: list[str], followers: list[str], player_name: str, heading: str = "##") -> str:
@@ -174,9 +127,10 @@ def places_text(names: list[str]) -> str:
 
 
 def story_so_far_text(story: Story, steps: list[StoryStep], changes: str, player_name: str) -> str:
-    """The form and all steps, for the judge"""
+    """The form, all steps, and what has changed since then, for the judge. Each heading in changes gets one more #, as they all stand below one of
+    the judge's prompt"""
     parts = ["### The Story\n" + form_text(story), "### What Has Happened So Far\n" + steps_text(steps, player_name)]
-    return "\n\n".join(parts + ([changes] if changes else []))
+    return "\n\n".join(parts + ([re.sub(r"^(#+)(?=\s)", r"#\1", changes, flags=re.MULTILINE)] if changes else []))
 
 
 def creation_task(main_person: str) -> str:

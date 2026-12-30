@@ -200,6 +200,12 @@ PAST_BUILT_IN_TEXTS: dict[str, frozenset[str]] = {
     "world_stories_waiting_prompt": frozenset(),
     "world_events_creation_prompt": frozenset(), # And these two
     "world_events_judge_prompt": frozenset(),
+    "world_stories_creation_format": frozenset(), # And the answer formats of these six
+    "world_stories_step_format": frozenset(),
+    "world_stories_judge_format": frozenset(),
+    "world_stories_waiting_format": frozenset(),
+    "world_events_creation_format": frozenset(),
+    "world_events_judge_format": frozenset(),
     "stt_names_prompt": frozenset({
         "c2194b0b6e84c5a74f5d4ee34e195b929b6185e03e3c312e98bd2959553e722a",
     }),

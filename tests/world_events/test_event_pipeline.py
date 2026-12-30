@@ -27,7 +27,7 @@ def one_place(world: EventWorld, **settings) -> None:
 def test_an_event_begins_and_ends_on_its_day(world: EventWorld):
     world.day(10)
     event = world.event
-    assert event.day == 10 and event.status == "goal reached" and event.hold == "whiterun_hold" and not event.is_waiting
+    assert event.day == 10 and event.hold == "whiterun_hold" and not event.is_waiting
     assert event.what_happens == event.title.replace("Event ", "happens ")
     assert len(event.others) == 2 and names_of(event) == {event.main.name, *(other.person.name for other in event.others)} <= WHITERUN_NAMES
     assert world.requests == 2 # One for the writer and one for the judge
@@ -553,10 +553,10 @@ def test_a_memory_file_that_cannot_be_written_is_tried_again(world: EventWorld, 
     from src.world_events.event_context import EventMemoryFile
     add = EventMemoryFile.add
 
-    def fail(self, *args):
+    def fail(self, *args, **named):
         if ANNA in self.path:
             raise PermissionError("in use")
-        add(self, *args)
+        add(self, *args, **named)
     monkeypatch.setattr(EventMemoryFile, "add", fail)
     event = world.with_event()
     assert world.events_in_memory(ANNA) == [] and world.events_in_memory(event.others[0].person.name) == [1]

@@ -58,7 +58,8 @@ def shown_text(html: str) -> str:
 
 
 def every_default_prompt() -> list[str]:
-    return [getattr(PromptDefinitions, f"get_{prompt_type}_config_value")().default_value
+    of_world = {value.identifier: value for value in [*PromptDefinitions.get_world_stories_prompt_config_values(), *PromptDefinitions.get_world_events_prompt_config_values()]}
+    return [(of_world.get(prompt_type) or getattr(PromptDefinitions, f"get_{prompt_type}_config_value")()).default_value
             for prompt_type, _name, _allowed in PromptDefinitions.get_prompt_profile_types()]
 
 

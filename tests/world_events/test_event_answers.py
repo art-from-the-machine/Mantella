@@ -125,26 +125,23 @@ def test_only_the_picked_version_is_saved(world: EventWorld, best):
 
 # --- Answers of the writer ---
 
-@pytest.mark.parametrize("field", ["just_happened", "goal", "reason", "loses_if_fails", "obstacle", "why_no_easy_way_out", "what_happens", "story_status", "title", "drive"])
+@pytest.mark.parametrize("field", ["just_happened", "goal", "reason", "loses_if_fails", "obstacle", "why_no_easy_way_out", "what_happens", "title", "drive"])
 def test_an_event_with_an_empty_field_is_left_out(world: EventWorld, field):
     world.writer.answer_next(edit("events", lambda e: e.update({field: " "}), lambda e: e.pop(field), None))
     assert world.with_event().title == "Event 1c" and len(world.writer.prompts) == 1
 
 
-@pytest.mark.parametrize("status", ["Goal reached", "goal_reached", "GOAL REACHED."])
-def test_ways_to_write_the_status(world: EventWorld, status):
+@pytest.mark.parametrize("status", ["goal reached", "goes on", "", None])
+def test_a_status_means_nothing_in_an_event(world: EventWorld, status):
+    """An event always ends on its day, so nobody asks for it"""
     world.writer.answer_next(set_all("events", story_status=status))
-    assert world.with_event().status == "goal reached" and len(world.writer.prompts) == 1
-
-
-def test_an_event_can_fail(world: EventWorld):
-    world.writer.status = "goal not reached"
-    assert world.with_event().status == "goal not reached"
+    world.judge.answer_next(lambda data: data.update(fixed_version={"story_status": status}))
+    event = world.with_event()
+    assert world.requests == 2 and "status" not in event.to_dict()
+    assert not any("story_status" in prompt for prompt in world.writer.prompts + world.judge.prompts)
 
 
 @pytest.mark.parametrize("change,reason", [
-    (set_all("events", story_status="goes on"), "the event ends today, so story_status must be goal reached or goal not reached."),
-    (set_all("events", story_status="to be continued"), "the event ends today, so story_status must be goal reached or goal not reached."),
     (set_all("events", what_happens=None), "the field what_happens is empty."),
     (set_all("events", others=[]), f"nobody besides {ANNA} takes part"),
     (set_all("events", others=[{"name": ANNA, "wants": "a", "part_in_story": "b"}]), f"nobody besides {ANNA} takes part"),
@@ -181,7 +178,7 @@ def test_an_answer_with_text_around_it_and_a_comma_too_much(world: EventWorld):
 
 
 def test_the_judge_gets_only_the_versions_that_passed(world: EventWorld):
-    world.writer.answer_next(edit("events", lambda e: e.update(story_status="goes on"), None, lambda e: e.update(others=[])))
+    world.writer.answer_next(edit("events", lambda e: e.update(what_happens=""), None, lambda e: e.update(others=[])))
     event = world.with_event()
     assert "### Version 1" in world.judge.prompts[-1] and "### Version 2" not in world.judge.prompts[-1]
     assert event.title == "Event 1b" and len(world.writer.prompts) == 1 # One good version is enough
@@ -200,7 +197,7 @@ def test_somebody_who_was_not_suggested_can_be_in_an_event(world: EventWorld):
     assert "This is the bio of Kari Hook." not in world.writer.prompts[-1] and "This is the bio of Kari Hook." in world.judge.prompts[-1]
 
 
-@pytest.mark.parametrize("state,reason", [({"dead": True}, "they are dead"), ({"child": True}, "they are a child"), ({"exists": False}, "nobody with this name exists"),
+@pytest.mark.parametrize("state,reason", [({"dead": True}, "they are dead"), ({"exists": False}, "nobody with this name exists"),
                                           ({"follower": True}, "they are traveling with the player")])
 def test_a_version_with_somebody_who_cannot_take_part_is_left_out(world: EventWorld, state, reason):
     world.only_buttons()
@@ -231,15 +228,7 @@ def test_fixed_fields_replace_only_themselves(world: EventWorld):
     assert all(other.wants == "a better wish" and other.part_in_story.startswith("part 1") for other in event.others)
 
 
-@pytest.mark.parametrize("before,after", [("goal reached", "goal not reached"), ("goal not reached", "goal reached")])
-def test_the_judge_can_change_one_ending_into_the_other(world: EventWorld, before, after):
-    world.writer.status = before
-    world.judge.answer_next(lambda data: data.update(fixed_version={"story_status": after}))
-    assert world.with_event().status == after and len(world.judge.prompts) == 1
-
-
 @pytest.mark.parametrize("fix,reason", [
-    ({"story_status": "goes on"}, "story_status can only change"),
     ({"others": [{"name": KARI}]}, "must stay the same people"),
     ({"drive": "Something Else"}, "The drive must stay the same"),
     ({"mood": "sad"}, "The field mood in fixed_version does not exist"),
@@ -250,7 +239,7 @@ def test_a_fix_that_changes_too_much_is_rejected(world: EventWorld, fix, reason)
     world.judge.answer_next(lambda data: data.update(fixed_version=fix))
     event = world.with_event()
     assert reason in world.judge.prompts[-1].split(REJECTED)[1]
-    assert event.what_happens.startswith("happens 1") and event.status == "goal reached"
+    assert event.what_happens.startswith("happens 1")
 
 
 @pytest.mark.parametrize("field", ["why_best", "best", "problems", "fixed_version", "memories"])

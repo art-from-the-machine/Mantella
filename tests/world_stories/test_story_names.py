@@ -153,7 +153,7 @@ def test_a_move_that_fails_is_tried_again(world: World, monkeypatch):
     world.with_story(steps=1)
     world.is_like(ANNA, game_name=IN_GAME)
 
-    def fails(*_):
+    def fails(*_, **__):
         raise PermissionError("in use")
     monkeypatch.setattr("src.world_stories.story_memories.MemoryFile.add", fails)
     world.day(11)

@@ -1136,6 +1136,12 @@ LLM parameter list must follow the Python dictionary format: https://www.w3schoo
         self.world_stories_waiting_prompt = self.__overlay_prompt("world_stories_waiting_prompt", self.__definitions.get_string_value("world_stories_waiting_prompt"))
         self.world_events_creation_prompt = self.__overlay_prompt("world_events_creation_prompt", self.__definitions.get_string_value("world_events_creation_prompt"))
         self.world_events_judge_prompt = self.__overlay_prompt("world_events_judge_prompt", self.__definitions.get_string_value("world_events_judge_prompt"))
+        self.world_stories_creation_format = self.__overlay_prompt("world_stories_creation_format", self.__definitions.get_string_value("world_stories_creation_format"))
+        self.world_stories_step_format = self.__overlay_prompt("world_stories_step_format", self.__definitions.get_string_value("world_stories_step_format"))
+        self.world_stories_judge_format = self.__overlay_prompt("world_stories_judge_format", self.__definitions.get_string_value("world_stories_judge_format"))
+        self.world_stories_waiting_format = self.__overlay_prompt("world_stories_waiting_format", self.__definitions.get_string_value("world_stories_waiting_format"))
+        self.world_events_creation_format = self.__overlay_prompt("world_events_creation_format", self.__definitions.get_string_value("world_events_creation_format"))
+        self.world_events_judge_format = self.__overlay_prompt("world_events_judge_format", self.__definitions.get_string_value("world_events_judge_format"))
         self.decensor_handshake_prompt = self.__overlay_prompt(
             "decensor_handshake_prompt",
             self.__definitions.get_string_value("decensor_handshake_prompt"),

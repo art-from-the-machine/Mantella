@@ -8,12 +8,13 @@ import time
 from collections import deque
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field, replace
-from typing import Any, Callable, Iterable, Iterator
+from typing import Any, Callable, Iterable, Iterator, Sequence
 
 from src.logs.log_topic import LogTopic
 from src.logs.topic_logger import get_topic_logger
 from src.world_stories.editable_list import ChangeRefused
-from src.world_stories.story import DriveText, PersonRef
+from src.world_stories.player_choice import PlayerChoice
+from src.world_stories.story import DriveText, PersonRef, clean_name, without_repeats
 from src.world_stories.story_context import WorldContext
 from src.world_stories.story_people import HOLD_NAMES, HOLDS_BY_ID, Answer, Character, Problem, StoryPeople
 from src.world_stories.story_questions import MAINS_ASKED, DrawnPeople, Questions
@@ -47,7 +48,7 @@ class WaitingCheck:
     questions: Questions | None
     asked_since: float
     is_answered: bool = False
-    is_rest: bool = False # What waited for the end of a conversation. Everything else has already been checked on this day
+    is_rest: bool = False # What waited for the end of a conversation, or can go on since the check. Everything else has already been checked on this day
     has_failed: bool = False # The service did not answer at least once, so the day does not count as checked
 
 
@@ -357,6 +358,15 @@ class DailyWork:
         if rest and not self.__check:
             self.__check = replace(rest, is_rest=True, is_answered=True)
 
+    def _check_again(self, store: WorldStore) -> None:
+        """Something can go on now, although the day has been checked. A check that has not begun yet includes it"""
+        with store.reading() as record:
+            day, hold = record.current_day, record.hold
+        with self.__changed:
+            if day is not None and not self.__check:
+                self.__check = WaitingCheck(store, day, hold, None, self._context.clock(), is_answered=True, is_rest=True)
+            self.__wake()
+
     # --- The background thread ---
 
     def __wake(self) -> None:
@@ -457,7 +467,7 @@ class DailyWork:
             return
         with store.reading() as record:
             times_gone_back = record.times_gone_back
-            if record.current_day is None or record.last_checked_day == check.day:
+            if record.current_day is None or (record.last_checked_day == check.day and not check.is_rest):
                 return
         with self.__changed:
             if self.__after_conversation and self.__after_conversation.store is store:
@@ -472,10 +482,12 @@ class DailyWork:
             notes += self.__start_new(check, drawn, times_gone_back, waiting)
         with store.changing() as record:
             is_same_save = record.times_gone_back == times_gone_back # Otherwise, an older save was loaded, which has its own day
-            if is_same_save and not check.has_failed: # Otherwise, loading a save from this day tries again
-                record.last_check_hold = check.hold
-                if not waiting: # If Mantella is closed before the conversation is over, this day is checked again
-                    record.last_checked_day = check.day
+            if is_same_save:
+                if not check.has_failed:
+                    record.last_check_hold = check.hold
+                # Otherwise, loading a save from this day tries again, also if Mantella is closed before the conversation is over
+                is_done = not check.has_failed and not waiting
+                record.last_checked_day = check.day if is_done else None if record.last_checked_day == check.day else record.last_checked_day
         if is_same_save and check.has_failed:
             notes.append("load a save from this day to try again, or wait for the next day")
         if waiting and is_same_save:
@@ -614,16 +626,23 @@ class DailyWork:
             if record.current_day is None:
                 raise ChangeRefused("Mantella has not heard from the game in this playthrough yet, so it does not know the day. Load a save in Skyrim while Mantella is running.")
 
-    def _start(self, world_id: str, about: PersonRef | None, tag: str) -> Job:
-        """The three buttons that begin something new: with anybody in the hold of the player, with one person, or with people who have a tag"""
-        store = self.store(world_id)
+    def _start(self, world_id: str, about: PersonRef | None, tag: str, others: Sequence[PersonRef] = (), idea: str = "") -> Job:
+        """The buttons that begin something new: with anybody in the hold of the player, with one person, with people who have a tag, or with
+        what the player chose on the World tab
+
+        Args:
+            about: the main person
+            others: who else takes part. Without a tag, nobody but them
+            idea: how it begins. Only with a main person
+        """
+        store, idea = self.store(world_id), idea.strip()
 
         def check() -> None:
             self._check_ready(store)
-            self.__draw_beginning(store, about, tag)
+            self.__draw_beginning(store, about, tag, others, idea)
 
         def work() -> str:
-            _, notes, item = self._create(store, self.__draw_beginning(store, about, tag))
+            _, notes, item = self._create(store, self.__draw_beginning(store, about, tag, others, idea))
             self._say(store, notes)
             if item is None:
                 raise ChangeRefused(self._as_sentence(notes))
@@ -631,39 +650,71 @@ class DailyWork:
 
         return self._start_job(check, work, f"Inventing {self.A_KIND}{f' about {about.name}' if about else ''}. This takes about a minute.")
 
-    def __draw_beginning(self, store: WorldStore, about: PersonRef | None, tag: str) -> Beginning:
+    @staticmethod
+    def _find_selected(people: StoryPeople, wanted: Iterable[PersonRef], except_item: int | None = None) -> list[Character]:
+        """The people the player selected, everybody once. Refuses if one of them can't take part, and says why, for each of them
+
+        Args:
+            except_item: the number of the story or event that is written again. Being part of it is no obstacle
+        """
+        found: list[Character] = []
+        reasons: list[str] = []
+        for person in without_repeats(wanted):
+            character = people.find(person)
+            if character is None:
+                reasons.append((Problem.NO_BIO if people.has_no_story_bio(person) else Problem.UNKNOWN).for_player(person.name))
+            elif problem := people.problem_with(character, except_item):
+                reasons.append(people.explain(character, problem, except_item))
+            else:
+                found.append(character)
+        if reasons:
+            raise ChangeRefused(" ".join(reasons))
+        names = [clean_name(character.name) for character in found]
+        if same := next((character.name for character in found if names.count(clean_name(character.name)) > 1), None):
+            raise ChangeRefused(f"You selected two people with the name {same}. The AI can't tell them apart, so select only one of them.")
+        return found
+
+    def _choice_of(self, item: Any, people: StoryPeople) -> PlayerChoice:
+        """What the player chose for a story or event, for writing it again. Refuses if one of the people they selected can't take part any more"""
+        return PlayerChoice(item.idea, tuple(self._find_selected(people, item.selected, item.number)), item.may_others_join)
+
+    def _drives_again(self, record: Any, item: Any) -> list[DriveText]:
+        """The same drives as before. None if it came from an idea"""
+        return [] if item.idea else item.drives_drawn or self._context.drives.draw(record.drives_used, self._context.rng)
+
+    def __draw_beginning(self, store: WorldStore, about: PersonRef | None, tag: str, others: Sequence[PersonRef], idea: str) -> Beginning:
+        """See _start for the arguments. Refuses what can't be done, and says why"""
+        if about is None and (others or idea):
+            raise ChangeRefused(f"Select a Main Person first. Mantella has to know who the {self.KIND} is about.")
         people = self._context.people(store)
         with store.reading() as record:
             players_hold = record.hold
+        choice = PlayerChoice(idea)
         if about is not None:
-            main = people.find(about)
-            if main is None:
-                raise ChangeRefused((Problem.NO_BIO if people.has_no_story_bio(about) else Problem.UNKNOWN).for_player(about.name))
-            if problem := people.problem_with(main):
-                raise ChangeRefused(people.explain(main, problem))
-            with_tag: list[Character] = []
+            main, *selected = self._find_selected(people, [about, *others])
+            choice = PlayerChoice(idea, tuple(selected), may_others_join=not selected or bool(tag))
         elif tag:
             tagged = people.with_tag(tag)
-            with_tag = people.who_can(people.draw_mains(tagged, self._context.rng, uses_wishes=False))
-            if not with_tag:
+            possible = people.who_can(people.draw_mains(tagged, self._context.rng, uses_wishes=False), 1)
+            if not possible:
                 reasons = "; ".join(people.explain(character, problem).rstrip(".") for character in tagged[:3] if (problem := people.problem_with(character)))
                 raise ChangeRefused(f"Nobody with the tag {tag} can be in {self.A_KIND} right now" + (f": {reasons}." if reasons else "."))
-            main = with_tag[0]
+            main = possible[0]
         else:
             if not players_hold:
                 raise ChangeRefused("Mantella does not know yet in which hold you are. Enter a town or a building in Skyrim, then load a save.")
-            with_tag = []
             possible = people.who_can(people.draw_mains(people.of_hold(players_hold), self._context.rng), 1)
             if not possible:
                 raise ChangeRefused(f"Nobody in {HOLD_NAMES[players_hold]} can be in a new {self.KIND} right now.")
             main = possible[0]
         hold = players_hold if players_hold in main.holds or not main.holds else main.holds[0]
-        if len(with_tag) > 1: # Whoever was a main person recently can be one of the others
-            others = people.who_can(people.raffle([character for character in people.with_tag(tag) if character.key != main.key], self._context.rng),
-                                    self._context.settings.people_suggested)
-        else:
-            tag, others = self._suggest(people, main, hold)
-        return Beginning(main, others, hold, self._draw_drives(store), tag)
+        chosen = {clean_name(name) for name in (main.name, *choice.names)} # By name, as the AI could not tell two people with the same one apart
+        # Whoever was a main person recently can be one of the others
+        with_tag = [character for character in people.with_tag(tag) if clean_name(character.name) not in chosen] if tag else []
+        suggested = people.who_can(people.raffle(with_tag, self._context.rng), self._context.settings.people_suggested)
+        if not suggested and not choice.people:
+            tag, suggested = self._suggest(people, main, hold)
+        return Beginning(main, suggested, hold, [] if idea else self._draw_drives(store), tag, choice=choice)
 
     @staticmethod
     def _as_sentence(notes: list[str]) -> str:

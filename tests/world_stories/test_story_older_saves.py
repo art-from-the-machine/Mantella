@@ -1,5 +1,11 @@
 """What an older save does to the stories and to people's memories"""
+import json
+
+import pytest
+
 from src.quest_tags.conditions import CheckList
+from src.quest_tags.history import write_json
+from src.ui import world_stories_rows as rows
 from src.world_stories.story import MAIN_DIED, MAIN_GONE, WAITING
 from tests.world_stories.story_world import WORLD_ID, World
 
@@ -289,6 +295,28 @@ def test_an_older_save_after_the_ending(world: World):
     requests = world.requests
     world.day(12)
     assert world.story.is_over() and world.requests == requests
+
+
+@pytest.mark.parametrize("status", ["goal reached", "goal not reached"])
+def test_a_story_that_was_saved_with_one_of_the_old_endings(world: World, status):
+    """Until there was only one ending, it also said whether the goal was reached"""
+    world.config.world_stories_most_steps = 3
+    world.with_story(steps=3)
+    with open(world.store.path, encoding="utf-8") as f:
+        data = json.load(f)
+    data["stories"][0]["steps"][2]["status"] = status
+    write_json(world.store.path, data)
+    world.start_again()
+    assert world.story.is_over() and world.story.steps[2].status == status
+    assert rows.state_text(world.story, 12) == "Ended on Day 12"
+    assert rows.result_name(3, world.story.steps[2], world.results()) == "The ending"
+    requests, memories = world.requests, world.all_memories()
+    world.day(20)
+    assert world.requests == requests and len(world.story.steps) == 3
+    world.day(11)
+    assert not world.story.is_over()
+    world.day(12)
+    assert world.story.is_over() and world.requests == requests and world.all_memories() == memories
 
 
 def test_plot_twists_after_an_older_save(world: World):

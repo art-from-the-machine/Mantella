@@ -3,7 +3,7 @@
 The rows and texts it shows come from world_events_rows.py. What the buttons do is in src/world_events.
 """
 import time
-from typing import Any, Callable, Iterator
+from typing import Any, Callable, Generator, Iterator
 
 import gradio as gr
 import pandas as pd
@@ -14,6 +14,7 @@ from src.logs.log_topic import LogTopic
 from src.logs.topic_logger import get_topic_logger
 from src.ui import world_events_rows as rows
 from src.ui import world_stories_page as shared
+from src.ui.world_start_fields import StartFields
 from src.ui.world_stories_rows import DRIVE_HEADERS, MEMORY_HEADERS, TEXT_HEADERS, drive_rows
 from src.world_events.event import Event
 from src.world_events.event_context import EventDrives
@@ -115,14 +116,14 @@ class EventsSection:
             message = f"**The event could not be changed: {e}**"
         return self.show(number, message)
 
-    def __follow(self, number: int, start: Callable[[WorldEvents, str], Job]) -> Iterator[list[Any]]:
-        """Starts something that is written in the background, and shows it as soon as it is there"""
+    def __follow(self, number: int, start: Callable[[WorldEvents, str], Job]) -> Generator[list[Any], None, bool]:
+        """Starts something that is written in the background, and shows it as soon as it is there. Returns whether it was written"""
         try:
             world_events = needed_world_events(self.__config)
             job = start(world_events, shared.current_world_id(world_events))
         except ChangeRefused as e:
             yield self.show(number, f"**{e}**")
-            return
+            return False
         shown: tuple[Any, ...] | None = None
         while not job.is_done:
             state = (job.message, world_events.activity)
@@ -131,6 +132,7 @@ class EventsSection:
                 yield self.show(number, f"*{job.message}*")
             time.sleep(shared.SECONDS_BETWEEN_LOOKS)
         yield self.show(number, f"**{job.message}**" if job.has_failed else job.message)
+        return not job.has_failed
 
     # --- Clicks into the tables ---
 
@@ -166,8 +168,13 @@ class EventsSection:
 
     # --- The buttons ---
 
-    def start_event(self, number: int) -> Iterator[list[Any]]:
-        yield from self.__follow(number, lambda events, world_id: events.start_event(world_id))
+    def start_event(self, number: int, main: str | None = None, others: list[str] | None = None, idea: str = "", tag: str | None = None) -> Iterator[list[Any]]:
+        """The arguments after the number are the fields above the button (StartFields). After the values of outputs(), it returns what was
+        written from them, or None if it isn't written (yet)"""
+        def start(world_events: WorldEvents, world_id: str) -> Job:
+            chosen = StartFields.read(world_events, main, others, idea, tag)
+            return world_events.start_event(world_id, chosen.about, chosen.tag, chosen.others, chosen.idea)
+        yield from shared.following(self.__follow(number, start), StartFields.as_entered(main, others, idea, tag))
 
     def event_again(self, number: int) -> Iterator[list[Any]]:
         yield from self.__follow(number, lambda events, world_id: events.write_event_again(world_id, number))
@@ -234,9 +241,11 @@ class EventsSection:
 
     # --- The page ---
 
-    def build(self) -> tuple[Callable[..., list[Any]], list[Any], list[Any]]:
+    def build(self, tab: gr.Tab) -> tuple[Callable[..., list[Any]], list[Any], list[Any]]:
         """Returns what refreshes the section, its inputs and its outputs"""
         status = gr.Markdown()
+        start_fields = StartFields("event", find_world_events)
+        fields, refresh_lists, lists_shown, lists = start_fields.build()
         with gr.Row():
             start = gr.Button("Start an Event", variant="primary")
             refresh = gr.Button("Refresh", variant="secondary")
@@ -251,7 +260,7 @@ class EventsSection:
                 again = gr.Button("Write This Event Again", variant="secondary", size="sm")
                 delete = gr.Button("Delete This Event", variant="stop", size="sm")
                 confirm_delete = gr.Button("Yes, delete it", variant="stop", size="sm", visible=False)
-            gr.Markdown("**Write This Event Again** replaces it with a new event for the same main person, with the same suggested people and drives. Everybody's memories change with it.")
+            gr.Markdown("**Write This Event Again** replaces it with a new event for the same main person, with the same suggested people, and the same drives or idea. Everybody's memories change with it.")
             what_happens = gr.Text(lines=7, label="What happens")
             save_what_happens = gr.Button("Save", variant="primary", size="sm")
             memories = gr.Dataframe(headers=MEMORY_HEADERS, datatype=["str"] * 2, col_count=(2, "fixed"), interactive=False, wrap=True,
@@ -275,12 +284,15 @@ class EventsSection:
         outputs = [status, events, hint, message, number, open_text, open_memory, event_box, header, what_happens, texts, text_editor, memories, memory_editor, confirm_delete,
                    new_person, new_memory]
         quiet: dict[str, Any] = {"outputs": outputs, "show_progress": "hidden"}
-        refresh.click(self.show, inputs=[number], **quiet)
+        refresh.click(self.show, inputs=[number], **quiet).then(refresh_lists, inputs=lists_shown, outputs=lists, show_progress="hidden")
+        tab.select(refresh_lists, inputs=lists_shown, outputs=lists, show_progress="hidden")
+        written = gr.State(None) # What the fields said when the last event was started. None if it was not written
+        start.click(self.start_event, inputs=[number, *fields], outputs=[*outputs, written], show_progress="hidden", concurrency_limit=3).then(
+            start_fields.empty, inputs=[written, *fields], outputs=fields, show_progress="hidden")
         events.select(self.on_event, **quiet)
         texts.select(self.on_text, inputs=[number], outputs=[open_text, text_editor, text], show_progress="hidden")
         memories.select(self.on_memory, inputs=[number], outputs=[open_memory, memory_editor, memory], show_progress="hidden")
-        for button, handler in ((start, self.start_event), (again, self.event_again)):
-            button.click(handler, inputs=[number], concurrency_limit=3, **quiet)
+        again.click(self.event_again, inputs=[number], concurrency_limit=3, **quiet)
         delete.click(self.ask_delete_event, outputs=[confirm_delete, message], show_progress="hidden")
         confirm_delete.click(self.delete_event, inputs=[number], **quiet)
         save_text.click(self.save_event_text, inputs=[number, open_text, text], **quiet)
@@ -297,8 +309,8 @@ def build_world_events_page(config: ConfigLoader, tab: gr.Tab) -> None:
         gr.Markdown("World Events works in Skyrim only.")
         return
     with gr.Accordion("Drives for Events: Why Somebody Acts", open=False):
-        gr.Markdown("Every event draws three of these, and the Writer invents one event for each. The best one is used. What you change here doesn't change the drives for stories.")
+        gr.Markdown("Every event draws three of these, unless it begins with your idea, and the Writer invents one event for each. The best one is used. What you change here doesn't change the drives for stories.")
         shared.ListSection(EventDrives(StoryTables(TableFolders.from_config(config))), DRIVE_HEADERS, drive_rows, "Drive").build()
     gr.Markdown("## Events")
-    refresh, inputs, outputs = EventsSection(config).build()
+    refresh, inputs, outputs = EventsSection(config).build(tab)
     tab.select(refresh, inputs=inputs, outputs=outputs, show_progress="hidden")

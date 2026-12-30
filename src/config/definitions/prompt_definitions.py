@@ -1,13 +1,12 @@
 
 import re
 from regex import Regex
-from src.config.definitions.world_event_prompts import EVENT_CREATION_PROMPT, EVENT_JUDGE_PROMPT
-from src.config.definitions.world_story_prompts import CREATION_PROMPT, JUDGE_PROMPT, STEP_PROMPT, WAITING_PROMPT
+from src.config.definitions import world_event_prompts, world_story_prompts
 from src.config.types.config_value import ConfigValue
 from src.config.types.config_value_string import ConfigValueString
 from src.config.config_value_constraint import ConfigValueConstraint, ConfigValueConstraintResult
 from abc import ABC, abstractmethod
-from src.prompt_conditions import apply_conditions, find_condition_error, has_condition_tags, has_notes, hold_model_blocks, strip_condition_tags
+from src.prompt_conditions import apply_conditions, every_version, find_condition_error, has_condition_tags, has_notes, hold_model_blocks, strip_condition_tags
 
 
 class ISharedSections(ABC):
@@ -155,15 +154,36 @@ class PromptDefinitions:
 
     # World Stories: the Writer's two prompts, and the Judge's two
     ALLOWED_PROMPT_VARIABLES_WORLD_STORIES_CREATION = ["player_name", "main_person", "main_person_bio", "drives", "people", "most_people", "unavailable_people",
-                                                       "shortest", "longest", "language"]
+                                                       "shortest", "longest", "language", "idea", "selected_people"]
     ALLOWED_PROMPT_VARIABLES_WORLD_STORIES_STEP = ["player_name", "step_number", "last_step", "last_day", "this_day", "days_since", "result", "story", "steps", "changes",
-                                                   "people", "possible_new_people", "unavailable_people", "language"]
-    ALLOWED_PROMPT_VARIABLES_WORLD_STORIES_JUDGE = ["player_name", "task", "story_so_far", "versions", "people", "language"]
+                                                   "people", "possible_new_people", "unavailable_people", "shortest", "longest", "language"]
+    ALLOWED_PROMPT_VARIABLES_WORLD_STORIES_JUDGE = ["player_name", "task", "story_so_far", "versions", "people", "shortest", "longest", "language", "idea"]
     ALLOWED_PROMPT_VARIABLES_WORLD_STORIES_WAITING = ["player_name", "this_day", "story", "steps", "people", "places", "language"]
 
     # World Events: the Writer's prompt, and the Judge's
-    ALLOWED_PROMPT_VARIABLES_WORLD_EVENTS_CREATION = ["player_name", "main_person", "main_person_bio", "drives", "people", "most_people", "unavailable_people", "language"]
-    ALLOWED_PROMPT_VARIABLES_WORLD_EVENTS_JUDGE = ["task", "versions", "people", "language"]
+    ALLOWED_PROMPT_VARIABLES_WORLD_EVENTS_CREATION = ["player_name", "main_person", "main_person_bio", "drives", "people", "most_people", "unavailable_people", "language",
+                                                      "idea", "selected_people"]
+    ALLOWED_PROMPT_VARIABLES_WORLD_EVENTS_JUDGE = ["player_name", "task", "versions", "people", "language", "idea"]
+
+    # The answer formats that follow these six prompts
+    ALLOWED_PROMPT_VARIABLES_WORLD_FORMAT = ["language"]
+    ALLOWED_PROMPT_VARIABLES_WORLD_STORIES_JUDGE_FORMAT = ["player_name", "shortest", "longest", "language"]
+    ALLOWED_PROMPT_VARIABLES_WORLD_STORIES_WAITING_FORMAT = ["player_name", "this_day", "language"]
+    # The names of the fields each of them has to have. Its text is JSON with braces of its own, so only a single word between braces is a variable
+    ANSWER_FORMAT_FIELDS: dict[str, tuple[str, ...]] = {
+        "world_stories_creation_format": world_story_prompts.CREATION_FIELDS,
+        "world_stories_step_format": world_story_prompts.STEP_FIELDS,
+        "world_stories_judge_format": world_story_prompts.JUDGE_FIELDS,
+        "world_stories_waiting_format": world_story_prompts.WAITING_FIELDS,
+        "world_events_creation_format": world_event_prompts.EVENT_FIELDS,
+        "world_events_judge_format": world_event_prompts.EVENT_JUDGE_FIELDS,
+    }
+    # Those of them that Mantella doesn't need while a condition is true: field -> condition
+    FIELDS_NOT_NEEDED: dict[str, dict[str, str]] = {
+        "world_stories_creation_format": {"drive": "player_idea"},
+        "world_events_creation_format": {"drive": "player_idea"},
+    }
+    ANSWER_FORMAT_VARIABLE_RE = re.compile(r"\{(?P<variable>\w+)\}")
 
     # The prompts of the Game Master that decides who speaks next. Their {bios_and_summaries} always has each NPC's private thoughts, also with one NPC
     GAME_MASTER_PROMPT_TYPES = ("skyrim_game_master_prompt",)
@@ -185,7 +205,16 @@ class PromptDefinitions:
         "skyrim_shout_decision_nobody_criteria": ("director",),
         "memory_prompt": ("director",),
         "proofread_prompt": ("spoken", "director"),
+        "world_stories_creation_prompt": ("player_idea", "people_selected", "only_selected_people"),
+        "world_stories_creation_format": ("player_idea",),
+        "world_stories_judge_prompt": ("new_story", "player_idea"),
+        "world_stories_judge_format": ("new_story", "player_idea"),
         "world_stories_waiting_prompt": ("story_is_over",),
+        "world_stories_waiting_format": ("story_is_over",),
+        "world_events_creation_prompt": ("player_idea", "people_selected", "only_selected_people"),
+        "world_events_creation_format": ("player_idea",),
+        "world_events_judge_prompt": ("player_idea",),
+        "world_events_judge_format": ("player_idea",),
     }
     # The conditions a prompt knows only because {reply_format} uses them, and that are never true in it: always false, so the
     # thought line has the right wording. Left out of the prompt's preview situations and of its list of conditions in the editor
@@ -198,10 +227,13 @@ class PromptDefinitions:
         "skyrim_game_master_npc_prompt": frozenset({"radiant"}),
     }
     # Why a condition other prompts know can never be true in this one
+    _IDEA_IS_NOT_FOR_STEPS = "'player_idea' is never true in this prompt: your idea is only for the beginning of a story."
     CONDITION_EXPLANATIONS: dict[str, dict[str, str]] = {
         "skyrim_game_master_npc_prompt": {
             "say_to_room": "'say_to_room' is never true in this prompt: whoever answers has joined the conversation, so it is 'shout' by the time they speak.",
         },
+        "world_stories_step_prompt": {"player_idea": _IDEA_IS_NOT_FOR_STEPS},
+        "world_stories_step_format": {"player_idea": _IDEA_IS_NOT_FOR_STEPS},
     }
     # The built-in shared section {reply_format}: how an NPC writes each reply, in every speaking prompt.
     # - Voice tags: the AI may write sounds, moods, directions and word styles in square brackets (src/tts/voice_tags.py). Each line is only sent
@@ -284,6 +316,19 @@ Ysolda: The buyer's late. Keep your voice down. The guards are close. Now smile,
 
     # The situations every speaking prompt's preview can show for its reply format: each kind of voice, and Turn Thoughts off
     VOICE_TAG_SITUATIONS: list[tuple[str, frozenset[str]]] = _speaking_situations()
+    # The same for the prompts of World Stories that know a condition, and for their answer formats
+    BEGINNING_SITUATIONS: list[tuple[str, frozenset[str]]] = [
+        ("Without an idea of yours", frozenset()),
+        ("Your idea", frozenset({"player_idea"})),
+        ("Your idea and Other People", frozenset({"player_idea", "people_selected", "only_selected_people"})),
+        ("Your idea, Other People and a tag", frozenset({"player_idea", "people_selected"})),
+        ("Other People", frozenset({"people_selected", "only_selected_people"})),
+        ("Other People and a tag", frozenset({"people_selected"})),
+    ]
+    IDEA_SITUATIONS: list[tuple[str, frozenset[str]]] = BEGINNING_SITUATIONS[:2]
+    JUDGED_STORY_SITUATIONS: list[tuple[str, frozenset[str]]] = [("A new story", frozenset({"new_story"})), ("A new story from your idea", frozenset({"new_story", "player_idea"})),
+                                                                 ("A later step", frozenset())]
+    WAITING_SITUATIONS: list[tuple[str, frozenset[str]]] = [("Before the next step", frozenset()), ("After the last step", frozenset({"story_is_over"}))]
     # What the prompt editor's preview can show each merged prompt as: (the situation in plain words, the conditions that are true then)
     PREVIEW_SITUATIONS: dict[str, list[tuple[str, frozenset[str]]]] = {
         "skyrim_prompt": VOICE_TAG_SITUATIONS,
@@ -321,10 +366,16 @@ Ysolda: The buyer's late. Keep your voice down. The guards are close. Now smile,
             ("Spoken line, Director Mode", frozenset({"spoken", "director"})),
             ("Typed line, Director Mode", frozenset({"director"})),
         ],
-        "world_stories_waiting_prompt": [
-            ("Before the next step", frozenset()),
-            ("After the last step", frozenset({"story_is_over"})),
-        ],
+        "world_stories_creation_prompt": BEGINNING_SITUATIONS,
+        "world_stories_creation_format": IDEA_SITUATIONS,
+        "world_events_creation_prompt": BEGINNING_SITUATIONS,
+        "world_events_creation_format": IDEA_SITUATIONS,
+        "world_events_judge_prompt": IDEA_SITUATIONS,
+        "world_events_judge_format": IDEA_SITUATIONS,
+        "world_stories_judge_prompt": JUDGED_STORY_SITUATIONS,
+        "world_stories_judge_format": JUDGED_STORY_SITUATIONS,
+        "world_stories_waiting_prompt": WAITING_SITUATIONS,
+        "world_stories_waiting_format": WAITING_SITUATIONS,
         "skyrim_conversation_event_generator_prompt": [
             ("Talk Event", frozenset({"talk_event"})),
             ("Nearby Event", frozenset({"nearby_event"})),
@@ -421,6 +472,23 @@ Ysolda: The buyer's late. Keep your voice down. The guards are close. Now smile,
                 return "Notes like {note: ...} don't work here: this text goes to speech-to-text as it is written."
             return None
         return find_condition_error(text, PromptDefinitions._known_conditions(prompt_type), PromptDefinitions.CONDITION_EXPLANATIONS.get(prompt_type or ""))
+
+    @staticmethod
+    def find_missing_field(prompt_type: str | None, text: str) -> str | None:
+        """Which field an answer format has lost, in plain words. None if it has them all in every situation, and for every other prompt.
+        Its conditional blocks have to be right already (find_condition_problem)"""
+        fields = PromptDefinitions.ANSWER_FORMAT_FIELDS.get(prompt_type or "")
+        if not fields:
+            return None
+        not_needed = PromptDefinitions.FIELDS_NOT_NEEDED.get(prompt_type or "", {})
+        for version, active in every_version(text, PromptDefinitions._known_conditions(prompt_type)):
+            missing = next((field for field in fields if f'"{field}"' not in version and not_needed.get(field) not in active), None)
+            if missing is None:
+                continue
+            if f'"{missing}"' in strip_condition_tags(text):
+                return f'The field "{missing}" is only there in some situations. Mantella needs it in every answer, so put its name outside of {{if ...}}, or into every branch.'
+            return f'The field "{missing}" is missing. Mantella looks for this name in the answer, so it has to stay in the text, with its quotation marks.'
+        return None
 
     @staticmethod
     def apply_prompt_conditions(prompt_type: str | None, text: str, active: set[str] | frozenset[str] | None) -> str:
@@ -613,16 +681,20 @@ Ysolda: The buyer's late. Keep your voice down. The guards are close. Now smile,
             problem = PromptDefinitions.find_condition_problem(self.__prompt_type, prompt)
             if problem:
                 return ConfigValueConstraintResult(problem)
-            prompt = strip_condition_tags(prompt) # Every branch's variables are checked
-            check_regex = Regex("{(?P<variable>.*?)}")
-            matches = check_regex.findall(prompt)
+            without_tags = strip_condition_tags(prompt) # Every branch's variables are checked
+            is_answer_format = self.__prompt_type in PromptDefinitions.ANSWER_FORMAT_FIELDS
+            check_regex = PromptDefinitions.ANSWER_FORMAT_VARIABLE_RE if is_answer_format else Regex("{(?P<variable>.*?)}")
+            matches = check_regex.findall(without_tags)
             allowed = self.__allowed_prompt_variables
             for m in matches:
                 if not m in allowed:
                     if len(allowed) == 0:
                         return ConfigValueConstraintResult("Found variable '{" + m + "}' in text. No variables allowed.")
+                    if len(allowed) == 1:
+                        return ConfigValueConstraintResult("Found variable '{" + m + "}' in prompt. The only allowed variable is " + allowed[0])
                     return ConfigValueConstraintResult("Found variable '{" + m + "}'" + f" in prompt which is not part of the allowed variables {', '.join(allowed[:-1]) + ' or ' + allowed[-1]}")
-            return ConfigValueConstraintResult()
+            missing = PromptDefinitions.find_missing_field(self.__prompt_type, prompt)
+            return ConfigValueConstraintResult(missing) if missing else ConfigValueConstraintResult()
     
     @staticmethod
     def get_skyrim_prompt_config_value() -> ConfigValue:
@@ -1615,38 +1687,81 @@ Reply with the proofread text only, with no quotes and nothing before or after i
 
     @staticmethod
     def get_world_stories_prompt_config_values() -> list[ConfigValue]:
-        """World Stories: the prompt for a new story, for the next step, for picking the best version, and for who waits for the player"""
-        answer_format = "What the answer has to look like is added after the prompt automatically."
-        values: list[ConfigValue] = []
-        for identifier, name, text, allowed, description in (
-            ("world_stories_creation_prompt", "World Stories: New Story Prompt", CREATION_PROMPT, PromptDefinitions.ALLOWED_PROMPT_VARIABLES_WORLD_STORIES_CREATION,
-             "Asks the World Stories Writer for three different stories about one person, each with its first step."),
-            ("world_stories_step_prompt", "World Stories: Next Step Prompt", STEP_PROMPT, PromptDefinitions.ALLOWED_PROMPT_VARIABLES_WORLD_STORIES_STEP,
-             "Asks the World Stories Writer for three different versions of the next step of a story."),
-            ("world_stories_judge_prompt", "World Stories: Judge Prompt", JUDGE_PROMPT, PromptDefinitions.ALLOWED_PROMPT_VARIABLES_WORLD_STORIES_JUDGE,
-             "Asks the World Stories Judge to pick the best of the three versions, fix what doesn't make sense in it, write what everybody remembers, and say who wants to talk to you afterwards."),
-            ("world_stories_waiting_prompt", "World Stories: Who Waits for You Prompt", WAITING_PROMPT, PromptDefinitions.ALLOWED_PROMPT_VARIABLES_WORLD_STORIES_WAITING,
-             "Asks the World Stories Judge whether anybody in a story now waits for you, and where: before each next step, and once more after the last one.\n"
-             "{if story_is_over} is true after the last step."),
-        ):
-            values.append(ConfigValueString(identifier, name, f"{description}\n{answer_format} The language model copies ideas it is given, so describe what a story needs in broad words.",
-                                            text, [PromptDefinitions.PromptChecker(allowed, identifier)]))
-        return values
+        """World Stories: the prompt for a new story, for the next step, for picking the best version, and for who waits for the player, each
+        followed by its answer format"""
+        prompts, definitions = world_story_prompts, PromptDefinitions
+        return [
+            definitions._world_prompt(
+                "world_stories_creation_prompt", "World Stories: New Story Prompt", prompts.CREATION_PROMPT, definitions.ALLOWED_PROMPT_VARIABLES_WORLD_STORIES_CREATION,
+                "Asks the World Stories Writer for three different stories about one person, each with its first step.\n"
+                "{if player_idea} is true when you wrote an idea on the World tab, {if people_selected} when you selected Other People there, and {if only_selected_people} when "
+                "nobody else can take part.", "a story"),
+            definitions._world_answer_format(
+                "world_stories_creation_format", "World Stories: New Story Answer Format", prompts.CREATION_FORMAT, definitions.ALLOWED_PROMPT_VARIABLES_WORLD_FORMAT,
+                "World Stories: New Story Prompt", "World Stories Writer"),
+            definitions._world_prompt(
+                "world_stories_step_prompt", "World Stories: Next Step Prompt", prompts.STEP_PROMPT, definitions.ALLOWED_PROMPT_VARIABLES_WORLD_STORIES_STEP,
+                "Asks the World Stories Writer for three different versions of the next step of a story.", "a story"),
+            definitions._world_answer_format(
+                "world_stories_step_format", "World Stories: Next Step Answer Format", prompts.STEP_FORMAT, definitions.ALLOWED_PROMPT_VARIABLES_WORLD_FORMAT,
+                "World Stories: Next Step Prompt", "World Stories Writer"),
+            definitions._world_prompt(
+                "world_stories_judge_prompt", "World Stories: Judge Prompt", prompts.JUDGE_PROMPT, definitions.ALLOWED_PROMPT_VARIABLES_WORLD_STORIES_JUDGE,
+                "Asks the World Stories Judge to pick the best of the three versions, fix what doesn't make sense in it, write what everybody remembers, decide when the next step happens, "
+                "and say who wants to talk to you afterwards.\n{if new_story} is true when the story is just beginning, and {if player_idea} when it begins with your idea.", "a story"),
+            definitions._world_answer_format(
+                "world_stories_judge_format", "World Stories: Judge Answer Format", prompts.JUDGE_FORMAT, definitions.ALLOWED_PROMPT_VARIABLES_WORLD_STORIES_JUDGE_FORMAT,
+                "World Stories: Judge Prompt", "World Stories Judge", can_be_deleted="pros_and_cons"),
+            definitions._world_prompt(
+                "world_stories_waiting_prompt", "World Stories: Who Waits for You Prompt", prompts.WAITING_PROMPT, definitions.ALLOWED_PROMPT_VARIABLES_WORLD_STORIES_WAITING,
+                "Asks the World Stories Judge whether anybody in a story waits for you or has agreed to meet you, when, and where: before each next step, and once more after the last one.\n"
+                "{if story_is_over} is true after the last step.", "a story"),
+            definitions._world_answer_format(
+                "world_stories_waiting_format", "World Stories: Who Waits for You Answer Format", prompts.WAITING_FORMAT, definitions.ALLOWED_PROMPT_VARIABLES_WORLD_STORIES_WAITING_FORMAT,
+                "World Stories: Who Waits for You Prompt", "World Stories Judge", can_be_deleted="how_the_day_was_counted"),
+        ]
+
+    @staticmethod
+    def _world_prompt(identifier: str, name: str, text: str, allowed: list[str], description: str, a_kind: str) -> ConfigValue:
+        """A prompt of World Stories or World Events. *a_kind*: "a story" or "an event" """
+        return ConfigValueString(identifier, name, f"{description}\nIts answer format is the next text, and is sent right after it. "
+                                 f"The language model copies ideas it is given, so describe what {a_kind} needs in broad words.",
+                                 text, [PromptDefinitions.PromptChecker(allowed, identifier)])
+
+    @staticmethod
+    def _world_answer_format(identifier: str, name: str, text: str, allowed: list[str], prompt_name: str, model_name: str, can_be_deleted: str = "") -> ConfigValue:
+        """The answer format that follows such a prompt
+
+        Args:
+            can_be_deleted (str): the field that Mantella doesn't need
+        """
+        description = (f"Sent right after the {prompt_name}. Tells the {model_name} which fields to fill in, and what belongs in each of them.\n"
+                       "You can change the explanations. The names of the fields have to stay, because Mantella looks for them in the answer.")
+        if can_be_deleted:
+            description += f" Only {can_be_deleted} can be deleted."
+        return ConfigValueString(identifier, name, description, text, [PromptDefinitions.PromptChecker(allowed, identifier)])
 
     @staticmethod
     def get_world_events_prompt_config_values() -> list[ConfigValue]:
-        """World Events: the prompt for an event, and for picking the best version"""
-        answer_format = "What the answer has to look like is added after the prompt automatically."
-        values: list[ConfigValue] = []
-        for identifier, name, text, allowed, description in (
-            ("world_events_creation_prompt", "World Events: New Event Prompt", EVENT_CREATION_PROMPT, PromptDefinitions.ALLOWED_PROMPT_VARIABLES_WORLD_EVENTS_CREATION,
-             "Asks the World Events Writer for three different events about one person, each of which begins and ends on the same day."),
-            ("world_events_judge_prompt", "World Events: Judge Prompt", EVENT_JUDGE_PROMPT, PromptDefinitions.ALLOWED_PROMPT_VARIABLES_WORLD_EVENTS_JUDGE,
-             "Asks the World Events Judge to pick the best of the three versions, fix what doesn't make sense in it, and write what everybody remembers."),
-        ):
-            values.append(ConfigValueString(identifier, name, f"{description}\n{answer_format} The language model copies ideas it is given, so describe what an event needs in broad words.",
-                                            text, [PromptDefinitions.PromptChecker(allowed, identifier)]))
-        return values
+        """World Events: the prompt for an event, and for picking the best version, each followed by its answer format"""
+        prompts, definitions = world_event_prompts, PromptDefinitions
+        return [
+            definitions._world_prompt(
+                "world_events_creation_prompt", "World Events: New Event Prompt", prompts.EVENT_CREATION_PROMPT, definitions.ALLOWED_PROMPT_VARIABLES_WORLD_EVENTS_CREATION,
+                "Asks the World Events Writer for three different events about one person, each of which begins and ends on the same day.\n"
+                "{if player_idea} is true when you wrote an idea on the World tab, {if people_selected} when you selected Other People there, and {if only_selected_people} when "
+                "nobody else can take part.", "an event"),
+            definitions._world_answer_format(
+                "world_events_creation_format", "World Events: New Event Answer Format", prompts.EVENT_FORMAT, definitions.ALLOWED_PROMPT_VARIABLES_WORLD_FORMAT,
+                "World Events: New Event Prompt", "World Events Writer"),
+            definitions._world_prompt(
+                "world_events_judge_prompt", "World Events: Judge Prompt", prompts.EVENT_JUDGE_PROMPT, definitions.ALLOWED_PROMPT_VARIABLES_WORLD_EVENTS_JUDGE,
+                "Asks the World Events Judge to pick the best of the three versions, fix what doesn't make sense in it, and write what everybody remembers.\n"
+                "{if player_idea} is true when the event begins with your idea.", "an event"),
+            definitions._world_answer_format(
+                "world_events_judge_format", "World Events: Judge Answer Format", prompts.EVENT_JUDGE_FORMAT, definitions.ALLOWED_PROMPT_VARIABLES_WORLD_FORMAT,
+                "World Events: Judge Prompt", "World Events Judge", can_be_deleted="pros_and_cons"),
+        ]
 
     @staticmethod
     def get_radiant_start_prompt_config_value() -> ConfigValue:
@@ -1708,11 +1823,17 @@ Reply with the proofread text only, with no quotes and nothing before or after i
             ("stt_names_prompt", "Speech-to-Text Names", PromptDefinitions.ALLOWED_PROMPT_VARIABLES_STT_NAMES),
             ("proofread_prompt", "Proofreading Prompt", PromptDefinitions.ALLOWED_PROMPT_VARIABLES_PROOFREAD),
             ("world_stories_creation_prompt", "World Stories: New Story Prompt", PromptDefinitions.ALLOWED_PROMPT_VARIABLES_WORLD_STORIES_CREATION),
+            ("world_stories_creation_format", "World Stories: New Story Answer Format", PromptDefinitions.ALLOWED_PROMPT_VARIABLES_WORLD_FORMAT),
             ("world_stories_step_prompt", "World Stories: Next Step Prompt", PromptDefinitions.ALLOWED_PROMPT_VARIABLES_WORLD_STORIES_STEP),
+            ("world_stories_step_format", "World Stories: Next Step Answer Format", PromptDefinitions.ALLOWED_PROMPT_VARIABLES_WORLD_FORMAT),
             ("world_stories_judge_prompt", "World Stories: Judge Prompt", PromptDefinitions.ALLOWED_PROMPT_VARIABLES_WORLD_STORIES_JUDGE),
+            ("world_stories_judge_format", "World Stories: Judge Answer Format", PromptDefinitions.ALLOWED_PROMPT_VARIABLES_WORLD_STORIES_JUDGE_FORMAT),
             ("world_stories_waiting_prompt", "World Stories: Who Waits for You Prompt", PromptDefinitions.ALLOWED_PROMPT_VARIABLES_WORLD_STORIES_WAITING),
+            ("world_stories_waiting_format", "World Stories: Who Waits for You Answer Format", PromptDefinitions.ALLOWED_PROMPT_VARIABLES_WORLD_STORIES_WAITING_FORMAT),
             ("world_events_creation_prompt", "World Events: New Event Prompt", PromptDefinitions.ALLOWED_PROMPT_VARIABLES_WORLD_EVENTS_CREATION),
+            ("world_events_creation_format", "World Events: New Event Answer Format", PromptDefinitions.ALLOWED_PROMPT_VARIABLES_WORLD_FORMAT),
             ("world_events_judge_prompt", "World Events: Judge Prompt", PromptDefinitions.ALLOWED_PROMPT_VARIABLES_WORLD_EVENTS_JUDGE),
+            ("world_events_judge_format", "World Events: Judge Answer Format", PromptDefinitions.ALLOWED_PROMPT_VARIABLES_WORLD_FORMAT),
             ("radiant_start_prompt", "Radiant Start Prompt (deprecated)", []),
             ("radiant_end_prompt", "Radiant End Prompt (deprecated)", []),
             ("decensor_handshake_prompt", "Decensor Handshake Prompt", []),
@@ -1862,13 +1983,37 @@ Reply with the proofread text only, with no quotes and nothing before or after i
             "When the next step of a story is due, or with the buttons next to a story on the World tab.",
             "Enable World Stories on (World tab)."),
         "world_stories_judge_prompt": (
-            "Compares the three versions of a new story or of a step, picks the best one, fixes what doesn't make sense in it, and writes what everybody in it remembers. It also says who wants to talk to you afterwards.",
+            "Compares the three versions of a new story or of a step, picks the best one, fixes what doesn't make sense in it, and writes what everybody in it remembers. It also decides when the next step happens, and says who wants to talk to you afterwards.",
             "Right after the three versions have been written.",
             "Enable World Stories on (World tab)."),
         "world_stories_waiting_prompt": (
-            "Decides whether somebody in a story now waits for you, because you have to be there for what comes next or agreed to be. If so, they wait at a place, and the story waits with them.",
-            "Before the next step of a story is written, and once more after the last step. Not with the buttons that write a step on the World tab.",
+            "Decides whether somebody in a story waits for you, because you have to be there for what comes next or agreed to be. If so, they wait at a place, on the day and at the hour you agreed on, and the story waits with them.",
+            "Before the next step of a story is written, on a day on which somebody has agreed to meet you, and once more after the last step. Not with the buttons that write a step on the World tab.",
             "Enable World Stories on (World tab) and Enable Conversation Summaries on (Large Language Model tab)."),
+        "world_stories_creation_format": (
+            "Tells the World Stories Writer which fields to fill in for each of the three stories.",
+            "Every time a story begins, right after the World Stories: New Story Prompt.",
+            "Enable World Stories on (World tab)."),
+        "world_stories_step_format": (
+            "Tells the World Stories Writer which fields to fill in for each of the three versions of a step.",
+            "Every time a step is written, right after the World Stories: Next Step Prompt.",
+            "Enable World Stories on (World tab)."),
+        "world_stories_judge_format": (
+            "Tells the World Stories Judge which fields to fill in: the version it picks and what it fixes, what everybody remembers, when the next step happens, and who wants to talk to you.",
+            "Every time a story begins or a step is written, right after the World Stories: Judge Prompt.",
+            "Enable World Stories on (World tab)."),
+        "world_stories_waiting_format": (
+            "Tells the World Stories Judge which fields to fill in: who waits for you or meets you, why, when, and where.",
+            "Every time Mantella asks who waits for you, right after the World Stories: Who Waits for You Prompt.",
+            "Enable World Stories on (World tab) and Enable Conversation Summaries on (Large Language Model tab)."),
+        "world_events_creation_format": (
+            "Tells the World Events Writer which fields to fill in for each of the three events.",
+            "Every time an event happens, right after the World Events: New Event Prompt.",
+            "Enable World Events on (World tab)."),
+        "world_events_judge_format": (
+            "Tells the World Events Judge which fields to fill in: the version it picks and what it fixes, and what everybody remembers.",
+            "Every time an event happens, right after the World Events: Judge Prompt.",
+            "Enable World Events on (World tab)."),
         "world_events_creation_prompt": (
             "Invents three different events about one person, each of which begins and ends on the same day. Only one of them is used.",
             "When an event happens: once a day in the game if there is room for a new one, or with Start an Event on the World tab.",
@@ -1933,7 +2078,11 @@ Reply with the proofread text only, with no quotes and nothing before or after i
         "turn_thoughts": "Turn Thoughts is on (Large Language Model tab, Thoughts and Reflections): after each reply, NPCs write a short unspoken thought.",
         "radiant": "two NPCs are talking among themselves, without you (a radiant conversation).",
         "spoken": "you said the line into the microphone, so speech-to-text may have misheard words.",
+        "new_story": "the story is just beginning, so the Judge picks its first step.",
         "story_is_over": "the last step of the story has just happened, so nothing more will be written.",
+        "player_idea": "you wrote something under Your Idea on the World tab.",
+        "people_selected": "you selected somebody under Other People on the World tab.",
+        "only_selected_people": "you selected somebody under Other People and no tag, so nobody else can take part.",
     }
     # What it means when none of a prompt's kinds of conversation is true
     CONDITION_NONE_MEANINGS: dict[str, str] = {
@@ -1942,7 +2091,16 @@ Reply with the proofread text only, with no quotes and nothing before or after i
         "skyrim_shout_decision_nobody_criteria": "Without `director`: you said something to the room.",
         "memory_prompt": "Without `director`: a conversation you took part in, or one between NPCs.",
         "proofread_prompt": "Without `spoken`: you typed the line.",
+        "world_stories_creation_prompt": "None of them: the story begins by itself, or you started it without an idea and without selecting Other People.",
+        "world_stories_creation_format": "Without `player_idea`: every story that begins with a drive.",
+        "world_events_creation_prompt": "None of them: the event happens by itself, or you started it without an idea and without selecting Other People.",
+        "world_events_creation_format": "Without `player_idea`: every event that begins with a drive.",
+        "world_events_judge_prompt": "Without `player_idea`: every event that begins with a drive.",
+        "world_events_judge_format": "Without `player_idea`: every event that begins with a drive.",
+        "world_stories_judge_prompt": "Without `new_story`: a later step of the story. `player_idea` is only true together with `new_story`.",
+        "world_stories_judge_format": "Without `new_story`: a later step of the story. `player_idea` is only true together with `new_story`.",
         "world_stories_waiting_prompt": "Without `story_is_over`: the next step of the story is about to be written.",
+        "world_stories_waiting_format": "Without `story_is_over`: the next step of the story is about to be written.",
         "skyrim_game_master_decision_instructions": "Without `after_event`: every other choice of who speaks next.",
         "skyrim_game_master_decision_player_criteria": "Without `after_event`: every other choice of who speaks next.",
     }
@@ -2056,38 +2214,50 @@ Reply with the proofread text only, with no quotes and nothing before or after i
                     "- `{people}`: the same for everybody who is suggested besides them\n"
                     "- `{most_people}`: the number from People Suggested for a New Story (World tab)\n"
                     "- `{unavailable_people}`: the names of those who can't take part, for example because they travel with you, are dead or are in another story\n"
-                    "- `{drives}`: the three drives that were drawn, each with what it means\n"
+                    "- `{drives}`: the three drives that were drawn, each with what it means. Empty if you wrote an idea\n"
+                    "- `{idea}`: what you wrote under Your Idea on the World tab\n"
+                    "- `{selected_people}`: the names of the main person and of everybody you selected under Other People\n"
                     "- `{shortest}`, `{longest}`: the two times between steps (World tab)")
         if prompt_type == "world_stories_step_prompt":
             return ("- `{story}`: what the story is about: who the main person is, what they want and what is in the way\n"
                     "- `{steps}`: everything that has happened in it so far\n"
                     "- `{result}`: how this step turns out, as drawn from the table on the World tab\n"
-                    "- `{people}`: everybody who has been part of the story, with their whole bio and everything they remember\n"
-                    "- `{possible_new_people}`: the same for people who could join\n"
+                    "- `{people}`: everybody who has been part of the story, with their whole bio and everything they remember, except for the new memories in `{changes}`\n"
+                    "- `{possible_new_people}`: people who could join, with their whole bio and everything they remember\n"
                     "- `{unavailable_people}`: the names of those who can't take part, for example because they travel with you, are dead or are in another story\n"
-                    "- `{changes}`: who wanted to talk to you since the last step but did not get to, who waited for you in vain, and who in the story has died or travels with you now. Empty if nobody\n"
-                    "- `{this_day}`, `{last_day}`, `{days_since}`: the day of this step, the day of the last one, and the days between them")
+                    "- `{changes}`: who wanted to talk to you since the last step but did not get to, all new memories of the people in the story since then, "
+                    "for example that they talked to you or waited for you in vain, and who of them has died or travels with you now. Empty if there is nothing. "
+                    "If your prompt doesn't have it, the new memories are in `{people}`\n"
+                    "- `{this_day}`, `{last_day}`, `{days_since}`: the day of this step, the day of the last one, and the days between them\n"
+                    "- `{shortest}`, `{longest}`: the two times between steps (World tab)")
         if prompt_type == "world_stories_judge_prompt":
             return ("- `{task}`: what was asked for, for example \"step 3 of the story below\"\n"
-                    "- `{story_so_far}`: what the story is about, and everything that has happened in it\n"
+                    "- `{story_so_far}`: what the story is about, everything that has happened in it, and all new memories of the people in it since the last step\n"
                     "- `{versions}`: the versions to pick from\n"
-                    "- `{people}`: everybody in the story and in the versions, with their whole bio and everything they remember")
+                    "- `{people}`: everybody in the story and in the versions, with their whole bio and everything they remember, except for the new memories in `{story_so_far}`\n"
+                    "- `{idea}`: what you wrote under Your Idea on the World tab. Only for a new story\n"
+                    "- `{shortest}`, `{longest}`: the two times between steps (World tab)")
+        if prompt_type == "world_stories_judge_format":
+            return "- `{shortest}`, `{longest}`: the two times between steps (World tab)"
         if prompt_type == "world_stories_waiting_prompt":
             return ("- `{story}`: what the story is about: who the main person is, what they want and what is in the way\n"
                     "- `{steps}`: everything that has happened in it so far\n"
                     "- `{people}`: everybody who has been part of the story, with their whole bio and everything they remember. Without those who have died\n"
                     "- `{places}`: the names of the buildings in the hold of the story, also those from mods\n"
-                    "- `{this_day}`: the day of the next step, or of the last one if the story is over")
+                    "- `{this_day}`: today, as a number: the days that have passed in your game")
         if prompt_type == "world_events_creation_prompt":
             return ("- `{main_person}`, `{main_person_bio}`: the name of the main person, and their whole bio with everything they remember\n"
                     "- `{people}`: the same for everybody who is suggested besides them\n"
                     "- `{most_people}`: the number from People Suggested for an Event (World tab)\n"
                     "- `{unavailable_people}`: the names of those who can't take part, for example because they travel with you, are dead or are in another event on this day\n"
-                    "- `{drives}`: the three drives that were drawn, each with what it means")
+                    "- `{drives}`: the three drives that were drawn, each with what it means. Empty if you wrote an idea\n"
+                    "- `{idea}`: what you wrote under Your Idea on the World tab\n"
+                    "- `{selected_people}`: the names of the main person and of everybody you selected under Other People")
         if prompt_type == "world_events_judge_prompt":
             return ("- `{task}`: what was asked for, for example \"an event about Ysolda, which begins and ends today\"\n"
                     "- `{versions}`: the versions to pick from\n"
-                    "- `{people}`: the main person and everybody in the versions, with their whole bio and everything they remember")
+                    "- `{people}`: the main person and everybody in the versions, with their whole bio and everything they remember\n"
+                    "- `{idea}`: what you wrote under Your Idea on the World tab")
         return ""
 
     @staticmethod

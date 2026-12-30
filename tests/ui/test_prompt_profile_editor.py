@@ -4,7 +4,8 @@ from src.config.config_loader import ConfigLoader
 from src.config.definitions.game_definitions import GameEnum
 from src.config.types.config_value_group import ConfigValueGroup
 from src.prompt_profile_manager import PromptProfileManager
-from src.ui.settings_ui_constructor import SettingsUIConstructor
+from src.ui.settings_ui_constructor import PREVIEW_TEXT_LABEL, SettingsUIConstructor
+from tests.only_this_pc import only_this_pc # noqa: F401 (no test here may reach a language model)
 
 
 def test_the_editor_opens_on_the_prompt_in_use(tmp_path):
@@ -114,10 +115,10 @@ def test_preview_shows_a_merged_prompt_as_one_situation(tmp_path):
         constructor.render_prompt_profile_editor(ConfigValueGroup("prompt_profiles", "Prompt Profiles", "", []))
     refresh = _handler(demo, "refresh_preview")
     text = "Start\n{if shout}\nShouting {nearby}\n{else if npc_event}\nWatching\n{else}\nGroup\n{end if}\nEnd"
-    assert refresh("Skyrim Game Master Prompt", text, "Shout") == "Start\nShouting {nearby}\nEnd"
-    assert refresh("Skyrim Game Master Prompt", text, "Watching an NPC Event") == "Start\nWatching\nEnd"
-    assert refresh("Skyrim Game Master Prompt", text, "Group conversation") == "Start\nGroup\nEnd"
-    assert refresh("Skyrim Game Master Prompt", "{if shout}A", "Shout") == "No preview: {if shout} has no matching {end if}."
+    assert refresh("Skyrim Game Master Prompt", text, "Shout", "") == "Start\nShouting {nearby}\nEnd"
+    assert refresh("Skyrim Game Master Prompt", text, "Watching an NPC Event", "") == "Start\nWatching\nEnd"
+    assert refresh("Skyrim Game Master Prompt", text, "Group conversation", "") == "Start\nGroup\nEnd"
+    assert refresh("Skyrim Game Master Prompt", "{if shout}A", "Shout", "") == "No preview: {if shout} has no matching {end if}."
 
 
 def test_your_current_settings_follows_the_settings_on_the_page(tmp_path):
@@ -216,18 +217,20 @@ def test_preview_expands_shared_sections_in_the_profile_editor(tmp_path):
     with gr.Blocks() as demo:
         constructor.render_prompt_profile_editor(ConfigValueGroup("prompt_profiles", "Prompt Profiles", "", []))
     refresh = _handler(demo, "refresh_preview")
-    assert refresh("Skyrim Game Master Prompt", "A\n{crowd}\nB", "Shout") == "A\nPeople can hear you.\nB"
-    assert refresh("Skyrim Game Master Prompt", "A\n{crowd}\nB", "Group conversation") == "A\nB" # The section's lines go, so no gap is left
+    assert refresh("Skyrim Game Master Prompt", "A\n{crowd}\nB", "Shout", "") == "A\nPeople can hear you.\nB"
+    assert refresh("Skyrim Game Master Prompt", "A\n{crowd}\nB", "Group conversation", "") == "A\nB" # The section's lines go, so no gap is left
 
 
-def test_preview_is_only_shown_for_merged_prompts(tmp_path):
+def test_the_situations_are_only_shown_for_merged_prompts(tmp_path):
     config = ConfigLoader(str(tmp_path), game_override=GameEnum.SKYRIM, prompt_profiles_path=str(tmp_path / "prompt_profiles.json"))
     constructor = SettingsUIConstructor(config)
     with gr.Blocks() as demo:
         constructor.render_prompt_profile_editor(ConfigValueGroup("prompt_profiles", "Prompt Profiles", "", []))
     on_type = _handler(demo, "on_preview_type_change")
     accordion, situations, _models = on_type("Vision Prompt")
-    assert accordion["visible"] is False and situations["choices"] == []
+    assert accordion["visible"] is True and situations["visible"] is False and situations["choices"] == [] # Every prompt can be previewed for a model
+    accordion, _situations, _models = on_type("Speech-to-Text Names")
+    assert accordion["visible"] is False # Only a list of names
     accordion, situations, _models = on_type("Skyrim Talk/Nearby/Random Event Generator Prompt")
     assert accordion["visible"] is True
     assert situations["choices"] == ["Talk Event", "Nearby Event", "Random Event", "Talk Event, Director Mode", "Nearby Event, Director Mode",
@@ -243,16 +246,17 @@ def test_every_merged_prompt_has_preview_situations_for_all_its_conditions():
         assert used == possible - {"say_to_room"} or used == possible, prompt_type
 
 
-def test_prompts_tab_shows_a_preview_under_each_merged_prompt(tmp_path):
+def test_prompts_tab_shows_a_preview_under_each_prompt(tmp_path):
     config = ConfigLoader(str(tmp_path), game_override=GameEnum.SKYRIM, prompt_profiles_path=str(tmp_path / "prompt_profiles.json"))
     constructor = SettingsUIConstructor(config)
     prompts_group = next(group for group in config.definitions.base_groups if group.name == "Prompts")
     with gr.Blocks() as demo:
         prompts_group.accept_visitor(constructor)
+    with_preview = [prompt for prompt in prompts_group.value if PromptProfileManager.has_preview(prompt.identifier)]
     previews = [d for d in demo.fns if getattr(d.fn, "__name__", "") == "refresh"]
-    assert len(previews) == 2 * 13 # The situation and the text each refresh the preview, for each of the 13 merged prompts
-    textboxes = [block for block in demo.blocks.values() if isinstance(block, gr.Textbox) and block.label and block.label.startswith("Text sent in this situation")]
-    assert len(textboxes) == 13
+    assert len(previews) == 3 * len(with_preview) > 0 # The situation, the model and the text each refresh the preview
+    textboxes = [block for block in demo.blocks.values() if isinstance(block, gr.Textbox) and block.label == PREVIEW_TEXT_LABEL]
+    assert len(textboxes) == len(with_preview)
     assert any("You are the game master of a group conversation" in box.value for box in textboxes)
 
 

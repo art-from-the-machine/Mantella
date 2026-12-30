@@ -380,15 +380,14 @@ class mantella_route(routeable):
 
     async def __wait_for_world_stories_news(self, received_json: dict[str, Any]) -> dict[str, Any]:
         """The game asks who wants to talk to the player or waits for them. Answered once this is something else than what the game knows already. It holds up
-        no other request, and is never answered with an error, which would end a running conversation"""
+        no other request, and is never answered with an error, which would end a running conversation. After a problem, the reply has no news. So
+        the game keeps what it has, such as the stories in the journal, and asks again after its next daily message or its next change"""
         self._log_received(received_json)
         news: GameNews | None = None
         try:
             game = self.__game
             stories = game.world_stories if game else None
-            if not game or not stories: # The settings are faulty. The game asks again after its next daily message
-                news = GameNews(is_over=True)
-            else:
+            if game and stories: # Otherwise, Mantella is still loading, or its settings are faulty
                 request = stories.open_request()
                 try:
                     await asyncio.to_thread(game.world_stories_news_request, received_json)
@@ -402,8 +401,7 @@ class mantella_route(routeable):
                 finally:
                     stories.close_request(request)
         except Exception:
-            world_stories_log.exception("The game could not be told who wants to talk to the player")
-            news = GameNews(is_over=True)
+            world_stories_log.exception("The game could not be told what is new in the stories")
         reply = game_messages.write_news(received_json, news)
         self._log_sent(reply)
         return reply

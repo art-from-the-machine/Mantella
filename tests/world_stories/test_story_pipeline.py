@@ -7,7 +7,7 @@ import pytest
 from src.llm.reply_end import ReplyCause, ReplyEnd
 from src.quest_tags.history import write_json
 from src.world_stories.story import WAITING
-from tests.world_stories.story_world import HOLD_IDS, PLAYER, RIFTEN, WHITERUN, WORLD_ID, World, names_in, section
+from tests.world_stories.story_world import HOLD_IDS, PLAYER, RIFTEN, WHITERUN, WORLD_ID, World, names_in, section, since_last_step
 
 WHITERUN_NAMES = {name for name, _ in WHITERUN}
 
@@ -23,7 +23,7 @@ def test_a_story_from_its_beginning_to_its_ending(world: World):
     world.day(15)
     story = world.story
     assert [step.day for step in story.steps] == [10, 11, 12, 13, 14, 15]
-    assert [step.status for step in story.steps] == ["goes on"] * 5 + ["goal reached"]
+    assert [step.status for step in story.steps] == ["goes on"] * 5 + ["ends"]
     assert story.is_over()
     for person in story.people():
         assert world.steps_in_memory(person.name) == [1, 2, 3, 4, 5, 6]
@@ -60,7 +60,7 @@ def test_everybody_in_the_picked_version_gets_one_entry_and_nobody_else(world: W
 
 def test_an_ending_before_the_last_step(world: World):
     world.with_story(steps=3)
-    world.writer.status = "goal not reached"
+    world.writer.status = "ends"
     world.day(13)
     assert world.story.is_over() and len(world.story.steps) == 4
     world.day(14)
@@ -115,9 +115,80 @@ def test_the_shortest_time_is_never_longer_than_the_longest(world: World):
     assert len(world.story.steps) == 2
 
 
-def test_days_between_steps_stay_within_the_setting(world: World):
+@pytest.mark.parametrize("answer,days", [(3, 3), (2, 2), (5, 5), ("4", 4), ("in 3 days", 3), (3.0, 3), (1, 2), (0, 2), (-3, 2), (6, 5), ("400", 5), (10 ** 30, 5), (["4"], None)])
+def test_the_judge_chooses_when_the_next_step_happens(world: World, answer, days):
+    world.config.world_stories_days_shortest, world.config.world_stories_days_longest = 2, 5
+    world.judge.days = answer
+    story = world.with_story(steps=1)
+    assert len(world.judge.prompts) == 1 # No answer to this question costs a second request
+    assert story.next_step_day == 10 + days if days else 12 <= story.next_step_day <= 15
+    day = story.next_step_day
+    world.day(day - 1)
+    assert len(world.story.steps) == 1
+    world.day(day)
+    assert len(world.story.steps) == 2 and world.story.next_step_day - day == (days or world.story.next_step_day - day)
+
+
+@pytest.mark.parametrize("answer", [3, "", None])
+def test_the_day_after_the_last_step_means_nothing(world: World, answer):
+    world.config.world_stories_most_steps = 2
+    world.with_story(steps=1)
+    world.judge.days = answer
+    world.day(11)
+    assert world.story.is_over()
+    world.day(30)
+    assert len(world.story.steps) == 2
+
+
+@pytest.mark.parametrize("days", [0, 3])
+def test_the_shortest_and_the_longest_time_are_the_same(world: World, days):
+    world.config.world_stories_days_shortest = world.config.world_stories_days_longest = days
+    world.config.world_stories_most_steps = 3
+    world.judge.days = 9
+    world.day(10)
+    if days:
+        assert world.story.next_step_day == 13 and len(world.story.steps) == 1
+    else:
+        assert [step.day for step in world.all[0].steps] == [10] * 3
+
+
+def test_steps_written_ahead_happen_on_the_days_that_the_judge_chose(world: World):
+    world.config.world_stories_days_shortest, world.config.world_stories_days_longest = 1, 5
+    world.config.world_stories_most_steps = 4
+    world.judge.days = 5
+    world.with_story(steps=1)
+    world.judge.answer_next(lambda data: data.update(days_until_next_step=2), lambda data: data.update(days_until_next_step=4))
+    world.press(world.stories.write_to_the_end(WORLD_ID, 1))
+    assert [step.day for step in world.story.steps] == [10, 15, 17, 21]
+
+
+def test_all_three_prompts_know_the_shortest_and_the_longest_time(world: World):
+    world.config.world_stories_days_shortest, world.config.world_stories_days_longest = 17, 23
+    world.with_story(steps=1)
+    world.step()
+    assert len(world.writer.prompts) == len(world.judge.prompts) == 2
+    for prompt in world.writer.prompts + world.judge.prompts:
+        assert re.search(r"\b17\b[^\n]*\b23\b", prompt.split("## Answer Format")[0])
+    assert all('"days_until_next_step": "a whole number from 17 to 23:' in prompt for prompt in world.judge.prompts)
+
+
+def test_after_later_steps_were_deleted_the_day_is_drawn(world: World):
+    world.config.world_stories_days_shortest, world.config.world_stories_days_longest = 2, 4
+    world.judge.days = 2
+    world.with_story(steps=1)
+    drawn = set()
+    for _ in range(15):
+        world.press(world.stories.write_to_the_end(WORLD_ID, 1))
+        world.stories.rewind(WORLD_ID, 1, 1)
+        drawn.add(world.story.next_step_day)
+    assert drawn == {12, 13, 14}
+
+
+@pytest.mark.parametrize("answer", [None, "", "null", "soon", {}, True, float("inf"), float("nan")])
+def test_without_a_number_the_day_is_drawn(world: World, answer):
     world.config.world_stories_days_shortest, world.config.world_stories_days_longest = 2, 4
     world.config.world_stories_most_steps = 20
+    world.judge.days = answer
     world.with_story(steps=1)
     while not world.story.is_over():
         world.day(world.story.next_step_day - 1)
@@ -402,8 +473,8 @@ def test_a_conversation_is_part_of_the_next_request(world: World):
     world.with_story(steps=1)
     world.conversation("Anna Longhair", text="Dova told Anna Longhair a secret.")
     world.day(11)
-    people = section(world.writer.prompts[-1], "## People in the Story")
-    assert "Dova told Anna Longhair a secret." in people and "[Day 10, noon]" in people
+    for prompt in (world.writer.prompts[-1], world.judge.prompts[-1]):
+        assert since_last_step(prompt) == ([], {"Anna Longhair": "[Day 10, noon]\nDova told Anna Longhair a secret."})
 
 
 def test_a_conversation_in_a_playthrough_without_stories_makes_no_file(world: World):
@@ -629,7 +700,7 @@ def test_a_file_that_cannot_be_written_changes_nothing(world: World, monkeypatch
 def test_a_memory_file_that_cannot_be_written_is_tried_again(world: World, monkeypatch):
     world.with_story(steps=1)
 
-    def fails(*_):
+    def fails(*_, **__):
         raise PermissionError("in use")
     monkeypatch.setattr("src.world_stories.story_memories.MemoryFile.add", fails)
     world.day(11)

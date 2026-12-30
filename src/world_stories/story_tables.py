@@ -18,7 +18,6 @@ log = get_topic_logger(LogTopic.WORLD_STORIES)
 HOLD_TAGS = "hold_tags.csv"
 DRIVES = "story_drives.csv"
 RESULTS = "step_results.csv"
-UNDER_EIGHTEEN = "under_eighteen.csv"
 HIDDEN_AT_START = "hidden_at_start.csv"
 
 Row = dict[str, str]

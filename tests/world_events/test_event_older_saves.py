@@ -1,9 +1,12 @@
 """What an older save does to events and to people's memories: later events wait for their day, come back without a request, or are deleted"""
+import json
 import logging
 
 import pytest
 
 from src.quest_tags.conditions import CheckList
+from src.quest_tags.history import write_json
+from src.ui.world_events_rows import status_text
 from src.world_stories.story import WAITING, WRITTEN
 from tests.world_events.event_world import ANNA, BJORN, CARLA, KARI, LEIF, WHITERUN_NAMES, WORLD_ID, EventWorld, names_of
 
@@ -490,6 +493,22 @@ def test_the_number_of_a_deleted_event_is_never_used_again(world: EventWorld):
     world.day(12)
     world.start(CARLA)
     assert world.numbers == [2]
+
+
+@pytest.mark.parametrize("status", ["goal reached", "goal not reached"])
+def test_an_event_that_was_saved_with_its_old_ending(world: EventWorld, status):
+    """Until there was only one ending, an event also said whether the goal was reached"""
+    event = world.with_event()
+    with open(world.store.path, encoding="utf-8") as f:
+        data = json.load(f)
+    data["events"][0]["status"] = status
+    write_json(world.store.path, data)
+    world.start_again()
+    assert world.event.to_dict() == event.to_dict() and status_text(world.event) == "Has happened"
+    world.day(9)
+    assert world.event.is_waiting and status_text(world.event) == "Has not happened yet" and not world.all_memories()
+    world.day(10)
+    assert world.events_in_memory(ANNA) == [1] and world.requests == 2
 
 
 def test_every_entry_is_written_after_going_forward(world: EventWorld):

@@ -286,8 +286,13 @@ def build_memory_text(
     dynamic_events: List[Tuple[int, str]],
     dedupe_legacy: bool = False,
     heard_entries: List[Tuple[int, str]] | None = None,
+    left_out: List[Tuple[int, str]] | None = None,
 ) -> str:
-    """Merge summary blocks, dynamic tag events and heard lines into the memory text the LLM sees."""
+    """Merge summary blocks, dynamic tag events and heard lines into the memory text the LLM sees.
+
+    Args:
+        left_out: those of the summary blocks that the text doesn't have, as they are shown elsewhere. They still count as the last meeting
+    """
     # Determine which dynamic events are "new since last meeting"
     new_events = get_new_events(timestamped_summary_blocks, dynamic_events)
 
@@ -297,7 +302,7 @@ def build_memory_text(
         timestamped_summary_blocks,
         dynamic_events,
         dedupe_legacy=dedupe_legacy,
-        exclude_events=new_events,
+        exclude_events=[*new_events, *(left_out or [])],
         heard_entries=heard_entries,
     )
 
@@ -1159,7 +1164,7 @@ class Summaries(Remembering):
     # --- World Stories and World Events ---
 
     def get_memories_for_story(self, name: str, ref_id: str, world_id: str, dynamic_events: List[Tuple[int, str]], extra_entries: List[Tuple[int, str]],
-                               is_left_out: Callable[[str], bool]) -> str:
+                               is_left_out: Callable[[str], bool], is_new: Callable[[int, str], bool] | None = None) -> Tuple[str, str]:
         """Everything somebody remembers, as in a conversation, except that every memory shows its day. World Stories needs the days to
         see what has happened since the last step
 
@@ -1167,6 +1172,10 @@ class Summaries(Remembering):
             dynamic_events: the quest updates this person knows about
             extra_entries: (real time, text) of memories that are not in the file yet
             is_left_out: whether a memory, by its whole text, is left out
+            is_new: whether a memory, by its real time and its whole text, is returned apart from the others. None if none is
+
+        Returns:
+            All memories but the new ones, and the new ones, the oldest first. Quest updates and heard lines are never among the new ones
         """
         person = SimpleNamespace(name=name, ref_id=ref_id, is_player_character=False)
         legacy_blocks: List[str] = []
@@ -1178,8 +1187,10 @@ class Summaries(Remembering):
         legacy_blocks = [block for block in legacy_blocks if not is_left_out(block)]
         timestamped_blocks = [block for block in timestamped_blocks if not is_left_out(block[1])] + list(extra_entries)
         legacy_blocks, timestamped_blocks = shape_day_stamps(legacy_blocks, timestamped_blocks, show=True, count_days=True, latest_only=False)
-        return build_memory_text(legacy_blocks, timestamped_blocks, dynamic_events, dedupe_legacy=True,
-                                 heard_entries=self.__get_heard_entries(person, world_id, False))
+        new_blocks = sorted((block for block in timestamped_blocks if is_new(*block)), key=lambda block: block[0]) if is_new else []
+        others = build_memory_text(legacy_blocks, timestamped_blocks, dynamic_events, dedupe_legacy=True,
+                                   heard_entries=self.__get_heard_entries(person, world_id, False), left_out=new_blocks)
+        return others, "\n\n".join(strip_story_marks(text) for _, text in new_blocks)
 
     def shorten_memories_if_too_long(self, name: str, path: str, may_save: Callable[[], bool]) -> None:
         """After an entry from a story was added to the memory file at path, as after every summary"""

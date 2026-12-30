@@ -15,13 +15,13 @@ class WorldDefinitions:
     JUDGE_LABEL = "World Stories Judge"
     DEFAULT_PARAMS = {"max_tokens": 32000} # Three long versions, and the model's thinking
     PAGE_DESCRIPTION = """# World Stories
-People in Skyrim live through their own stories, without you. Somebody wants something, somebody else is in the way, and every day or two something happens. Everybody in a story remembers their part of it, so you can hear about it when you talk to them, and what you tell them can change how it goes on."""
+People in Skyrim live through their own stories, without you. Somebody wants something, somebody else is in the way, and every few days something happens. Everybody in a story remembers their part of it, so you can hear about it when you talk to them, and what you tell them can change how it goes on."""
 
     @staticmethod
     def model_note(key: str) -> str:
         """What the World Stories model of this kind does"""
         return ("Invents three versions of every new story and of every step." if key == WorldDefinitions.WRITER_KEY
-                else "Picks the best of the three versions, fixes what doesn't make sense in it, and writes what everybody remembers. Also decides who wants to talk to you and who waits for you.")
+                else "Picks the best of the three versions, fixes what doesn't make sense in it, and writes what everybody remembers. Also decides when the next step happens, who wants to talk to you and who waits for you.")
 
     @staticmethod
     def get_config_values() -> list[ConfigValue]:
@@ -43,12 +43,14 @@ People in Skyrim live through their own stories, without you. Somebody wants som
                            More people give it more choice, but every one adds their whole bio and memories to the request.""", 7, 1, 20, tags=side_by_side),
             ConfigValueInt("world_stories_people_step", "New People Suggested for Each Step", """How many people from the same hold could join in each later step. From 0 to 20.
                            0: only people the story already mentions, or somebody the Writer thinks of itself.""", 4, 0, 20, tags=side_by_side),
-            ConfigValueInt("world_stories_days_shortest", "Shortest Time Between Steps", """In days in the game. The time is drawn at random between the shortest and the longest.
+            ConfigValueInt("world_stories_days_shortest", "Shortest Time Between Steps", """In days in the game. The World Stories Judge picks the day that fits the story, between the shortest and the longest time.
                            0: the next step can happen on the same day.""", 1, 0, NO_UPPER_LIMIT, tags=side_by_side),
             ConfigValueInt("world_stories_days_longest", "Longest Time Between Steps", """In days in the game. Longer times make the stories slower and cheaper, and leave you more time to change them.
-                           If it is below the shortest time, the shortest time counts.""", 2, 0, NO_UPPER_LIMIT, tags=side_by_side),
-            ConfigValueInt("world_stories_days_waits", "Days a Story Waits for You", """If you have to be there for what comes next in a story, or agreed to be, people wait for you at a place. If you don't come within this many days in the game, the story goes on without you.
-                           0: it waits until you come.""", 3, 0, NO_UPPER_LIMIT),
+                           If somebody has agreed to meet you, the story waits for that meeting, but no longer than this after the day its next step was due.
+                           If it is below the shortest time, the shortest time counts.""", 5, 0, NO_UPPER_LIMIT, tags=side_by_side),
+            ConfigValueInt("world_stories_days_waits", "Days a Story Waits for You", """If you have to be there for what comes next in a story, or agreed to be, people wait for you at a place. If you don't come within this many days in the game, the story goes on without you. Each day is 24 hours, from the moment you get the message.
+                           If you agreed on a day, they wait that whole day. If you also agreed on an hour, they wait for 3 hours.
+                           0: it waits until you come.""", 1, 0, NO_UPPER_LIMIT),
             ConfigValueInt("world_stories_pause_minutes", "Pause Between Checks (Real Minutes)", """For players who often skip many days and don't want to pay for every one of them. With 15, at least 15 minutes on your own clock pass before new steps are written. The days you skip in the meantime are checked together afterwards.
                            0: no pause. The buttons below never wait.""", 0, 0, NO_UPPER_LIMIT),
             ConfigValueString("world_stories_want", "People I Want Stories About", """Names, separated by commas. The main person of a new story is drawn from this list, if somebody on it lives in the hold where you are.

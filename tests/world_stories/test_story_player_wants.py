@@ -6,7 +6,7 @@ import pytest
 
 from src.world_stories.story import Story, StoryStep
 from tests.world_events.event_world import WorldWithBoth
-from tests.world_stories.story_world import PLAYER, WORLD_ID, World, section
+from tests.world_stories.story_world import PLAYER, WORLD_ID, World, section, since_last_step
 
 ANNA, BJORN, CARLA, DAGNY, KARI = "Anna Longhair", "Bjorn Oakhand", "Carla Swift", "Dagny Bluecloak", "Kari Hook"
 WHY = "Anna hopes that Dova knows who did it"
@@ -126,8 +126,7 @@ def test_the_next_request_says_who_could_not_find_the_player(world: World):
     is_story_with_wish(world)
     world.day(11)
     line = f"- {ANNA} wanted to talk to {PLAYER}, but could not find {PLAYER}."
-    assert section(world.writer.prompts[1], SINCE).strip() == line
-    assert section(world.judge.prompts[1], "#" + SINCE).strip() == line
+    assert section(world.writer.prompts[1], SINCE).strip() == line == section(world.judge.prompts[1], "#" + SINCE).strip()
     assert world.wanting == [] and world.shown == [] # The judge says anew who wants to
     world.day(12)
     assert all("wanted to talk to" not in prompt for prompt in (world.writer.prompts[2], world.judge.prompts[2])) # Only once
@@ -138,7 +137,8 @@ def test_nothing_is_said_if_nobody_wanted_to_or_everybody_has_talked(world: Worl
     world.talk(ANNA)
     world.day(11)
     world.day(12)
-    assert all("Since the Last Step" not in prompt for prompt in world.writer.prompts + world.judge.prompts)
+    assert all("could not find" not in prompt for prompt in world.writer.prompts + world.judge.prompts)
+    assert list(since_last_step(world.writer.prompts[1])[1]) == [ANNA] and since_last_step(world.writer.prompts[2]) == ([], {})
 
 
 def test_only_one_of_several_has_talked(world: World):
@@ -170,7 +170,7 @@ def test_only_the_newest_step_counts(world: World, wants, expected):
 
 def test_it_stays_after_the_last_step(world: World):
     world.with_story(3)
-    world.writer.status = "goal reached"
+    world.writer.status = "ends"
     world.judge.wants = {ANNA: WHY}
     world.day(13)
     assert world.story.is_over() and world.wanting == [ANNA]
@@ -433,7 +433,7 @@ def test_somebody_with_two_reasons_from_two_stories(world: World):
     world.judge.wants = {ANNA: "the old one"}
     world.with_story()
     world.stories.end_story(WORLD_ID, 1)
-    world.writer.status = "goal reached"
+    world.writer.status = "ends"
     world.day(19)
     assert world.story.is_over()
     world.judge.wants = {ANNA: "the new one"}

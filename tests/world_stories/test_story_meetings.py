@@ -47,22 +47,42 @@ class Thing:
     def GetDistance(self, other): return math.dist(self.position, other.position) if self.cell == other.cell else 1e30
 
 
+class Songs:
+    """The game's quest BardSongs, with its script BardSongsScript. Every song is a scene, and at its end the script begins the next one, unless it was
+    told to stop"""
+    def __init__(self):
+        self.bard: Person | None = None
+        self.scene, self.sung = None, 0
+
+    def play(self, bard: "Person") -> None:
+        self.bard, self.sung = bard, self.sung + 1
+        self.scene = SimpleNamespace(GetOwningQuest=lambda: self, Stop=lambda: self.play(bard))
+
+    def StopAllSongs(self): self.bard = self.scene = None
+
+
 class Person(Thing):
     def __init__(self, name: str, cell: str, position=(1.0, 1.0, 1.0)):
         super().__init__(cell, position)
         self.name, self.reason, self.is_dead, self.follows = name, "", False, False
         self.looks_what_to_do = 0
+        self.is_bard, self.songs = False, None
         self.ids = 0x1A66E, 0x1A670 # Of the character and of this one person
         self.location = self.home = SimpleNamespace(GetName=lambda: self.cell)
 
     def GetDisplayName(self): return self.name
     def IsDead(self): return self.is_dead
+    def GetCurrentScene(self): return self.songs.scene if self.songs and self.songs.bard is self else None
+    def IsInFaction(self, faction): return faction == "bards" and self.is_bard
     def EvaluatePackage(self): self.looks_what_to_do += 1
     def GetActorBase(self): return SimpleNamespace(GetFormID=lambda: self.ids[0])
     def GetFormID(self): return self.ids[1]
     def GetCurrentLocation(self): return self.location
     def GetEditorLocation(self): return self.home
-    def PlaceAtMe(self, form, count, persistent): return Thing(self.cell, self.position)
+    def PlaceAtMe(self, form, count, persistent, disabled=False):
+        thing = Thing(self.cell, self.position)
+        thing.kind, thing.is_disabled = form, disabled
+        return thing
 
 
 class Alias:
@@ -112,8 +132,17 @@ HOLDS = [SimpleNamespace(GetFormID=lambda number=number, hold=hold: int(number, 
 HOLD_LINES = [f"{int(number, 16)}|Fürstentum {hold}" for number, hold in HOLDS_BY_ID.items()]
 
 
+def in_story(name: str, place: str = INN, waiting_id: str = "", day: int | None = None, hour: int | None = None) -> WaitsInGame:
+    """Somebody who waits because of a story, as Mantella says it"""
+    where = NAMES.get(place, place)
+    line = f"Meet {name}" + (f" at {where}" if place else "") + ("" if hour is None else f" at {hour} o'clock")
+    return WaitsInGame(PersonRef(name, "01A66E", "01A670"), place, line, waiting_id, where, "To talk about the farm.", day, hour)
+
+
 class Game:
     """The game around the script. A day begins at midnight, and the first one is the 17th of Last Seed"""
+    mistakes_in_checks: dict[str, str] | None = None # In MantellaActorChecks.psc
+
     def __init__(self, mistakes: dict[str, str] | None = None):
         self.now, self.real = 12 * HOUR, 100.0
         self.calendar = {0x36: 7, 0x37: 17} # GameMonth and GameDay when now is 0
@@ -133,15 +162,17 @@ class Game:
         self.numbers_drawn = itertools.count(7)
         self.texts: dict[int, str] = {}
         self.talking: list[Person] = []
+        self.songs = Songs()
         self.changes = 0 # So often, MantellaListenerScript was told to ask for news again
         self.known: dict[str, Person] = {} # Whom the plugin finds, by their name
+        self.story_meetings: list[str] = [] # The agreed days that still count in Mantella
         self.meetings = load_script("MantellaMeetings", self.found_by_the_script(), mistakes)
         self.meetings.game = self
         self.meetings.PlayerRef = self.player
         self.meetings.mConsts = SimpleNamespace(**{name: value for name, value in vars(comm_consts).items() if name.isupper()}, ACTION_ARG_SOURCE="source", HTTP_ROUTE_MAIN="mantella")
         self.meetings.EventInterface = SimpleNamespace(EVENT_ADVANCED_ACTIONS_PREFIX="Advanced_", EVENT_ACTIONS_PREFIX="Action_", EVENT_CONVERSATION_NPC_ADDED="Added", AddMantellaEvent=self.events.append)
         self.meetings.conversation = SimpleNamespace(
-            IsRunning=lambda: bool(self.talking), IsPlayerInConversation=lambda: self.player in self.talking, repository=SimpleNamespace(HttpPort=4999, storyPlaceHere=""),
+            IsRunning=lambda: bool(self.talking), IsPlayerInConversation=lambda: self.player in self.talking, repository=SimpleNamespace(HttpPort=4999, storyPlaceHere="", hideStoryMessages=False),
             Participants=SimpleNamespace(HasForm=lambda person: person in self.talking), GetActorByName=lambda name: next((p for p in self.talking if p.name == name), None))
         self.meetings.OnInit()
 
@@ -181,10 +212,14 @@ class Game:
             assert len(names) == len(base_ids) == len(ref_ids) > 0
             return Array(self.known.get(name) for name in names)
 
-        def form(number, file): return self.meetings if number == 0x34DF93 else global_variable(number, file) if number in (0x36, 0x37) else object()
+        def form(number, file): return self.meetings if number == 0x34DF93 else global_variable(number, file) if number in (0x36, 0x37) else others.get(number) or object()
+
+        def why_unavailable(person): return "dead" if person.is_dead else person.reason or ("in a scene" if person.GetCurrentScene() else "")
+        others = {0x74A55: self.songs, 0xCF8F9: "bards"}
+        checks = load_script("MantellaActorChecks", {"Game": SimpleNamespace(GetFormFromFile=form), "Utility": SimpleNamespace(Wait=wait)}, self.mistakes_in_checks)
         return {
             "Quest": Quest,
-            "math": math, "Math": SimpleNamespace(Floor=math.floor, LogicalAnd=lambda left, right: left & right),
+            "Math": SimpleNamespace(Floor=math.floor, LogicalAnd=lambda left, right: left & right),
             "Utility": SimpleNamespace(GetCurrentGameTime=lambda: self.now, GetCurrentRealTime=lambda: self.real, Wait=wait, RandomInt=lambda least, most: next(self.numbers_drawn),
                                        CreateStringArray=lambda count: Array([""] * count)),
             "Debug": SimpleNamespace(Notification=self.notes.append),
@@ -198,7 +233,8 @@ class Game:
                                                    FindStandingSpots=spots, ListPlaces=lambda: Array(self.places), FindPeople=find_people,
                                                    SetObjectiveText=lambda quest, line, text: self.texts.__setitem__(line, text)),
             "MantellaListenerScript": SimpleNamespace(FindHolds=lambda: Array(HOLDS)),
-            "MantellaActorChecks": SimpleNamespace(UnavailableReasonInOneCall=lambda person: "dead" if person.is_dead else person.reason, IsActiveFollower=lambda person, repository: person.follows),
+            "MantellaActorChecks": SimpleNamespace(UnavailableReasonInOneCall=why_unavailable, IsActiveFollower=lambda person, repository: person.follows,
+                                                   IsPerforming=checks.IsPerforming, StopPerforming=checks.StopPerforming),
         }
 
     # --- What the player does ---
@@ -242,10 +278,16 @@ class Game:
         self.meetings.OnMeetAt(people[0], self.meetings.conversation, {key: value for key, value in arguments.items() if value is not None})
         self.end_talk()
 
-    def hear(self, *waits: tuple[str, str]) -> list[str]:
-        """Mantella's news: who waits because of a story, and where ('' for nowhere). Returns what the game answers for each of them"""
-        waiting = tuple(WaitsInGame(PersonRef(name, "01A66E", "01A670"), place, f"Meet {name}" + (f" at {NAMES.get(place, place)}" if place else "")) for name, place in waits)
-        self.meetings.TakeStoryPeople(game_messages.write_news({}, GameNews(waiting=waiting)))
+    def hear(self, *waits: tuple[str, str] | WaitsInGame, days: int = 0, called_off: bool = False) -> list[str]:
+        """Mantella's news: who waits because of a story, and where ('' for nowhere). Returns what the game answers for each of them
+
+        Args:
+            days: how many days whoever has no agreed day waits
+            called_off: the meetings that came of an agreed day until now no longer count, such as because their story was deleted
+        """
+        waiting = tuple(one if isinstance(one, WaitsInGame) else in_story(*one) for one in waits)
+        self.story_meetings = ([] if called_off else self.story_meetings) + [one.waiting_id for one in waiting if one.day is not None]
+        self.meetings.TakeStoryPeople(game_messages.write_news({}, GameNews(waiting=waiting, days_waits=days, story_meetings=tuple(self.story_meetings))))
         return self.ask()
 
     def ask(self) -> list[str]:
@@ -343,14 +385,15 @@ def test_the_player_and_strangers_are_not_the_ones_who_wait(game, ysolda):
     assert game.notes == ["Ysolda will meet you at The Bannered Mare today at 8 PM."] and len(game.journal) == 1
 
 
-UNCLEAR = ("at The Bannered Mare: the day or the hour is missing", "The time was not clear")
+UNCLEAR = ("at The Bannered Mare: the day or the hour is not clear", "The time was not clear")
 
 
 @pytest.mark.parametrize("values,note,why", [
     ({"place": "The Winking Skeever", "place_id": "", "place_succeeded": False}, "at The Winking Skeever: there is no building with that name", "There is no building called The Winking Skeever"),
     ({"place": "Old Mod Inn", "place_id": "Gone.esp:000801"}, "at Old Mod Inn: there is no building with that name", "There is no building called Old Mod Inn"), # The mod was removed since Mantella got the list
     ({"place": None, "place_id": "", "place_succeeded": False}, "at that place: there is no building with that name", "There is no building called "),
-    ({"hour": None}, *UNCLEAR), ({"days_from_now": None}, *UNCLEAR), ({"hour": 25}, *UNCLEAR), ({"days_from_now": -1}, *UNCLEAR),
+    ({"hour": -2}, *UNCLEAR), ({"days_from_now": None}, *UNCLEAR), ({"hour": 25}, *UNCLEAR), ({"days_from_now": -1}, *UNCLEAR),
+    ({"days_from_now": None, "hour": None}, *UNCLEAR),
     ({"hour": 10}, "at The Bannered Mare today at 10 AM: that time is already over", "That time is already over")])
 def test_no_meeting_is_agreed_on(game, ysolda, values, note, why):
     """The note says who, where and why. The AI model learns why, so the person can propose something else"""
@@ -406,7 +449,7 @@ def test_the_list_is_sent_and_the_meeting_agreed_on(game, ysolda):
 
 @pytest.mark.parametrize("values,note", [
     ({"place": "Old Mill"}, "at Old Mill: there is no building with that name"), ({"place": None}, "at that place: there is no building with that name"),
-    ({"hour": None}, "at The Bannered Mare: the day or the hour is missing"), ({"hour": 10}, "at The Bannered Mare today at 10 AM: that time is already over")])
+    ({"hour": 30}, "at The Bannered Mare: the day or the hour is not clear"), ({"hour": 10}, "at The Bannered Mare today at 10 AM: that time is already over")])
 def test_the_list_is_sent_but_no_meeting_is_possible(game, ysolda, values, note):
     game.agree(ysolda, **NO_LIST, **values)
     assert game.notes == [f"Ysolda can't meet you {note}."] and game.journal == [] and len(game.sent) == 1
@@ -816,6 +859,72 @@ def test_somebody_who_cannot_come_right_now(game, ysolda, reason):
     assert game.stands(ysolda) and ysolda.moved_to == [(INN, (10.0, 0.0, 0.0))] and game.meetings.next_try is None
 
 
+def bard(game: Game) -> Person:
+    """Mikael, who lives in the inn, has agreed to meet the player there, and the meeting has begun"""
+    mikael = Person("Mikael", INN, (300.0, 0.0, 0.0))
+    mikael.is_bard, mikael.songs = True, game.songs
+    game.agree(mikael)
+    game.wait(8.1)
+    return mikael
+
+
+def test_a_bard_stops_performing_for_a_meeting(game):
+    """Every time the player comes in, the game lets him begin anew"""
+    mikael = bard(game)
+    for _ in range(2):
+        game.songs.play(mikael)
+        game.go(INN)
+        assert game.stands(mikael) and game.songs.bard is None
+        game.try_again()
+        assert game.stands(mikael) and game.meetings.next_try is None
+        game.go("Whiterun")
+
+
+def test_a_bard_begins_to_perform_after_the_player_has_come_in(game):
+    mikael = bard(game)
+    game.go(INN)
+    assert game.stands(mikael)
+    game.songs.play(mikael)
+    game.try_again()
+    assert game.stands(mikael) and game.songs.bard is None and game.meetings.next_try is None
+
+
+def test_a_bard_nobody_waits_for_goes_on(game, ysolda):
+    sven = Person("Sven", INN)
+    sven.is_bard, sven.songs = True, game.songs
+    game.songs.play(sven)
+    game.agree(ysolda)
+    game.wait(8.1)
+    game.go(INN)
+    assert game.stands(ysolda) and game.songs.bard is sven and game.songs.sung == 1 and game.meetings.next_try is None
+
+
+def test_a_bard_in_a_scene_of_a_quest_is_not_disturbed(game):
+    mikael = bard(game)
+    scene = SimpleNamespace(GetOwningQuest=lambda: "a quest", Stop=lambda: pytest.fail("The scene was stopped"))
+    mikael.GetCurrentScene = lambda: scene
+    game.go(INN)
+    game.try_again()
+    assert not game.stands(mikael)
+    mikael.GetCurrentScene = lambda: None
+    game.try_again()
+    assert game.stands(mikael)
+
+
+@pytest.mark.parametrize("script, right, wrong, test", [
+    ("checks", "songs.StopAllSongs()", "npc.GetCurrentScene().Stop()", test_a_bard_stops_performing_for_a_meeting),
+    ("meetings", "MantellaActorChecks.StopPerforming(person, waitsUntilOver = true) ; A bard's song\n        reason = MantellaActorChecks.UnavailableReasonInOneCall(person)", "true\n        reason = \"\"", test_a_bard_in_a_scene_of_a_quest_is_not_disturbed),
+    ("meetings", 'reason == "in a scene" && MantellaActorChecks', 'reason == "" && MantellaActorChecks', test_a_bard_stops_performing_for_a_meeting),
+    ("meetings", "< _arrivedAt + 8.0 && IsBard(person)", "< _arrivedAt", test_a_bard_begins_to_perform_after_the_player_has_come_in),
+])
+def test_a_mistake_about_bards_is_noticed(monkeypatch, script, right, wrong, test):
+    if script == "checks":
+        monkeypatch.setattr(Game, "mistakes_in_checks", {right: wrong})
+    game = Game({right: wrong} if script == "meetings" else None)
+    with pytest.raises((AssertionError, pytest.fail.Exception)):
+        test(game)
+
+
 def test_it_is_not_the_players_fault(game, ysolda):
     game.agree(ysolda)
     game.wait(8.1)
@@ -1198,8 +1307,8 @@ def test_mantella_hears_about_each_meeting(game, ysolda):
     game.agree(mikael, days_from_now=2, place="Jorrvaskr", place_id=JORRVASKR, reason=None)
     assert game.changes == 2
     by_ysolda = PersonRef.of("Ysolda", "00013BAE", "FE001802")
-    assert game.agreed == [Meeting(by_ysolda, "The Bannered Mare", "To sell | buy a mammoth tusk.", was_missed=False),
-                           Meeting(PersonRef.of("Mikael", "0001A66E", "0001A670"), "Jorrvaskr", "", was_missed=False)]
+    assert game.agreed == [Meeting(by_ysolda, "The Bannered Mare", "To sell | buy a mammoth tusk.", was_missed=False, day=0),
+                           Meeting(PersonRef.of("Mikael", "0001A66E", "0001A670"), "Jorrvaskr", "", was_missed=False, day=2)]
     game.wait(12)
     assert game.changes == 3 and [(meeting.person.name, meeting.was_missed) for meeting in game.agreed] == [("Ysolda", True), ("Mikael", False)]
     game.talk(ysolda) # Now she has told the player
@@ -1279,6 +1388,333 @@ def test_a_save_without_anybody_who_waits(game):
     assert game.place_here == "" and game.request() == {} and not game.meetings.menus
 
 
+def test_a_save_from_before_they_agreed_on_a_day(game, jon, ysolda):
+    """It has people who wait and a meeting, without the lists of today"""
+    game.agree(ysolda)
+    game.meetings._storyWaits = Array()
+    game.meetings._areAllDay = Array()
+    game.meetings._waitIds = Array()
+    game.meetings.OnGameLoaded()
+    assert game.journal == ["Meet Jon at The Bannered Mare", "Meet Ysolda at The Bannered Mare on the 17th of Last Seed at 8 PM"]
+    assert game.hear(in_story("Jon", INN, "1|2|1|0"), days=1) == ["brought"] and len(game.journal) == 2
+    game.wait(24.1) # His time begins with the first news that say how long
+    assert game.ask() == ["over"]
+
+
+# --- Without an hour ---
+
+def test_a_meeting_without_an_hour(game, ysolda):
+    """She is there the whole day, and no text names an hour"""
+    game.agree(ysolda, days_from_now=1, hour=None)
+    assert game.notes == ["Ysolda will meet you at The Bannered Mare tomorrow."] and game.events == ["Ysolda will meet Ado at The Bannered Mare tomorrow."]
+    assert game.journal == ["Meet Ysolda at The Bannered Mare on the 18th of Last Seed"] and [meeting.day for meeting in game.agreed] == [1]
+    game.wait(11.9)
+    game.go(INN)
+    assert not game.stands(ysolda)
+    game.wait(0.2) # Midnight
+    assert game.stands(ysolda)
+    game.go("Whiterun")
+    game.wait(23.7)
+    game.go(INN)
+    assert game.stands(ysolda) and "meet here now" in game.talk(ysolda)[0]
+
+
+def test_a_meeting_today_without_an_hour(game, ysolda):
+    game.agree(ysolda, hour=None)
+    assert game.notes == ["Ysolda will meet you at The Bannered Mare today."]
+    game.go(INN)
+    assert game.stands(ysolda) # From now on
+    game.go("Whiterun")
+    game.wait(12.1)
+    assert game.notes[-1] == "Ysolda waited for you at The Bannered Mare." and game.agreed[0].was_missed and game.agreed[0].day == 0
+
+
+def test_a_meeting_without_an_hour_after_loading_a_save(game, ysolda):
+    game.agree(ysolda, days_from_now=2, hour=None)
+    game.texts.clear()
+    game.meetings.OnGameLoaded()
+    assert game.journal == ["Meet Ysolda at The Bannered Mare on the 19th of Last Seed"]
+
+
+def test_an_hour_is_agreed_on_later(game, ysolda):
+    game.agree(ysolda, days_from_now=1, hour=None)
+    game.agree(ysolda, days_from_now=1)
+    assert game.journal == ["Meet Ysolda at The Bannered Mare on the 18th of Last Seed at 8 PM"]
+
+
+# --- How long somebody waits because of a story ---
+
+WAITING = "7|2|1|0" # Mantella's name for it
+
+
+def begins_to_wait(game: Game, days: int = 1, at_hour: float = 12, **values) -> Person:
+    """Jon, who has no agreed day. Without a place, he stays in Whiterun"""
+    game.now = at_hour * HOUR
+    jon = game.known["Jon"] = Person("Jon", "Whiterun", (5.0, 6.0, 7.0))
+    game.hear(in_story("Jon", waiting_id=WAITING, **values), days=days)
+    assert game.changes == 0 and len(game.journal) == 1
+    return jon
+
+
+@pytest.mark.parametrize("place", [INN, ""])
+@pytest.mark.parametrize("days, at_hour", [(1, 8), (1, 22), (3, 12), (3, 23.9)])
+def test_a_day_has_24_hours(game, place, days, at_hour):
+    """From the moment the game hears of it, in the morning or late in the evening"""
+    begins_to_wait(game, days, at_hour, place=place)
+    game.wait(24 * days - 0.1)
+    waits = game.ask()
+    assert waits != ["over"] and game.changes == 0
+    game.wait(0.2)
+    assert game.changes == 1 and game.ask() == ["over"] and len(game.journal) == 1 # Mantella ends it
+    assert game.hear() == [] and game.journal == [] and game.notes == [] and game.changes == 1
+
+
+def test_no_limit(game):
+    begins_to_wait(game, days=0)
+    game.wait(24 * 200)
+    assert game.ask() == ["brought"] and game.changes == 0
+
+
+def test_the_time_goes_on_after_loading_a_save(game):
+    begins_to_wait(game)
+    game.wait(20)
+    game.meetings.OnGameLoaded()
+    assert game.hear(in_story("Jon", waiting_id=WAITING), days=1) == ["brought"]
+    game.wait(4.1)
+    assert game.ask() == ["over"]
+
+
+def test_the_time_goes_on_with_other_news(game):
+    """Somebody else has begun to wait as well, or the text has changed. And the setting only counts for whoever begins to wait"""
+    begins_to_wait(game)
+    game.known["Ysolda"] = Person("Ysolda", "Whiterun")
+    game.wait(20)
+    assert game.hear(in_story("Jon", JORRVASKR, WAITING), in_story("Ysolda", waiting_id="8|1|1|0"), days=3) == ["brought", "brought"]
+    assert game.journal == ["Meet Jon at Jorrvaskr", "Meet Ysolda at The Bannered Mare"]
+    game.wait(4.1)
+    assert game.ask() == ["over", "brought"]
+
+
+def test_they_wait_again(game):
+    """At the same place, after a talk. Their time begins anew"""
+    begins_to_wait(game)
+    game.wait(20)
+    assert game.hear(in_story("Jon", waiting_id="7|2|2|1"), days=1) == ["brought"]
+    game.wait(20)
+    assert game.ask() == ["brought"]
+    game.wait(4.1)
+    assert game.ask() == ["over"]
+
+
+def test_the_time_runs_out_while_the_player_is_with_them(game):
+    """They stay until the player leaves, as at a meeting"""
+    jon = begins_to_wait(game)
+    game.wait(23)
+    game.go(INN)
+    assert game.stands(jon)
+    game.wait(2)
+    assert game.ask() == ["brought"] and game.changes == 0 and game.stands(jon)
+    game.go("Whiterun")
+    assert game.changes == 1 and game.ask() == ["over"] and not game.stands(jon)
+
+
+def test_nobody_is_brought_after_their_time(game):
+    """Also if Mantella is closed and can't end it"""
+    jon = begins_to_wait(game)
+    game.wait(24.1)
+    game.go(INN)
+    assert not game.stands(jon) and jon.moved_to == [] and game.place_here == ""
+
+
+def test_two_people_have_waited_long_enough(game):
+    """Mantella is told once"""
+    game.known = {name: Person(name, "Whiterun") for name in ("Jon", "Ysolda")}
+    game.hear(in_story("Jon", waiting_id=WAITING), in_story("Ysolda", "", WAITING), days=1)
+    game.wait(24.1)
+    assert game.changes == 1 and game.ask() == ["over", "over"]
+
+
+def test_an_older_mantella(game):
+    """It says neither how long nor on which day, and ends the waiting itself"""
+    game.known["Jon"] = Person("Jon", "Whiterun")
+    news = game_messages.write_news({}, GameNews(waiting=(in_story("Jon", waiting_id=WAITING),), days_waits=1))
+    for key in (comm_consts.KEY_WORLDSTORIES_WAITIDS, comm_consts.KEY_WORLDSTORIES_WAITPLACENAMES, comm_consts.KEY_WORLDSTORIES_WAITREASONS,
+                comm_consts.KEY_WORLDSTORIES_WAITDAYS, comm_consts.KEY_WORLDSTORIES_WAITHOURS, comm_consts.KEY_WORLDSTORIES_DAYSWAITS):
+        del news[key]
+    game.meetings.TakeStoryPeople(news)
+    assert game.ask() == ["brought"] and game.journal == ["Meet Jon at The Bannered Mare"]
+    game.wait(24 * 9)
+    assert game.ask() == ["brought"] and game.changes == 0
+
+
+# --- On an agreed day because of a story ---
+
+def on_agreed_day(game: Game, hour: int | None = 20, now: float = 9, place: str = INN, day: int = 0) -> Person:
+    """The day has begun, and Mantella says that Jon has agreed on it"""
+    game.now = now * HOUR
+    jon = game.known["Jon"] = Person("Jon", "Whiterun", (5.0, 6.0, 7.0))
+    game.hear(in_story("Jon", place, WAITING, day, hour), days=1)
+    return jon
+
+
+def test_an_agreed_day_is_a_meeting(game):
+    jon = on_agreed_day(game)
+    assert game.notes == ["Jon will meet you at The Bannered Mare today at 8 PM."] and game.journal == ["Meet Jon at The Bannered Mare on the 17th of Last Seed at 8 PM"]
+    assert game.agreed == [Meeting(PersonRef.of("Jon", "0001A66E", "0001A670"), "The Bannered Mare", "To talk about the farm.", day=0)]
+    game.go(INN)
+    assert not game.stands(jon) # Too early
+    game.go("Whiterun")
+    game.wait(11.5)
+    game.go(INN)
+    assert game.stands(jon) and game.talk(jon) == ["Jon and Ado meet here now, as they had agreed. Jon was waiting for Ado. Reason: To talk about the farm."]
+    game.hear() # Since the meeting is in the game, Mantella's news no longer name him
+    assert game.journal == [] and game.agreed == []
+
+
+def test_an_agreed_day_without_an_hour(game):
+    jon = on_agreed_day(game, hour=None)
+    assert game.notes == ["Jon will meet you at The Bannered Mare today."] and game.journal == ["Meet Jon at The Bannered Mare on the 17th of Last Seed"]
+    game.wait(14.9)
+    game.go(INN)
+    assert game.stands(jon)
+
+
+def test_the_player_misses_the_agreed_day(game):
+    on_agreed_day(game)
+    game.wait(14.1)
+    assert game.notes[-1] == "Jon waited for you at The Bannered Mare." and game.agreed[0].was_missed and game.changes == 1
+    for _ in range(2): # Mantella has not ended it yet
+        assert game.ask() == ["brought"] and game.journal == [] and len(game.notes) == 2
+    game.hear(in_story("Jon", INN, "7|2|2|1"), days=1) # He waits again, as Mantella knows
+    assert game.journal == ["Meet Jon at The Bannered Mare"] and game.agreed == []
+
+
+def test_the_same_news_open_the_meeting_once(game):
+    on_agreed_day(game)
+    for _ in range(3):
+        assert game.ask() == ["brought"]
+    assert game.hear() == [] and len(game.journal) == 1 and len(game.notes) == 1 and game.meetings.lines_shown == 1 # The story no longer waits, but the meeting does
+
+
+@pytest.mark.parametrize("now, until", [(20.5, 23.5), (22.9, 25.9)])
+def test_the_agreed_hour_has_just_begun(game, now, until):
+    """The player gets the message late, and still has three hours"""
+    on_agreed_day(game, now=now)
+    assert game.notes == [f"Jon will meet you at The Bannered Mare today at {round(now) - 12} PM."] or now == 20.5
+    game.wait(until - now - 0.1)
+    assert not game.agreed[0].was_missed
+    game.wait(0.2)
+    assert game.agreed[0].was_missed
+
+
+@pytest.mark.parametrize("hour, now", [(8, 11.5), (0, 3), (None, 24.5)])
+def test_the_agreed_time_is_over(game, hour, now):
+    """Nobody was sent to the place then, so he waits as if they had not agreed on a day"""
+    on_agreed_day(game, hour, now)
+    assert game.agreed == [] and game.notes == [] and len(game.journal) == 1
+    game.wait(23.9)
+    assert game.ask() == ["brought"]
+    game.wait(0.2)
+    assert game.ask() == ["over"]
+
+
+@pytest.mark.parametrize("hour, over", [(20, 23), (None, 24), (24, 27)])
+@pytest.mark.parametrize("place", ["", "Gone.esp:000801"])
+def test_an_agreed_day_without_a_building(game, hour, over, place):
+    """He waits where he is, and the game counts the time"""
+    jon = on_agreed_day(game, hour, place=place)
+    assert game.ask() == ["at|Whiterun"] and game.agreed == [] and game.notes == [] and not game.meetings.menus
+    assert game.meetings.aliases[25].reference is jon
+    game.wait(over - 9 - 0.1)
+    assert game.ask() == ["at|Whiterun"] and game.changes == 0
+    game.wait(0.2)
+    assert game.changes == 1 and game.ask() == ["over"] and jon.moved_to == []
+
+
+def test_mantella_knows_the_building_after_all(game):
+    """It has read in the answer where he is. The time they have agreed on still counts"""
+    jon = on_agreed_day(game, place="")
+    jon.cell = JORRVASKR
+    assert game.ask() == ["at|Jorrvaskr"]
+    game.hear(in_story("Jon", JORRVASKR, WAITING, 0, 20), days=1)
+    assert game.notes == ["Jon will meet you at Jorrvaskr today at 8 PM."] and game.agreed[0].place == "Jorrvaskr" and len(game.journal) == 1
+
+
+def test_the_agreed_day_of_somebody_the_game_finds_later(game):
+    assert game.hear(in_story("Jon", INN, WAITING, 0, 20), days=1) == ["missing"] and game.notes == []
+    game.known["Jon"] = Person("Jon", "Whiterun")
+    assert game.ask() == ["brought"] and game.notes == ["Jon will meet you at The Bannered Mare today at 8 PM."]
+
+
+def test_the_note_belongs_to_the_story_messages(game):
+    game.meetings.conversation.repository.hideStoryMessages = True
+    on_agreed_day(game)
+    assert game.notes == [] and len(game.journal) == 1
+
+
+def test_another_meeting_comes_first(game):
+    """They have agreed on it with MeetAt. Mantella hears of it with the same request"""
+    game.known["Jon"] = jon = Person("Jon", "Whiterun")
+    game.agree(jon, days_from_now=3)
+    assert game.hear(in_story("Jon", JORRVASKR, WAITING, 0, 20), days=1) == ["brought"]
+    assert len(game.journal) == 1 and [meeting.day for meeting in game.agreed] == [3]
+
+
+def test_no_room_on_an_agreed_day(game):
+    for i in range(12):
+        game.agree(Person(f"Guard {i}", "Whiterun"), days_from_now=i + 1)
+    game.known["Jon"] = Person("Jon", "Whiterun")
+    assert game.hear(in_story("Jon", INN, WAITING, 0, 20), days=1) == ["missing"] and len(game.journal) == 12
+
+
+def test_an_agreed_day_is_called_off(game):
+    """The meeting from MeetAt stays, and so does the one of another story"""
+    on_agreed_day(game)
+    ysolda = game.known["Ysolda"] = Person("Ysolda", "Whiterun")
+    game.known["Idolaf"] = Person("Idolaf", "Whiterun")
+    game.agree(ysolda, days_from_now=3)
+    game.hear(in_story("Idolaf", JORRVASKR, "8|1|1|0", 0, 21), called_off=True)
+    assert len(game.journal) == 2 and not any("Jon" in line for line in game.journal) and game.meetings.IsStoryExpectingPlayer()
+    game.hear(called_off=True)
+    assert len(game.journal) == 1 and "Ysolda" in game.journal[0] and not game.meetings.IsStoryExpectingPlayer()
+    game.wait(14.1)
+    assert len(game.notes) == 3 and not any("waited" in note for note in game.notes)
+
+
+def test_a_missed_agreed_day_is_called_off(game):
+    """Jon no longer says that he waited"""
+    jon = on_agreed_day(game)
+    game.wait(14.1)
+    game.hear()
+    assert game.agreed[0].was_missed
+    game.hear(called_off=True)
+    assert game.agreed == [] and game.talk(jon) == []
+
+
+@pytest.mark.parametrize("right, wrong, test", [
+    ("return now + _daysToWait", "return Math.Floor(now) + _daysToWait", lambda game: test_a_day_has_24_hours(game, INN, 1, 22)),
+    ("return now + _daysToWait", "return 0.0", lambda game: test_a_day_has_24_hours(game, INN, 1, 8)),
+    ("then <= now || _places[i] == \"\"", "then <= now && _places[i] != \"\"", lambda game: test_an_agreed_day_without_a_building(game, 20, 23, "")),
+    ("begins = _begins[i]\n        ends = _ends[i]", "ends = now + 1.0", test_the_time_goes_on_with_other_news),
+    ("if IsTimeOver(i) && !_areStanding[i]", "if IsTimeOver(i)", test_the_time_runs_out_while_the_player_is_with_them),
+    ("if hasWaitedLongEnough", "if false", test_two_people_have_waited_long_enough),
+    ("&& _storyWaits[i] == waitId ; They", "&& _storyLines[i] == line ; They", test_they_wait_again),
+    ("_agreements[i] == MISSED() && waitId != \"\"", "_agreements[i] == MISSED() && waitId == \"\"", test_the_player_misses_the_agreed_day),
+    ("elseIf begins < now\n        return now", "", lambda game: test_the_agreed_hour_has_just_begun(game, 20.5, 23.5)),
+    ("if ends <= now\n        return 0.0", "if ends <= now\n        return now", lambda game: test_the_agreed_time_is_over(game, 8, 11.5)),
+    ("float ends = begins + 1.0", "float ends = begins + 0.125", lambda game: test_a_meeting_without_an_hour(game, Person("Ysolda", "Whiterun"))),
+    ("days[next] = \"\" + Math.Floor(_begins[i])", "days[next] = \"0\"", test_another_meeting_comes_first),
+    ("return text as int", "return 0", test_an_agreed_day_is_a_meeting),
+    ("elseIf _people[i] && IsCalledOffByStory(i)", "elseIf false", test_an_agreed_day_is_called_off),
+    ("|| IsFromStory(i) || _storyWaits[i] == \"\"", "|| IsFromStory(i)", test_an_agreed_day_is_called_off),
+    ("|| _storyMeetings.Find(_storyWaits[i]) < 0", "|| true", test_the_player_misses_the_agreed_day),
+    ("_agreements[i] == NOTHING() || IsFromStory(i)", "_agreements[i] != AGREED() || IsFromStory(i)", test_a_missed_agreed_day_is_called_off),
+])
+def test_a_mistake_is_noticed(right, wrong, test):
+    with pytest.raises((AssertionError, IndexError)): # Such as if there is no meeting to look at
+        test(Game({right: wrong}))
+
+
 # --- The test in the game (MantellaMeetTest.psc), played here first ---
 
 ORGNARS_INN = "Skyrim.esm:0133C6"
@@ -1302,7 +1738,7 @@ class Rehearsal(Game):
         for person in (self.orgnar, self.hulda):
             person.Is3DLoaded = lambda person=person: person.cell == self.player.cell
             person.IsInLocation = lambda location, person=person: person.cell == location
-            person.GetCurrentScene = lambda person=person: SimpleNamespace(Stop=lambda: setattr(person, "reason", "")) if person.reason == "in a scene" else None
+            person.GetCurrentScene = lambda person=person: SimpleNamespace(Stop=lambda: setattr(person, "reason", ""), GetOwningQuest=lambda: None) if person.reason == "in a scene" else None
         self.known = {"Orgnar": self.orgnar, "Hulda": self.hulda}
         self.asked_for: set[tuple] = set() # Whom the test had the plugin look for: name and IDs
         self.repository = self.meetings.conversation.repository
@@ -1412,7 +1848,7 @@ HIDE_LINE = "SetObjectiveDisplayed(FIRST_LINE() + i, false)"
 
 @pytest.mark.parametrize("right,wrong,failed", [
     ("SetObjectiveDisplayed(FIRST_LINE() + i, true, true)", "SetActive(true)", ["agreed", "still-agreed", "after-load", "called-off"]),
-    ("now >= _begins[i] && ", "", ["too-early"]),
+    ("!= \"\" && Utility.GetCurrentGameTime() >= _begins[i] && ", "!= \"\" && ", ["too-early"]),
     ("RegisterForSingleUpdateGameTime((next - now) * 24.0 + 0.02)", "UnregisterForUpdateGameTime()", ["comes-in", "missed"]),
     ("_wereBrought[i] = person.GetParentCell() != innerDoor.GetParentCell()", "_wereBrought[i] = person.GetParentCell() != innerDoor.GetParentCell()\nif !_wereBrought[i]\nreturn\nendIf", ["lives-there", "next-to-each-other", "lives-there-again"]),
     ("int first = others * 4", "int first = 0", ["next-to-each-other"]),
@@ -1421,7 +1857,7 @@ HIDE_LINE = "SetObjectiveDisplayed(FIRST_LINE() + i, false)"
     ("_wereBrought[i] = false\n    person.EvaluatePackage()", "_agreements[i] = NOTHING()", ["still-agreed", "again", "missed"]),
     ("Function Listen()", "Function Listen()\nCloseAll()", ["after-load", "missed"]),
     ("_agreements[i] = MISSED()", "_agreements[i] = NOTHING()", ["missed"]),
-    ("&& now >= _ends[i]", "&& now >= _ends[i] + 1.0", ["missed", "over"]),
+    ("Utility.GetCurrentGameTime() >= _ends[i]", "Utility.GetCurrentGameTime() >= _ends[i] + 1.0", ["missed", "over"]),
     (HIDE_LINE, "SetActive(true)", ["missed", "called-off", "all-closed"]),
     ("Close(i)\n        Debug.Notification(text)", "CloseAll()\n        Debug.Notification(text)", ["called-off"]),
     ("Event OnCancelTravel(Form speaker)", "Event OnCancelTravel(Form speaker)\nreturn", ["called-off"]),
@@ -1452,7 +1888,7 @@ def test_the_short_test_in_the_game_passes(reason):
     ('return "missing"', 'return "brought"', ["answers"]),
     ('answer = "at|" + PlaceNameOf(person)', 'answer = "at|"', ["answers"]),
     ("SetObjectiveDisplayed(FIRST_LINE() + i, true, true)", "SetActive(true)", ["lines", "stays"]),
-    ("&& _places[i] != \"\"", "", ["not-moved"]),
+    ("elseIf _places[i] != \"\" && ", "elseIf ", ["not-moved"]),
     ("conversation.repository.storyPlaceHere = placeHere\n    if", "if", ["all-back"]),
     ("RegisterForSingleUpdate(0.1)", "SetActive(true)", ["waits-at-once"]),
     ("(!people || people.Find(_people[i]) < 0)", "false", ["stays", "nobody"]),
@@ -1532,4 +1968,4 @@ def test_the_aliases_and_lines_are_those_the_script_uses(game):
 def test_the_action_fits_the_script():
     with open(os.path.join(os.path.dirname(__file__), "..", "..", "data", "actions", "meet_at.json"), encoding="utf-8") as f:
         action = json.load(f)
-    assert action["identifier"] == comm_consts.ACTION_NPC_MEETAT and list(action["parameters"]) == action["required"]
+    assert action["identifier"] == comm_consts.ACTION_NPC_MEETAT and [name for name in action["parameters"] if name != "hour"] == action["required"]

@@ -1,9 +1,10 @@
 """What the World tab shows about events: the rows of its tables and its short texts. Nothing here knows about Gradio"""
+from src.ui.world_stories_rows import NO_TAG, drive_name, drive_text
 from src.world_events.event import Event
 from src.world_stories.story import GONE, OtherPerson
 from src.world_stories.story_people import HOLD_NAMES
 
-EVENT_HEADERS = ["Event", "Day", "Main person", "Other people", "Drive", "Tag", "Where", "How it ended"]
+EVENT_HEADERS = ["Event", "Day", "Main person", "Other people", "Drive", "Tag", "Where", "Status"]
 FORM_LABELS = {
     "title": "Title", "just_happened": "What has just happened", "goal": "Goal", "reason": "Reason", "loses_if_fails": "What they lose if they fail",
     "obstacle": "What makes it hard", "why_no_easy_way_out": "Why there is no easy way out",
@@ -11,12 +12,14 @@ FORM_LABELS = {
 OTHER_LABELS = {"wants": "What {name} wants", "part_in_story": "The part of {name}"}
 
 
-def ending_text(event: Event) -> str:
-    return "Has not happened yet" if event.is_waiting else event.status[:1].upper() + event.status[1:]
+def status_text(event: Event) -> str:
+    return "Has not happened yet" if event.is_waiting else "Has happened"
 
 
 def tag_text(event: Event) -> str:
     """The tag by which the suggested people were picked: one they share with the main person, or else that of the whole hold"""
+    if not event.may_others_join:
+        return NO_TAG
     return "Not known" if event.tag is None else event.tag or f"{event.hold} (whole hold)"
 
 
@@ -25,7 +28,7 @@ def others_text(event: Event) -> str:
 
 
 def event_rows(events: list[Event]) -> list[list[str]]:
-    return [[event.title, f"Day {event.day}", event.main.name, others_text(event), event.drive.name, tag_text(event), HOLD_NAMES.get(event.hold, "Not known"), ending_text(event)]
+    return [[event.title, f"Day {event.day}", event.main.name, others_text(event), drive_name(event), tag_text(event), HOLD_NAMES.get(event.hold, "Not known"), status_text(event)]
             for event in events]
 
 
@@ -55,5 +58,4 @@ def memory_rows(event: Event) -> list[list[str]]:
 
 
 def event_header(event: Event) -> str:
-    drive = f"{event.drive.name}: {event.drive.sentence}"
-    return f"### {event.title}\n**Day {event.day}: {ending_text(event)}**\n\n**Main person:** {event.main.name} · **Others:** {others_text(event)} · **Drive:** {drive}"
+    return f"### {event.title}\n**Day {event.day}: {status_text(event)}**\n\n**Main person:** {event.main.name} · **Others:** {others_text(event)} · {drive_text(event)}"

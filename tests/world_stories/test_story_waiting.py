@@ -8,7 +8,7 @@ from src.world_stories.game_news import IS_AT, MISSING, GameNews, NewsRequest, w
 from src.world_stories.places import Places
 from src.world_stories.story import MEETING_INSTEAD, MISSED, NOT_COME, NOT_POSSIBLE, PERSON_GONE, SKIPPED, TALKED, TRAVELS, Meeting, Story, StoryStep, WaitsForPlayer
 from src.world_stories.story_waiting import WaitingAnswer, read_waiting
-from tests.world_stories.story_world import FLAGON, HOLD_IDS, MARE, PLACES, PLAYER, WORLD_ID, World, names_in, section
+from tests.world_stories.story_world import FLAGON, HOLD_IDS, MARE, PLACES, PLAYER, WORLD_ID, World, names_in, section, since_last_step
 from tests.world_stories.test_story_player_wants import NOBODY
 
 ANNA, BJORN, CARLA, DAGNY, FREYA, KARI = "Anna Longhair", "Bjorn Oakhand", "Carla Swift", "Dagny Bluecloak", "Freya Stone", "Kari Hook"
@@ -18,11 +18,10 @@ IN_VAIN = f"{ANNA} waited for {PLAYER} {AT_THE_MARE}, but {PLAYER} did not show 
 SINCE = "## Since the Last Step"
 
 
-def waits_next(world: World, *names: str, reason: str = WHY, place: str | None = "The Bannered Mare") -> None:
-    """The next time Mantella asks, these people wait"""
+def waits_next(world: World, *names: str, reason: str = WHY, place: str | None = "The Bannered Mare", day: object = None, hour: object = None) -> None:
+    """The next time Mantella asks, these people wait, or have agreed on this day and hour"""
     def change(data):
-        data["waits_for_player"] = [{"name": name, "reason": reason} for name in names]
-        data["waiting_place"] = place
+        data["waits_for_player"] = [{"name": name, "reason": reason, "meeting_day": day, "meeting_hour": hour, "waiting_place": place} for name in names]
     world.judge.waiting.answer_next(change)
 
 
@@ -34,7 +33,7 @@ def of_step(world: World, step: int = 0) -> list[WaitsForPlayer]:
 def is_ended(world: World, *waiting: str, wants: dict[str, str] | None = None, reason: str = WHY, place: str | None = "The Bannered Mare") -> Story:
     """The story ends with step 4 on Day 13, and then these people wait"""
     world.with_story(3)
-    world.writer.status, world.judge.wants = "goal reached", wants or {}
+    world.writer.status, world.judge.wants = "ends", wants or {}
     world.judge.waiting.answer_next(None) # Before the step
     waits_next(world, *waiting, reason=reason, place=place)
     world.day(13)
@@ -69,13 +68,13 @@ def test_what_the_question_says(world: World):
     world.with_story(2)
     world.day(12)
     first, second = world.questions
-    assert "on Day 11" in first and "on Day 12" in second and "Its last step has just happened" not in second
+    assert "- Today is Day 11." in first and "- Today is Day 12." in second and "Today is Day 12\"" in second and "The story has already ended" not in second
     assert f"### {ANNA}" in second and f"### {BJORN}" in second and "{" not in second.split("Fill in this form")[0].split("## The Story")[0]
     steps = section(second, "## What Has Happened So Far")
     assert "Step 1, Day 10" in steps and "Step 2, Day 11" in steps
     places = section(second, f"## Places Where Somebody Can Wait for {PLAYER}")
     assert "- The Bannered Mare" in places and "- Sleeping Giant Inn" in places and "Ragged Flagon" not in places # Only those in the hold of the story
-    assert f"wait for {PLAYER} because {PLAYER} has to be present" in second and "{player_name}" not in second
+    assert f"{PLAYER} must be present for the next step of the story." in second and "{player_name}" not in second and "{this_day}" not in second
 
 
 def test_somebody_who_can_not_be_there_is_not_in_the_question(world: World):
@@ -101,7 +100,7 @@ def test_the_second_step_on_the_day_of_the_first(world: World):
     world.config.world_stories_at_once = 1
     world.judge.waiting.good_answer = lambda prompt: {"waits_for_player": [{"name": next(line[4:] for line in prompt.splitlines() if line.startswith("### ")), "reason": WHY}]}
     world.day(10)
-    assert len(world.story.steps) == 1 and len(world.questions) == 1 and world.story.open_waiting()
+    assert len(world.story.steps) == 1 and len(world.questions) == 1 and world.story.open_waitings()
 
 
 @pytest.mark.parametrize("button", ["next", "again", "to the end"])
@@ -195,13 +194,35 @@ def test_an_answer_without_the_fields(world: World):
     ([{"name": "anna longhair", "reason": " Two\n lines "}], {ANNA: "Two lines"}), ([{"name": "Anna", "reason": WHY}], {ANNA: WHY}),
     ([{"name": BJORN, "reason": "b"}, {"name": ANNA, "reason": "a"}], {BJORN: "b", ANNA: "a"}), ([{"name": ANNA, "reason": "a"}, {"name": "", "reason": "x"}], {ANNA: "a"})])
 def test_the_names_and_reasons(value, expected):
-    answer, problems = read_waiting({"waits_for_player": value, "waiting_place": " The\nBannered  Mare "}, [ANNA, BJORN, CARLA], PLAYER)
-    assert answer == WaitingAnswer(expected, "The Bannered Mare") and list(answer.reasons) == list(expected) and not problems
+    answer, problems = read_waiting({"waits_for_player": value}, [ANNA, BJORN, CARLA], PLAYER)
+    assert answer is not None and not problems and [(name, entry.reason) for name, entry in answer.items()] == list(expected.items())
+
+
+def answer_for_anna(**fields: object) -> WaitingAnswer:
+    answer, problems = read_waiting({"waits_for_player": [{"name": ANNA, "reason": WHY, **fields}]}, [ANNA, BJORN], PLAYER)
+    assert answer is not None and not problems
+    return answer[ANNA]
 
 
 @pytest.mark.parametrize("place", [None, "", "null", "none", "None.", [], {}])
 def test_an_answer_without_a_place(place):
-    assert read_waiting({"waits_for_player": [ANNA], "waiting_place": place}, [ANNA], PLAYER)[0] == WaitingAnswer({ANNA: ""}, "")
+    assert answer_for_anna(waiting_place=place) == answer_for_anna() == WaitingAnswer(WHY)
+
+
+@pytest.mark.parametrize("day,expected", [(54, 54), ("54", 54), ("Day 54", 54), (54.0, 54), (None, None), ("null", None), ("", None), ("tomorrow", None), ([], None), ({}, None)])
+def test_how_the_day_is_read(day, expected):
+    """A day that can't be read counts like none, and the answer is not rejected"""
+    assert answer_for_anna(meeting_day=day, how_the_day_was_counted=["They talked", 3]).day == expected
+
+
+@pytest.mark.parametrize("hour,expected", [(20, 20), ("20", 20), ("20:00", 20), ("8 PM", 20), ("8 a.m.", 8), ("12 AM", 0), ("12 PM", 12), (0, 0), (24, 24), (20.0, 20),
+                                           (25, None), (99, None), (None, None), ("null", None), ("evening", None), ([], None)])
+def test_how_the_hour_is_read(hour, expected):
+    assert answer_for_anna(meeting_day=54, meeting_hour=hour).hour == expected
+
+
+def test_an_hour_without_a_day_says_nothing():
+    assert answer_for_anna(meeting_hour=20) == WaitingAnswer(WHY)
 
 
 @pytest.mark.parametrize("name", ["Ulfric Stormcloak", PLAYER, KARI])
@@ -327,12 +348,12 @@ def test_the_place_is_in_the_file(world: World):
     before = world.stories.news(WORLD_ID)
     world.start_again()
     assert world.stories.news(WORLD_ID) == before and before.id == world.stories.news(WORLD_ID).id
-    assert Story.from_dict(json.loads(json.dumps(world.story.to_dict()))).open_waiting() == world.story.open_waiting()
+    assert Story.from_dict(json.loads(json.dumps(world.story.to_dict()))).open_waitings() == world.story.open_waitings() != []
 
 
 def test_a_file_from_before():
     step = StoryStep.from_dict({"day": 3})
-    assert step.waitings == [] and step.waiting is None and not step.asks_who_waits and step.is_question_needed
+    assert step.waitings == step.open_waitings == step.agreed == [] and not step.asks_who_waits and step.is_question_needed and step.due_day is None
 
 
 # --- The messages ---
@@ -386,14 +407,14 @@ def test_their_names_in_the_game(world: World):
 # --- The days ---
 
 def test_the_player_does_not_come(world: World):
-    """After three days, the step is written at once and without asking again"""
+    """The game says nothing, so their time must have passed after two days and one more. The step is written at once and without asking again"""
     world.with_waiting()
     world.day(13)
     assert len(world.story.steps) == 1
     world.day(14)
     assert len(world.story.steps) == 2 and len(world.questions) == 1 and world.waiting == [] and world.shown == []
     assert of_step(world, 1)[0].how_it_ended == NOT_COME and "as you did not come" in world.message
-    assert section(world.writer.prompts[1], SINCE).strip() == f"- {IN_VAIN}" == section(world.judge.prompts[1], "#" + SINCE).strip()
+    assert since_last_step(world.writer.prompts[1]) == since_last_step(world.judge.prompts[1]) == ([], {ANNA: f"[Day 14]\n- {IN_VAIN}"})
     world.day(15)
     assert len(world.questions) == 2 # Before the step after it as usual
 
@@ -404,7 +425,7 @@ def test_many_days_are_skipped(world: World):
     assert len(world.story.steps) == 2 and world.waiting == []
 
 
-@pytest.mark.parametrize("days,until", [(1, 12), (5, 16)])
+@pytest.mark.parametrize("days,until", [(1, 13), (5, 17)])
 def test_the_setting(world: World, days, until):
     world.config.world_stories_days_waits = days
     world.with_waiting()
@@ -467,14 +488,14 @@ def test_go_on_without_me_and_the_main_person_can_not(world: World, state):
     world.is_like(ANNA, **state)
     world.send_answers([world.answer(world.person(ANNA))])
     refused = world.go_on_without_me()
-    assert refused.has_failed and ANNA in refused.message and world.story.open_waiting() and len(world.story.steps) == 1
+    assert refused.has_failed and ANNA in refused.message and world.story.open_waitings() and len(world.story.steps) == 1
 
 
 def test_write_the_next_step_while_somebody_waits(world: World):
     world.with_waiting()
     world.step()
     assert len(world.story.steps) == 2 and world.waiting == [] and of_step(world, 1)[0].how_it_ended == SKIPPED
-    assert section(world.writer.prompts[1], SINCE).strip() == f"- {IN_VAIN}" and len(world.questions) == 1
+    assert since_last_step(world.writer.prompts[1]) == ([f"- {IN_VAIN}"], {}) and len(world.questions) == 1 # She doesn't remember it yet
 
 
 def test_write_the_next_step_while_somebody_waits_and_it_fails(world: World):
@@ -511,7 +532,7 @@ def test_the_player_talks_to_them(world: World):
     assert of_step(world)[0].how_it_ended == TALKED and world.waiting == [] and world.shown == [] and len(world.story.steps) == 1
     world.day(13)
     assert len(world.questions) == 2 and "Dova helped her." in world.questions[1] and len(world.story.steps) == 2
-    assert "Dova helped her." in world.writer.prompts[1] and "did not show up" not in world.writer.prompts[1] and SINCE not in world.writer.prompts[1]
+    assert since_last_step(world.writer.prompts[1]) == ([], {ANNA: "[Day 12, noon]\nDova helped her."}) and "did not show up" not in world.writer.prompts[1]
 
 
 def test_they_agree_on_something_new(world: World):
@@ -666,8 +687,8 @@ def test_before_a_next_step_only_the_waiting_counts(world: World):
     assert "is waiting here" in told[0] and "wants to talk" not in "".join(told)
     world.hear()
     world.day(15)
-    assert section(world.writer.prompts[-1], SINCE).strip() == f"- {BJORN} wanted to talk to {PLAYER}, but could not find {PLAYER}.\n- {IN_VAIN}"
-    assert section(world.judge.prompts[-1], "#" + SINCE).strip() == f"- {BJORN} wanted to talk to {PLAYER}, but could not find {PLAYER}.\n- {IN_VAIN}"
+    for prompt in (world.writer.prompts[-1], world.judge.prompts[-1]):
+        assert since_last_step(prompt) == ([f"- {BJORN} wanted to talk to {PLAYER}, but could not find {PLAYER}."], {ANNA: f"[Day 15]\n- {IN_VAIN}"})
 
 
 def test_they_no_longer_want_to_talk_after_the_waiting(world: World):
@@ -691,15 +712,17 @@ def test_the_line_stays_in_the_story(world: World):
     world.day(16)
     line = f"Afterwards: {IN_VAIN}"
     for prompt in (world.writer.prompts[2], world.judge.prompts[2], world.writer.prompts[3], world.judge.prompts[3], world.questions[1], world.questions[2]):
-        assert prompt.count(line) == 1 and prompt.count("did not show up") == 1 and SINCE not in prompt
-    assert world.writer.prompts[1].count("did not show up") == 1
+        assert prompt.count(line) == 1 and prompt.count(IN_VAIN) == 2 and SINCE not in prompt # Also in her memories
+    assert world.writer.prompts[1].count(IN_VAIN) == world.judge.prompts[1].count(IN_VAIN) == 1 # Only as her new memory
 
 
 def test_several_have_waited_in_vain(world: World):
     world.with_waiting(ANNA, BJORN, CARLA)
     world.hear(Carla=MISSING)
     world.day(14)
-    assert f"- {ANNA} and {BJORN} waited for {PLAYER} {AT_THE_MARE}, but {PLAYER} did not show up." in world.writer.prompts[1]
+    assert since_last_step(world.writer.prompts[1]) == ([], {name: f"[Day 14]\n- {name} waited for {PLAYER} {AT_THE_MARE}, but {PLAYER} did not show up." for name in (ANNA, BJORN)})
+    world.day(15)
+    assert f"Afterwards: {ANNA} and {BJORN} waited for {PLAYER} {AT_THE_MARE}, but {PLAYER} did not show up." in world.writer.prompts[2]
 
 
 # --- Somebody is gone ---
@@ -875,7 +898,7 @@ def test_an_older_add_on_is_installed(world: World):
 def test_world_stories_is_turned_off(world: World):
     world.with_waiting()
     world.config.world_stories_enabled = False
-    assert world.stories.news(WORLD_ID) == GameNews(is_over=True) and world.short_talk(ANNA, at=MARE) == [] and world.stories.who_waits(WORLD_ID, 1) is None
+    assert world.stories.news(WORLD_ID) == GameNews(is_over=True) and world.short_talk(ANNA, at=MARE) == [] and world.stories.who_waits(WORLD_ID, 1) == []
     world.day(20)
     assert len(world.story.steps) == 1
     world.config.world_stories_enabled = True
@@ -1040,15 +1063,15 @@ def test_write_the_step_again_that_was_written_without_the_player(world: World):
     world.with_waiting()
     world.day(14)
     world.press(world.stories.write_step_again(WORLD_ID, 1, 2))
-    assert section(world.writer.prompts[-1], SINCE).strip() == f"- {IN_VAIN}"
+    assert since_last_step(world.writer.prompts[-1]) == ([], {ANNA: f"[Day 14]\n- {IN_VAIN}"})
 
 
 # --- After the last step ---
 
 def test_it_asks_once_more_after_the_last_step(world: World):
     is_ended(world)
-    assert len(world.questions) == 4 and "nothing more will be written" in world.questions[3] and "on Day 13" in world.questions[3]
-    assert "Step 4, Day 13" in world.questions[3] and "Its next step is about to happen" not in world.questions[3]
+    assert len(world.questions) == 4 and "The story has already ended." in world.questions[3] and "Today is Day 13." in world.questions[3]
+    assert "Step 4, Day 13" in world.questions[3] and "The story is still ongoing" not in world.questions[3]
     world.day(14)
     world.day(20)
     assert len(world.questions) == 4 and world.waiting == []
@@ -1115,7 +1138,7 @@ def test_a_save_from_before_the_last_step(world: World):
 def test_a_save_from_after_the_last_step_but_before_the_waiting(world: World):
     """The question failed at first, so they only began to wait two days later"""
     world.with_story(3)
-    world.writer.status = "goal reached"
+    world.writer.status = "ends"
     world.judge.waiting.answer_next(None, ConnectionError("no service"))
     world.day(13)
     assert world.story.is_over() and world.waiting == [] and "does not know yet who waits for you" in world.message
@@ -1169,7 +1192,7 @@ def test_one_of_two_dies_after_the_last_step(world: World):
 
 def test_the_last_step_is_written_again(world: World):
     is_ended(world, ANNA)
-    world.writer.status = "goal reached"
+    world.writer.status = "ends"
     waits_next(world, BJORN)
     world.press(world.stories.write_step_again(WORLD_ID, 1, 4))
     assert world.waiting == [BJORN] and len(world.questions) == 5 # Also with a button, as there is no other day on which Mantella could ask
@@ -1178,14 +1201,14 @@ def test_the_last_step_is_written_again(world: World):
 def test_the_last_step_is_written_again_after_nobody_came(world: World):
     is_ended(world, ANNA)
     world.day(16)
-    world.writer.status = "goal reached"
+    world.writer.status = "ends"
     world.press(world.stories.write_step_again(WORLD_ID, 1, 4))
     assert "did not show up" not in world.memories(ANNA) and world.waiting == []
 
 
 def test_a_button_writes_the_last_step_and_the_question_fails(world: World):
     world.with_story(3)
-    world.writer.status = "goal reached"
+    world.writer.status = "ends"
     world.judge.waiting.answer_next(ConnectionError("no service"))
     job = world.step()
     assert not job.has_failed and world.story.is_over()
@@ -1206,7 +1229,7 @@ def test_whoever_waits_is_in_no_new_story(world: World):
 
 def test_the_question_comes_late_and_somebody_is_in_another_story_by_then(world: World):
     world.with_story(3)
-    world.writer.status = "goal reached"
+    world.writer.status = "ends"
     world.judge.waiting.answer_next(ConnectionError("no service"))
     world.step()
     world.writer.status = "goes on"
@@ -1215,7 +1238,7 @@ def test_the_question_comes_late_and_somebody_is_in_another_story_by_then(world:
     asked = len(world.questions)
     world.day(13)
     first, second = ([person.name for person in story.people()] for story in world.all)
-    questions = [names_in(question, "## People in the Story") for question in world.questions[asked:] if "nothing more will be written" in question]
+    questions = [names_in(question, "## People in the Story") for question in world.questions[asked:] if "The story has already ended." in question]
     assert questions == [[name for name in first if name not in second]] and ANNA not in questions[0] and questions[0]
 
 
@@ -1286,7 +1309,28 @@ def test_a_meeting_the_player_has_missed(world: World):
     world.day(12)
     assert len(world.story.steps) == 2 and world.questions == [] and f"{ANNA} waited for {PLAYER} at Dragonsreach, but {PLAYER} did not show up." in world.writer.prompts[1]
     world.day(13)
-    assert world.writer.prompts[2].count("did not show up") == 1
+    assert world.writer.prompts[2].count("did not show up") == 2 # In what has happened, and in her memories
+
+
+def test_the_story_goes_on_right_after_a_missed_meeting(world: World):
+    """The day has already been checked, as the meeting was still to come"""
+    world.with_story()
+    world.hear(meeting(world))
+    world.day(11)
+    world.hear(meeting(world, was_missed=True))
+    world.work()
+    assert [step.day for step in world.story.steps] == [10, 11] and world.questions == []
+
+
+def test_a_missed_meeting_in_a_loaded_save_sends_no_request(world: World):
+    """The game names it again after the save has loaded. The story goes on with the next day"""
+    world.with_story(2)
+    world.day(12)
+    requests = world.requests
+    world.load_save(12)
+    world.stories.request_for_news(WORLD_ID, NewsRequest(meetings=(meeting(world, was_missed=True),)))
+    world.work()
+    assert world.requests == requests
 
 
 def test_a_missed_meeting_is_heard_of_after_mantella_was_closed(world: World):
@@ -1320,7 +1364,8 @@ def test_a_meeting_after_which_somebody_waits(world: World):
     world.hear(meeting(world, BJORN))
     assert world.waiting == [ANNA]
     world.hear(meeting(world, BJORN, was_missed=True))
-    assert world.waiting == [ANNA] and len(of_step(world)) == 1
+    assert world.waiting == [ANNA] and [waits.was_missed for waits in of_step(world)] == [False, True] # Bjorn remembers it, and Anna still waits
+    assert f"{BJORN} waited for {PLAYER} at Dragonsreach, but {PLAYER} did not show up." in world.memories(BJORN)
 
 
 def test_a_meeting_takes_the_place_of_the_waiting(world: World):
@@ -1345,7 +1390,7 @@ def test_a_meeting_instead_of_the_waiting_is_missed(world: World):
     world.hear(meeting(world, was_missed=True))
     world.day(13)
     assert len(world.story.steps) == 2 and len(world.questions) == 1 and IN_VAIN not in world.writer.prompts[1]
-    assert world.writer.prompts[1].count("did not show up") == 1 and f"{ANNA} waited for {PLAYER} at Dragonsreach, but" in world.writer.prompts[1]
+    assert world.writer.prompts[1].count("did not show up") == world.writer.prompts[1].count(f"{ANNA} waited for {PLAYER} at Dragonsreach, but") == 1
 
 
 def test_one_of_two_who_wait_agrees_on_a_meeting(world: World):
@@ -1377,7 +1422,7 @@ def test_a_meeting_takes_the_place_of_the_waiting_after_the_last_step(world: Wor
 def test_the_question_after_the_last_step_comes_after_a_meeting(world: World):
     world.with_story(3)
     world.hear(meeting(world))
-    world.writer.status = "goal reached"
+    world.writer.status = "ends"
     waits_next(world, ANNA)
     world.press(world.stories.write_next_step(WORLD_ID, 1))
     world.day(14)

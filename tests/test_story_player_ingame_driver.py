@@ -26,10 +26,10 @@ from tests.ingame.story_player import story_player_ingame as driver
 from tests.ingame.story_player.game_link import NOTE_TYPE, start_game_link
 from tests.ingame.story_player.story_stand_in import GAME, JUDGE, MODEL, NOTE, NPC, WAITING, WISHES, WRITER, Entry, Recording, start_story_stand_in
 from tests.ingame.talk_settings.talk_settings_ingame import write_settings
+from tests.only_this_pc import only_this_pc # noqa: F401 (nothing here may reach anything outside of this PC)
 from tests.papyrus import load_script
 from tests.test_conversation_events_flow import HULDA, MIKAEL, FakeGame, Person
 from tests.test_conversation_events_flow import PLAYER as PLAYER_PERSON
-from tests.world_stories.conftest import only_this_pc # noqa: F401 (nothing here may reach anything outside of this PC)
 from tests.world_stories.test_story_meetings import INN, JORRVASKR, Rehearsal
 from tests.world_stories.test_story_meetings import Person as Figure
 from tests.world_stories.test_story_messages import answers_message, day_message

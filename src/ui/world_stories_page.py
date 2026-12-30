@@ -3,7 +3,7 @@
 The rows and texts it shows come from world_stories_rows.py. What the buttons do is in src/world_stories.
 """
 import time
-from typing import Any, Callable, Iterator
+from typing import Any, Callable, Generator, Iterator
 
 import gradio as gr
 import pandas as pd
@@ -14,6 +14,7 @@ from src.logs.log_topic import LogTopic
 from src.logs.topic_logger import get_topic_logger
 from src.ui import world_stories_rows as rows
 from src.ui.bio_editor_memory_files import pick_world_id
+from src.ui.world_start_fields import StartFields
 from src.world_stories.daily_work import DailyWork
 from src.world_stories.editable_list import ChangeRefused, EditableList
 from src.world_stories.story import PersonRef, Story
@@ -58,6 +59,19 @@ def follow(job: Job) -> Iterator[str]:
         yield job.message
         time.sleep(SECONDS_BETWEEN_LOOKS)
     yield job.message
+
+
+def following(pages: Generator[list[Any], None, bool], entered: Any) -> Iterator[list[Any]]:
+    """What a start button shows, each time followed by one more value: None, and at the end *entered* if it was written"""
+    page: list[Any] = []
+    while True:
+        try:
+            page = next(pages)
+        except StopIteration as end:
+            if end.value:
+                yield [*page, entered]
+            return
+        yield [*page, None]
 
 
 def start_story_messages(config: ConfigLoader, about: PersonRef | None = None, tag: str = "") -> Iterator[str]:
@@ -271,18 +285,19 @@ class StoriesSection:
                                   *([f"**{world_stories.activity}...**"] if world_stories.activity else [])])
         step = story.steps[step_number - 1] if story and 1 <= step_number <= len(story.steps) else None
         steps_after = len(story.steps) - step_number if story and step else 0
-        who_waits = {other.number: waiting for other in stories if other.open_waiting() and world_stories and (waiting := world_stories.who_waits(world_id, other.number))}
-        waiting, days_waits = who_waits.get(story.number) if story else None, world_stories.context.settings.days_waits if world_stories else 0
+        who_waits = {other.number: waiting for other in stories if other.open_waitings() and world_stories and (waiting := world_stories.who_waits(world_id, other.number))}
+        meetings = {other.number: meeting for other in stories if world_stories and (meeting := world_stories.meeting_before(world_id, other.number))}
+        waiting, days_waits = who_waits.get(story.number, []) if story else [], world_stories.context.settings.days_waits if world_stories else 0
         return [
             status,
-            gr.update(value=_table(rows.story_rows(stories, today, who_waits, days_waits), rows.STORY_HEADERS), visible=bool(stories)),
+            gr.update(value=_table(rows.story_rows(stories, today, who_waits, days_waits, meetings), rows.STORY_HEADERS), visible=bool(stories)),
             "" if story else CLICK_A_STORY if stories else NO_STORIES,
             message,
             story.number if story else 0,
             step_number if step else 0,
             "", "", # Which text and which memory is open: none after every change
             gr.update(visible=story is not None),
-            rows.story_header(story, today, world_stories.who_wants_to_talk(world_id, story.number), waiting, days_waits) if story and world_stories else "",
+            rows.story_header(story, today, world_stories.who_wants_to_talk(world_id, story.number), waiting, days_waits, meetings.get(story.number)) if story and world_stories else "",
             _table(rows.text_rows(story) if story else [], rows.TEXT_HEADERS),
             gr.update(visible=False),
             _table(rows.step_rows(story, world_stories.context.results) if story and world_stories else [], rows.STEP_HEADERS),
@@ -293,7 +308,7 @@ class StoriesSection:
             gr.update(visible=False),
             gr.update(visible=steps_after > 0),
             gr.update(visible=False), gr.update(visible=False), # The two buttons that confirm something
-            gr.update(visible=waiting is not None),
+            gr.update(visible=bool(waiting)),
             gr.update(value="", visible=True), gr.update(value="", visible=True), # Who is added to a step, and what they remember
         ]
 
@@ -309,14 +324,14 @@ class StoriesSection:
             message = f"**The story could not be changed: {e}**"
         return self.show(number, step_number if keep_step else 0, message)
 
-    def __follow(self, number: int, step_number: int, start: Callable[[WorldStories, str], Job]) -> Iterator[list[Any]]:
-        """Starts something that is written in the background, and shows each step as soon as it is there"""
+    def __follow(self, number: int, step_number: int, start: Callable[[WorldStories, str], Job]) -> Generator[list[Any], None, bool]:
+        """Starts something that is written in the background, and shows each step as soon as it is there. Returns whether it was written"""
         try:
             world_stories = needed_world_stories(self.__config)
             job = start(world_stories, current_world_id(world_stories))
         except ChangeRefused as e:
             yield self.show(number, step_number, f"**{e}**")
-            return
+            return False
         shown: tuple[Any, ...] | None = None
         while not job.is_done:
             state = (job.message, world_stories.activity, self.__versions(world_stories))
@@ -325,6 +340,7 @@ class StoriesSection:
                 yield self.show(number, step_number, f"*{job.message}*")
             time.sleep(SECONDS_BETWEEN_LOOKS)
         yield self.show(number, step_number, f"**{job.message}**" if job.has_failed else job.message)
+        return not job.has_failed
 
     @staticmethod
     def __versions(world_stories: WorldStories) -> tuple[tuple[int, int], ...]:
@@ -367,8 +383,13 @@ class StoriesSection:
 
     # --- The buttons ---
 
-    def start(self, number: int, step_number: int) -> Iterator[list[Any]]:
-        yield from self.__follow(number, step_number, lambda stories, world_id: stories.start_story(world_id))
+    def start(self, number: int, step_number: int, main: str | None = None, others: list[str] | None = None, idea: str = "", tag: str | None = None) -> Iterator[list[Any]]:
+        """The arguments after the two numbers are the fields above the button (StartFields). After the values of outputs(), it returns what was
+        written from them, or None if it isn't written (yet)"""
+        def start(world_stories: WorldStories, world_id: str) -> Job:
+            chosen = StartFields.read(world_stories, main, others, idea, tag)
+            return world_stories.start_story(world_id, chosen.about, chosen.tag, chosen.others, chosen.idea)
+        yield from following(self.__follow(number, step_number, start), StartFields.as_entered(main, others, idea, tag))
 
     def next_step(self, number: int, step_number: int) -> Iterator[list[Any]]:
         yield from self.__follow(number, step_number, lambda stories, world_id: stories.write_next_step(world_id, number))
@@ -458,9 +479,11 @@ class StoriesSection:
 
     # --- The page ---
 
-    def build(self) -> tuple[Callable[..., list[Any]], list[Any], list[Any]]:
+    def build(self, tab: gr.Tab) -> tuple[Callable[..., list[Any]], list[Any], list[Any]]:
         """Returns what refreshes the section, its inputs and its outputs"""
         status = gr.Markdown()
+        start_fields = StartFields("story", find_world_stories)
+        fields, refresh_lists, lists_shown, lists = start_fields.build()
         with gr.Row():
             start = gr.Button("Start a Story", variant="primary")
             refresh = gr.Button("Refresh", variant="secondary")
@@ -493,7 +516,7 @@ class StoriesSection:
                     confirm_rewind = gr.Button("Yes, delete them", variant="stop", size="sm", visible=False)
                     again = gr.Button("Write This Step Again", variant="secondary", size="sm")
                 gr.Markdown("**Rewind to This Step** deletes every step after this one. **Write This Step Again** replaces this step, and deletes those after it. "
-                            "Next to step 1, it invents a new story for the same people. Everybody's memories change with it.")
+                            "Next to step 1, it invents a new story for the same people, and from the same idea if you wrote one. Everybody's memories change with it.")
                 step_text = gr.Text(lines=5, label="What happens in this step")
                 save_step = gr.Button("Save", variant="primary", size="sm")
                 memories = gr.Dataframe(headers=rows.MEMORY_HEADERS, datatype=["str"] * 2, col_count=(2, "fixed"), interactive=False, wrap=True,
@@ -512,12 +535,16 @@ class StoriesSection:
                    step_text, memories, memory_editor, rewind, confirm_delete, confirm_rewind, without_me, new_person, new_memory]
         where = [number, step_number]
         quiet: dict[str, Any] = {"outputs": outputs, "show_progress": "hidden"}
-        refresh.click(self.show, inputs=where, **quiet)
+        refresh.click(self.show, inputs=where, **quiet).then(refresh_lists, inputs=lists_shown, outputs=lists, show_progress="hidden")
+        tab.select(refresh_lists, inputs=lists_shown, outputs=lists, show_progress="hidden")
+        written = gr.State(None) # What the fields said when the last story was started. None if it was not written
+        start.click(self.start, inputs=[*where, *fields], outputs=[*outputs, written], show_progress="hidden", concurrency_limit=3).then(
+            start_fields.empty, inputs=[written, *fields], outputs=fields, show_progress="hidden")
         stories.select(self.on_story, **quiet)
         steps.select(self.on_step, inputs=[number], **quiet)
         texts.select(self.on_text, inputs=[number], outputs=[open_text, text_editor, text], show_progress="hidden")
         memories.select(self.on_memory, inputs=where, outputs=[open_memory, memory_editor, memory], show_progress="hidden")
-        for button, handler in ((start, self.start), (next_step, self.next_step), (to_the_end, self.to_the_end), (again, self.step_again), (without_me, self.go_on_without_me)):
+        for button, handler in ((next_step, self.next_step), (to_the_end, self.to_the_end), (again, self.step_again), (without_me, self.go_on_without_me)):
             button.click(handler, inputs=where, concurrency_limit=3, **quiet)
         end.click(self.end, inputs=where, **quiet)
         delete.click(self.ask_delete, outputs=[confirm_delete, message], show_progress="hidden")
@@ -541,12 +568,12 @@ def build_world_stories_page(config: ConfigLoader, tab: gr.Tab) -> None:
     with gr.Accordion("Where People Live", open=False):
         refresh_homes, homes = HomesSection(tables).build()
     with gr.Accordion("Drives: Why Somebody Acts", open=False):
-        gr.Markdown("Every new story draws three of these, and the Writer invents one story for each. The best one is used. Changes count from the next new story on.")
+        gr.Markdown("Every new story draws three of these, unless it begins with your idea, and the Writer invents one story for each. The best one is used. Changes count from the next new story on.")
         ListSection(StoryDrives(tables), rows.DRIVE_HEADERS, rows.drive_rows, "Drive").build()
     with gr.Accordion("How a Step Can Turn Out", open=False):
         gr.Markdown("One of these is drawn for every step after the first. A higher chance means it is drawn more often. The numbers don't have to add up to 100. "
                     "The last possible step draws nothing: it is always the ending.")
         ListSection(StepResults(tables), rows.RESULT_HEADERS, rows.result_rows, "Result").build()
     gr.Markdown("## Stories")
-    refresh, inputs, outputs = StoriesSection(config).build()
+    refresh, inputs, outputs = StoriesSection(config).build(tab)
     tab.select(refresh, inputs=inputs, outputs=outputs, show_progress="hidden").then(refresh_homes, outputs=[homes], show_progress="hidden")

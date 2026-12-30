@@ -6,15 +6,18 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
-from src.world_stories.story import ENDINGS, GOES_ON, GOAL_NOT_REACHED, GOAL_REACHED, DriveText, clean_name
+from src.world_stories.player_choice import NOTHING_CHOSEN, PlayerChoice
+from src.world_stories.story import ENDS, GOES_ON, DriveText, clean_name, has_added_family_name, without_title
 from src.world_stories.story_people import Character, Problem
 
 FORM_FIELDS = ("just_happened", "goal", "reason", "loses_if_fails", "obstacle", "why_no_easy_way_out", "first_step", "title")
 OTHERS_AFTER = "why_no_easy_way_out" # The field of the form after which the others come
 OTHER_FIELDS = ("name", "wants", "part_in_story")
-STEP_FIELDS = ("why_now", "what_happens", "story_status", "people")
+STATUS = "story_status"
+STEP_FIELDS = ("why_now", "what_happens", STATUS, "people")
 JUDGE_FIELDS = ("why_best", "best", "problems", "fixed_version", "memories")
 WANTS_TO_TALK = "wants_to_talk_to_player" # Not one of the needed fields: without it, nobody wants to
+DAYS_UNTIL_NEXT = "days_until_next_step" # Neither is this one: without it, Mantella draws the day
 NO_TEXT = ("empty", "null", "none", "nobody") # What some models write where a field should stay empty
 
 # Finds whom a name means, or says why that person can't take part
@@ -38,6 +41,19 @@ class Verdict:
     problems: list[str] = field(default_factory=list)
     fixed_fields: dict[str, tuple[Any, Any]] = field(default_factory=dict) # Field -> before, after
     wants_to_talk: dict[str, str] = field(default_factory=dict) # Who wants to talk to the player afterwards -> why, '' if no reason was given
+    days_until_next: int | None = None # When the next step happens. None if the judge gave no number
+
+
+@dataclass(frozen=True)
+class DaysAllowed:
+    """The shortest and the longest time between two steps"""
+    shortest: int
+    longest: int
+
+    def read(self, value: Any) -> int | None:
+        """The number in an answer, or the nearest one that is allowed. None if there is none"""
+        number = re.search(r"-?\d{1,9}", as_text(value)) # Nobody means more digits than that, and a number of any length would be slow to read
+        return None if number is None else min(max(int(number.group()), self.shortest), self.longest)
 
 
 def as_text(value: Any) -> str:
@@ -50,19 +66,28 @@ def as_text(value: Any) -> str:
 def read_status(value: Any) -> str | None:
     text = re.sub(r"[^a-z ]", " ", as_text(value).casefold().replace("_", " "))
     text = re.sub(r"\s+", " ", text).strip()
-    return text if text in (GOES_ON, GOAL_REACHED, GOAL_NOT_REACHED) else None
+    return text if text in (GOES_ON, ENDS) else None
 
 
 def name_reader(names: list[str]) -> Callable[[Any], str | None]:
-    """Finds which of these people a name in an answer means: by the full name, or by a first name that only one of them has"""
+    """Finds which of these people a name in an answer means: by the full name, by a first name that only one of them has, or by somebody's only
+    name with a family name added to it. If that finds nobody, the same without titles such as Jarl"""
     by_name = {clean_name(name): name for name in names}
     by_first_name: dict[str, list[str]] = {}
     for name in by_name.values():
         by_first_name.setdefault(clean_name(name).split(" ")[0], []).append(name)
+    plain_names = [(clean_name(without_title(name)), name) for name in names]
 
     def read(value: Any) -> str | None:
-        wanted = clean_name(as_text(value))
-        return by_name.get(wanted) or (by_first_name[wanted][0] if len(by_first_name.get(wanted, [])) == 1 else None)
+        written = as_text(value)
+        wanted, plain = clean_name(written), clean_name(without_title(written))
+        if not wanted or wanted in by_name:
+            return by_name.get(wanted)
+        meant = (by_first_name.get(wanted) or [name for name in names if has_added_family_name(written, name)]
+                 or [name for plain_name, name in plain_names if plain_name == plain]
+                 or [name for plain_name, name in plain_names if plain_name.split(" ")[0] == plain]
+                 or [name for name in names if has_added_family_name(without_title(written), without_title(name))])
+        return meant[0] if len(meant) == 1 else None
     return read
 
 
@@ -85,22 +110,26 @@ def read_names_with_reasons(data: Any, names: list[str]) -> dict[str, str]:
 class VersionChecker:
     """The checks that World Stories and World Events both need"""
 
-    def _check_form(self, data: Any, a_kind: str, form_fields: tuple[str, ...], drives: list[DriveText], main_person: str, find: Finder) \
-            -> tuple[dict[str, Any], list[Character], list[str]]:
+    def _check_form(self, data: Any, a_kind: str, form_fields: tuple[str, ...], told_in: str, drives: list[DriveText], main_person: str, find: Finder,
+                    choice: PlayerChoice) -> tuple[dict[str, Any], list[Character], list[str]]:
         """The form of a new story or event, with its fields in the order of the form, as the judge sees it. Also returns the other people, and what is wrong
 
         Args:
             a_kind: "A story" or "An event"
             form_fields: every field that needs a text. The other people come after the field OTHERS_AFTER
+            told_in: the one of them that tells what happens
+            drives: none if the player had an idea. Then there is no field for it either
         """
         if not isinstance(data, dict):
             return {}, [], [f"{a_kind} does not have the fields that were asked for."]
         problems: list[str] = []
         name = as_text(data.get("title")) or a_kind
-        drive = self.__read_drive(as_text(data.get("drive")), drives)
-        if drive is None:
-            problems.append(f"{name}: the drive must be one of {', '.join(drive.name for drive in drives)}.")
-        fields: dict[str, Any] = {"drive": drive.name if drive else ""}
+        fields: dict[str, Any] = {}
+        if drives:
+            drive = self.__read_drive(as_text(data.get("drive")), drives)
+            if drive is None:
+                problems.append(f"{name}: the drive must be one of {', '.join(drive.name for drive in drives)}.")
+            fields["drive"] = drive.name if drive else ""
         others, people, other_problems = self.__check_others(data.get("others"), name, main_person, find)
         for field_name in form_fields:
             fields[field_name] = as_text(data.get(field_name))
@@ -108,6 +137,7 @@ class VersionChecker:
                 fields["others"] = others
         problems += [f"{name}: the field {field_name} is empty." for field_name in form_fields if not fields[field_name]]
         problems += other_problems
+        problems += choice.problems_with(name, main_person, people, fields[told_in])
         return fields, people, problems
 
     @staticmethod
@@ -143,7 +173,7 @@ class VersionChecker:
 
     def check_verdict(self, data: Any, versions: list[Version], recheck: Callable[[dict[str, Any]], tuple[Version | None, list[str]]],
                       needed: Callable[[Version], list[str]], allowed: Callable[[Version], list[str]],
-                      may_want: Callable[[Version], list[str]] | None = None) -> tuple[Verdict | None, list[str]]:
+                      may_want: Callable[[Version], list[str]] | None = None, days: DaysAllowed | None = None) -> tuple[Verdict | None, list[str]]:
         """The answer of the judge.
 
         Args:
@@ -152,6 +182,7 @@ class VersionChecker:
             needed: whose memories a version must have
             allowed: whose memories a version can have. Entries for anybody else are ignored
             may_want: who can want to talk to the player after it. None if this is not asked. Nothing in this field makes an answer unusable
+            days: how many days can pass until the next step. None if this is not asked. Nothing in this field makes an answer unusable either
         """
         if not isinstance(data, dict):
             return None, ["The answer must be one JSON object with the fields that were asked for."]
@@ -182,7 +213,7 @@ class VersionChecker:
             return None, problems
         return Verdict(version, memories, as_text(data.get("why_best")), self.__read_pros_and_cons(data.get("pros_and_cons")),
                        [as_text(entry) for entry in data["problems"] if as_text(entry)] if isinstance(data["problems"], list) else [text for text in [as_text(data["problems"])] if text],
-                       changed, read_names_with_reasons(data.get(WANTS_TO_TALK), may_want(version)) if may_want else {}), []
+                       changed, read_names_with_reasons(data.get(WANTS_TO_TALK), may_want(version)) if may_want else {}, days.read(data.get(DAYS_UNTIL_NEXT)) if days else None), []
 
     def __apply_fixes(self, picked: Version, fixes: Any, recheck: Callable[[dict[str, Any]], tuple[Version | None, list[str]]]) \
             -> tuple[Version | None, dict[str, tuple[Any, Any]], list[str]]:
@@ -194,6 +225,8 @@ class VersionChecker:
         problems: list[str] = []
         fields = dict(picked.fields)
         for name, value in fixes.items():
+            if name == STATUS or (name == "drive" and name not in fields):
+                continue # Whether a story ends is up to the writer, an event has no status, and an idea of the player no drive. Not worth a second request
             if name not in fields:
                 problems.append(f"The field {name} in fixed_version does not exist in the version you picked.")
             elif name == "drive" and clean_name(as_text(value)) != clean_name(fields["drive"]):
@@ -203,15 +236,10 @@ class VersionChecker:
             elif name == "others" and not (isinstance(value, list) and all(isinstance(entry, dict) for entry in value)
                                            and self.__is_same_list([entry.get("name") for entry in value], [entry["name"] for entry in fields["others"]])):
                 problems.append("The others must stay the same people in fixed_version.")
-            elif name == "story_status":
-                status = read_status(value)
-                if status is None or (status in ENDINGS) != (fields[name] in ENDINGS):
-                    problems.append(f"In fixed_version, story_status can only change from {GOAL_REACHED} to {GOAL_NOT_REACHED}, or the other way round.")
-                else:
-                    fields[name] = status
             elif name == "others":
-                texts = {clean_name(as_text(entry.get("name"))): {key: text for key, text in entry.items() if key in OTHER_FIELDS[1:] and as_text(text)} for entry in value}
-                fields[name] = [{**entry, **texts[clean_name(entry["name"])]} for entry in fields[name]]
+                read_name = name_reader([entry["name"] for entry in fields[name]])
+                texts = {read_name(entry.get("name")): {key: text for key, text in entry.items() if key in OTHER_FIELDS[1:] and as_text(text)} for entry in value}
+                fields[name] = [{**entry, **texts[entry["name"]]} for entry in fields[name]]
             elif name not in ("drive", "people"):
                 fields[name] = value
         if problems:
@@ -223,7 +251,8 @@ class VersionChecker:
 
     @staticmethod
     def __is_same_list(names: Any, original: list[str]) -> bool:
-        return isinstance(names, list) and {clean_name(as_text(name)) for name in names} == {clean_name(name) for name in original}
+        read_name = name_reader(original)
+        return isinstance(names, list) and {read_name(name) for name in names} == set(original)
 
     @staticmethod
     def __read_pros_and_cons(data: Any) -> list[tuple[str, str, str]]:
@@ -232,9 +261,9 @@ class VersionChecker:
 
 
 class StoryChecker(VersionChecker):
-    def check_story(self, data: Any, drives: list[DriveText], main_person: str, find: Finder) -> tuple[Version | None, list[str]]:
+    def check_story(self, data: Any, drives: list[DriveText], main_person: str, find: Finder, choice: PlayerChoice = NOTHING_CHOSEN) -> tuple[Version | None, list[str]]:
         """One of the three new stories. Returns it, or the reasons why it is left out"""
-        fields, people, problems = self._check_form(data, "A story", FORM_FIELDS, drives, main_person, find)
+        fields, people, problems = self._check_form(data, "A story", FORM_FIELDS, "first_step", drives, main_person, find, choice)
         return (None, problems) if problems else (Version(fields, people), [])
 
     def check_step(self, data: Any, step_number: int, is_last: bool, find: Finder) -> tuple[Version | None, list[str]]:
@@ -244,12 +273,12 @@ class StoryChecker(VersionChecker):
         problems: list[str] = []
         fields: dict[str, Any] = {name: as_text(data.get(name)) for name in ("why_now", "what_happens")}
         problems += [f"The field {name} is empty." for name, text in fields.items() if not text]
-        status = read_status(data.get("story_status"))
+        status = read_status(data.get(STATUS))
         if status is None:
-            problems.append(f"The field story_status must be {GOES_ON}, {GOAL_REACHED} or {GOAL_NOT_REACHED}.")
+            problems.append(f'The field {STATUS} must be "{GOES_ON}" or "{ENDS}".')
         elif is_last and status == GOES_ON:
             problems.append(f"Step {step_number} is the last possible step, but the story goes on in this version. It must end with this step, "
-                            f"so story_status must be {GOAL_REACHED} or {GOAL_NOT_REACHED}.")
+                            f'so {STATUS} must be "{ENDS}".')
         people: list[Character] = []
         names = data.get("people")
         for entry in names if isinstance(names, list) else []:

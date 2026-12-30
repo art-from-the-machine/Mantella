@@ -10,8 +10,8 @@ import pandas as pd
 from src.bio_template_manager import effective_tags, split_tags
 from src.world_stories.editable_list import ChangeRefused
 from src.world_stories.names_in_game import NamesInGame
-from src.world_stories.story import PersonRef, Story, clean_id, clean_name, is_among
-from src.world_stories.story_tables import HIDDEN_AT_START, HOLD_TAGS, UNDER_EIGHTEEN, StoryTables
+from src.world_stories.story import PersonRef, Story, clean_id, clean_name, has_added_family_name, is_among, is_jarl_by_first_name, without_title
+from src.world_stories.story_tables import HIDDEN_AT_START, HOLD_TAGS, StoryTables
 
 # The game's identifier of each hold (its last six digits) -> the tag of the hold
 HOLDS_BY_ID = {
@@ -41,21 +41,12 @@ _CROWD_STARTS = {"bandit", "imperial", "stormcloak", "traveling", "thalmor"}
 # The bio Mantella makes for somebody without one: "You are a female Breton Aveline."
 _MADE_UP_BIO_RE = re.compile(r"^\s*You are a (?:male|female)\b[^\n]*\.\s*(?:\n|$)")
 
-_RELATIVES = r"(?:\s+(?:\w+\s+)?(?:son|sons|daughter|daughters|child|children|kid|kids|brother|brothers|sister|sisters|nephew|niece|cousin|years|twins)\b)"
-_NUMBER_WORDS = "five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen"
-_UNDER_EIGHTEEN_RE = re.compile(
-    rf"\b(?:teen(?:ager|aged?)?|adolescent|under[- ]?age[d]?|under eighteen|under 18)\b(?!{_RELATIVES})"
-    rf"|\b(?:[1-9]|1[0-7]|{_NUMBER_WORDS})[- ]years?[- ]old\b(?!{_RELATIVES})"
-    rf"|\bage[d]?\s*[:=]?\s*(?:is\s+)?(?:[1-9]|1[0-7]|{_NUMBER_WORDS})\b(?![\d-])", re.IGNORECASE)
-_LONG_AGO_RE = re.compile(r"\b(?:when|since|until|as|before|after|while|was|were|at)\s+(?:\w+\s+){0,4}$", re.IGNORECASE)
-
 
 class Problem(Enum):
     """Why somebody can't be in a story: (what the language model is told, what the player is told)"""
     UNKNOWN = ("nobody with this name exists in the game", "nobody with this name has a bio")
     SEVERAL = ("several people have this name", "several characters have this name")
     NO_BIO = ("nobody with this name exists in the game", "has no bio of their own")
-    UNDER_EIGHTEEN = ("they are a child", "is under eighteen")
     LEFT_OUT = ("they cannot take part", "is on the list People to Leave Out")
     NOT_IN_GAME = ("nobody with this name exists in the game", "is not in your game, as far as Mantella knows")
     HIDDEN = ("nobody with this name exists in the game", "has not appeared in your game yet")
@@ -81,7 +72,6 @@ class Answer:
     day: int
     exists: bool = True
     is_dead: bool = False
-    is_child: bool = False
     is_follower: bool = False
     is_hidden: bool | None = None # None: only known while the person is near the player
     has_appeared: bool = False # The game has reported them as present at least once
@@ -92,7 +82,7 @@ class Answer:
     def from_dict(data: dict[str, Any]) -> "Answer":
         hidden = data.get("is_hidden")
         return Answer(PersonRef.from_dict(data["person"]), int(data["day"]), bool(data.get("exists", True)), bool(data.get("is_dead", False)),
-                      bool(data.get("is_child", False)), bool(data.get("is_follower", False)), None if hidden is None else bool(hidden),
+                      bool(data.get("is_follower", False)), None if hidden is None else bool(hidden),
                       bool(data.get("has_appeared", False)), str(data.get("game_name", "")), str(data.get("game_ref_id", "")))
 
 
@@ -105,7 +95,6 @@ class Character:
     holds: tuple[str, ...]
     is_from_original_game: bool = False
     has_bio_from_player: bool = False
-    is_under_eighteen: bool = False # By their voice, the fixed list, or the bio the player wrote. The game can add another sign
     is_hidden_at_start: bool = False
     race: str = ""
 
@@ -151,12 +140,6 @@ def is_crowd_name(name: str) -> bool:
     if words[-1] in _CROWD_WORDS:
         return len(words) < 2 or words[-2] != "the"
     return words[0] in _CROWD_STARTS and all(word in _CROWD_WORDS or word in _CROWD_STARTS for word in words)
-
-
-def bio_says_under_eighteen(bio: str) -> bool:
-    """Looks for words such as "teenager", or an age under eighteen. Somebody else's age ("their teenage son") and the past ("when she
-    was a teenager") don't count"""
-    return any(not _LONG_AGO_RE.search(bio[max(0, match.start() - 60):match.start()]) for match in _UNDER_EIGHTEEN_RE.finditer(bio))
 
 
 class HoldTags:
@@ -258,21 +241,20 @@ class StoryPeople:
         self.__left_out = {clean_name(name) for name in facts.leave_out}
         self.__wanted = {clean_name(name) for name in facts.want}
         self.__without_story_bio: dict[str, PersonRef] = {} # Those with a row but no bio of their own, for the message in the Bio Editor
-        self.__characters: list[Character] = self.__read_characters(game, _PeopleList(tables.shipped(UNDER_EIGHTEEN) + tables.personal(UNDER_EIGHTEEN)),
-                                                                   _PeopleList(tables.shipped(HIDDEN_AT_START)))
+        self.__characters: list[Character] = self.__read_characters(game, _PeopleList(tables.shipped(HIDDEN_AT_START)))
         self.__by_name: dict[str, list[Character]] = {}
         for character in self.__characters:
             self.__by_name.setdefault(clean_name(character.name), []).append(character)
 
     # --- Reading the characters ---
 
-    def __read_characters(self, game: CharacterSource, under_eighteen: _PeopleList, hidden_at_start: _PeopleList) -> list[Character]:
+    def __read_characters(self, game: CharacterSource, hidden_at_start: _PeopleList) -> list[Character]:
         df = game.character_df
-        columns = ["name", "base_id", "ref_id", "race", "bio", "species", "voice_model", "advanced_voice_model", "skyrim_voice_folder", "tags", "tags_overwrite"]
+        columns = ["name", "base_id", "ref_id", "race", "bio", "species", "tags", "tags_overwrite"]
         data = [df[column].tolist() if column in df.columns else [""] * len(df) for column in columns]
         found: dict[str, Character] = {}
         for label, *cells in zip(df.index.tolist(), *data):
-            name, base_id, ref_id, race, bio, species, voice, advanced_voice, voice_folder, tags_cell, overwrite = (_text(cell) for cell in cells)
+            name, base_id, ref_id, race, bio, species, tags_cell, overwrite = (_text(cell) for cell in cells)
             if not name:
                 continue
             person = PersonRef.of(name, base_id, ref_id)
@@ -281,9 +263,8 @@ class StoryPeople:
                 continue
             from_player = game.has_bio_from_player(label)
             tags = tuple(split_tags(effective_tags(tags_cell, overwrite)))
-            has_childs_voice = "child" in f"{voice} {advanced_voice} {voice_folder} {race}".lower()
             character = Character(person, bio, tags, self.hold_tags.holds_of(tags), game.is_from_original_game(label), from_player,
-                                  has_childs_voice or person in under_eighteen or (from_player and bio_says_under_eighteen(bio)), person in hidden_at_start, race)
+                                  person in hidden_at_start, race)
             found[person.key] = character # A later row with the same name and identifier is the newer one
         return list(found.values())
 
@@ -300,19 +281,30 @@ class StoryPeople:
         return any(person.is_same(other) for other in self.__without_story_bio.values())
 
     def find_by_name(self, name: str, asked_about: list[Character]) -> "Character | Problem":
-        """Whom the language model means. Names it shortens are first looked up among the people whose bios it was sent"""
-        wanted = clean_name(name)
+        """Whom the language model means. Names it shortens, or to which it adds a family name, are only looked up among the people whose bios
+        it was sent. A title may be missing or added for everybody"""
+        wanted, plain = clean_name(name), clean_name(without_title(name))
         if not wanted:
             return Problem.UNKNOWN
-        for candidates in ([c for c in asked_about if clean_name(c.name) == wanted], [c for c in asked_about if c.first_name == wanted]):
+
+        def plain_name(character: Character) -> str:
+            return clean_name(without_title(character.name))
+        for look_up in (lambda: [c for c in asked_about if clean_name(c.name) == wanted],
+                        lambda: [c for c in asked_about if c.first_name == wanted],
+                        lambda: self.__by_name.get(wanted, []),
+                        lambda: [c for c in asked_about if has_added_family_name(name, c.name)],
+                        # Nobody has this name, so the same again without titles
+                        lambda: [c for c in asked_about if plain_name(c) == plain],
+                        lambda: [c for c in asked_about if plain_name(c).split(" ")[0] == plain],
+                        lambda: [c for c in self.__characters if plain_name(c) == plain],
+                        lambda: [c for c in asked_about if has_added_family_name(without_title(name), without_title(c.name))],
+                        lambda: [c for c in self.__characters if plain_name(c).split(" ")[0] == plain] if is_jarl_by_first_name(name) else []):
+            candidates = look_up()
             if len(candidates) == 1:
                 return candidates[0]
             if candidates:
                 return Problem.SEVERAL
-        found = self.__by_name.get(wanted, [])
-        if len(found) == 1:
-            return found[0]
-        return Problem.SEVERAL if found else Problem.UNKNOWN
+        return Problem.UNKNOWN
 
     def mentioned_in(self, texts: Iterable[str], hold: str, already_in: list[PersonRef]) -> list[Character]:
         """People a story mentions: by their full name, or by a first name that only one person in this hold has"""
@@ -351,11 +343,6 @@ class StoryPeople:
         answer = self.__facts.answers.get(person.key)
         return answer if answer is not None else next((a for a in self.__facts.answers.values() if a.person.is_same(person)), None)
 
-    def is_under_eighteen(self, character: Character) -> bool:
-        """One sign is enough, and nothing overrules it"""
-        answer = self.answer(character.person)
-        return character.is_under_eighteen or bool(answer and answer.is_child)
-
     @property
     def left_out_problem(self) -> Problem:
         return self.__facts.left_out
@@ -385,8 +372,6 @@ class StoryPeople:
         Args:
             except_story: the number of a story they may be part of already
         """
-        if self.is_under_eighteen(character):
-            return Problem.UNDER_EIGHTEEN
         if self.is_left_out(character.person):
             return self.left_out_problem
         if self.story_of(character.person, except_story):
@@ -508,11 +493,11 @@ class StoryPeople:
 
     def unavailable_names(self, hold: str, except_story: int | None = None) -> list[str]:
         """Who can't take part, for the prompt: everybody traveling or talking with the player or in another running story, and from this hold the
-        dead, the children, and those on the list People to Leave Out"""
+        dead and those on the list People to Leave Out"""
         names: list[str] = []
         for character in self.__characters:
             problem = self.problem_with(character, except_story)
-            if problem in (Problem.FOLLOWER, self.__facts.busy, Problem.IN_CONVERSATION) or (problem in (Problem.DEAD, Problem.UNDER_EIGHTEEN, self.__facts.left_out) and hold in character.holds):
+            if problem in (Problem.FOLLOWER, self.__facts.busy, Problem.IN_CONVERSATION) or (problem in (Problem.DEAD, self.__facts.left_out) and hold in character.holds):
                 names.append(character.name)
         in_other_stories = [person.name for story in self.__facts.stories if story.number != except_story for person in story.busy_people()]
         return list(dict.fromkeys(names + in_other_stories))

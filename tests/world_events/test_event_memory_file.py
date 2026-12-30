@@ -14,22 +14,22 @@ from tests.world_stories.test_story_memory_file import path, read  # noqa: F401 
 def test_add_and_remove_leave_every_other_byte_alone(path):  # noqa: F811
     before = read(path)
     file = EventMemoryFile(path)
-    file.add(12, 2, 200, "In the middle.")
+    file.add(12, day=2, saved_at=200, text="In the middle.")
     line_end = "\r\n" if "\r\n" in before else "\n"
     assert read(path) == before.replace("ts=300", line_end.join(["ts=200", "[Day 2]", "[Event 12]", "- In the middle.", "", "ts=300"]))
-    file.add(12, 2, 200, "Not twice.")
+    file.add(12, day=2, saved_at=200, text="Not twice.")
     assert "Not twice." not in read(path)
     assert file.has(12) and not file.has(1) and file.text_of(12) == "In the middle." and file.text_of(2) is None
-    assert file.change(12, "- New\ntext.") and not file.change(3, "Nobody.") and "- New text." in read(path)
+    assert file.change(12, text="- New\ntext.") and not file.change(3, text="Nobody.") and "- New text." in read(path)
     assert EventMemoryFile(path).remove(12) == "New text." and EventMemoryFile(path).remove(12) is None
     assert read(path) == before
 
 
 def test_stories_and_events_with_the_same_number_are_not_mixed_up(path):  # noqa: F811
     before = read(path)
-    EventMemoryFile(path).add(7, 2, 200, "The event.")
+    EventMemoryFile(path).add(7, day=2, saved_at=200, text="The event.")
     stories = MemoryFile(path)
-    stories.add(7, 1, 2, 210, "The story.")
+    stories.add(7, 1, day=2, saved_at=210, text="The story.")
     assert EventMemoryFile(path).text_of(7) == "The event." and stories.text_of(7, 1) == "The story."
     assert EventMemoryFile(path).remove(7) == "The event." and MemoryFile(path).text_of(7, 1) == "The story."
     MemoryFile(path).remove(7, 1)
@@ -37,8 +37,8 @@ def test_stories_and_events_with_the_same_number_are_not_mixed_up(path):  # noqa
 
 
 def test_neither_is_a_conversation(path):  # noqa: F811
-    EventMemoryFile(path).add(1, 9, 900, "Later.")
-    MemoryFile(path).add(1, 1, 9, 950, "Later still.")
+    EventMemoryFile(path).add(1, day=9, saved_at=900, text="Later.")
+    MemoryFile(path).add(1, 1, day=9, saved_at=950, text="Later still.")
     assert EventMemoryFile(path).newest_conversation() == MemoryFile(path).newest_conversation() == 300
 
 

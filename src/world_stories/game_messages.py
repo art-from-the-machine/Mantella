@@ -13,12 +13,12 @@ from src.world_stories.daily_work import GameReply
 from src.world_stories.game_news import GameNews, NewsRequest
 from src.world_stories.places import Place
 from src.world_stories.story import Meeting, PersonRef, clean_id, without_repeats
+from src.world_stories.story_journal import JournalStory
 from src.world_stories.story_people import HOLD_NAMES, HOLDS_BY_ID, Answer
 
 # What the add-on says about a person, as one number (MantellaQuestChecks.AskAboutPeople)
 EXISTS = 1
 DEAD = 2
-CHILD = 4
 FOLLOWER = 8
 NEARBY = 16 # In memory, so the next one could be read
 HIDDEN = 32
@@ -66,7 +66,7 @@ def read_answers(message: dict[str, Any], day: int) -> list[Answer]:
             continue
         signs = int(parts[0])
         found_id = clean_id(parts[1])
-        answers.append(Answer(PersonRef.of(name, base_id, ref_id), day, exists=bool(signs & EXISTS), is_dead=bool(signs & DEAD), is_child=bool(signs & CHILD),
+        answers.append(Answer(PersonRef.of(name, base_id, ref_id), day, exists=bool(signs & EXISTS), is_dead=bool(signs & DEAD),
                               is_follower=bool(signs & FOLLOWER), is_hidden=bool(signs & HIDDEN) if signs & NEARBY else None,
                               game_name=parts[2].strip(), game_ref_id="" if found_id == "000000" else found_id))
     return answers
@@ -139,7 +139,8 @@ def can_people_come(message: dict[str, Any]) -> bool:
 
 
 def has_waiting(message: dict[str, Any]) -> bool:
-    """Whether people from stories wait for the player in this save. Then the game has to hear about it if they no longer do"""
+    """Whether people from stories wait for the player in this save, or stories are in the journal. Then the game has to hear about it if they no longer
+    do, or no longer are"""
     return message.get(comm_consts.KEY_WORLDSTORIES_HASWAITING) is True
 
 
@@ -150,17 +151,19 @@ def read_news_id(message: dict[str, Any]) -> str:
 
 def read_news_request(message: dict[str, Any]) -> NewsRequest:
     """What the game says with its request: also what it could do about each person who waits, and everything agreed on with MeetAt, each as
-    "1|base ID|reference ID|name|place|reason", with 2 instead of 1 if the player has missed it. The IDs are plain numbers"""
+    "1|base ID|reference ID|name|place|reason", with 2 instead of 1 if the player has missed it. The IDs are plain numbers. The days of the meetings
+    are in a list of their own with the same order, which an older add-on doesn't send"""
     names, base_ids, ref_ids, texts = (message.get(key) or [] for key in (comm_consts.KEY_WORLDSTORIES_NAMES, comm_consts.KEY_WORLDSTORIES_BASEIDS,
                                                                           comm_consts.KEY_WORLDSTORIES_REFIDS, comm_consts.KEY_WORLDSTORIES_ANSWERS))
     is_complete = len(names) == len(base_ids) == len(ref_ids) == len(texts)
     answers = tuple((PersonRef.of(name, base_id, ref_id), str(text)) for name, base_id, ref_id, text in zip(names, base_ids, ref_ids, texts)) if is_complete else ()
     meetings: list[Meeting] = []
-    for line in message.get(comm_consts.KEY_WORLDSTORIES_MEETINGS) or []:
+    lines, days = (message.get(key) or [] for key in (comm_consts.KEY_WORLDSTORIES_MEETINGS, comm_consts.KEY_WORLDSTORIES_MEETINGDAYS))
+    for line, day in zip(lines, days if len(days) == len(lines) else [""] * len(lines)):
         parts = str(line).split("|", 5)
         if len(parts) == 6 and parts[0] in ("1", "2") and parts[3]:
             base_id, ref_id = (utils.convert_to_skyrim_hex_format(number) if number.lstrip("-").isdigit() and int(number) else "" for number in parts[1:3])
-            meetings.append(Meeting(PersonRef.of(parts[3], base_id, ref_id), parts[4], parts[5].strip(), was_missed=parts[0] == "2"))
+            meetings.append(Meeting(PersonRef.of(parts[3], base_id, ref_id), parts[4], parts[5].strip(), was_missed=parts[0] == "2", day=int(day) if str(day).isdigit() else None))
     return NewsRequest(read_news_id(message), answers, tuple(meetings))
 
 
@@ -169,7 +172,8 @@ def write_news(message: dict[str, Any], news: GameNews | None) -> dict[str, Any]
 
     Args:
         message: the request
-        news: None if there is none: a newer request has taken its place, which the game waits for instead
+        news: None if there is none: a newer request has taken its place, which the game waits for instead, or there was a problem. The game then
+            keeps the news it has
     """
     reply = {comm_consts.KEY_REPLYTYPE: comm_consts.KEY_REPLYTYPE_WORLDSTORIES, comm_consts.KEY_WORLDSTORIES_ASKQUESTS: False, comm_consts.KEY_WORLDSTORIES_ASKNEWS: False}
     if news is None:
@@ -183,5 +187,37 @@ def write_news(message: dict[str, Any], news: GameNews | None) -> dict[str, Any]
                   comm_consts.KEY_WORLDSTORIES_WAITBASEIDS: [waits.person.base_id for waits in news.waiting],
                   comm_consts.KEY_WORLDSTORIES_WAITREFIDS: [waits.person.ref_id for waits in news.waiting],
                   comm_consts.KEY_WORLDSTORIES_WAITPLACES: [waits.place_id for waits in news.waiting],
-                  comm_consts.KEY_WORLDSTORIES_WAITLINES: [waits.line for waits in news.waiting]}
+                  comm_consts.KEY_WORLDSTORIES_WAITLINES: [waits.line for waits in news.waiting],
+                  comm_consts.KEY_WORLDSTORIES_WAITIDS: [waits.waiting_id for waits in news.waiting],
+                  comm_consts.KEY_WORLDSTORIES_WAITPLACENAMES: [waits.place_name for waits in news.waiting],
+                  comm_consts.KEY_WORLDSTORIES_WAITREASONS: [waits.reason for waits in news.waiting],
+                  comm_consts.KEY_WORLDSTORIES_WAITDAYS: [_number_text(waits.day) for waits in news.waiting],
+                  comm_consts.KEY_WORLDSTORIES_WAITHOURS: [_number_text(waits.hour) for waits in news.waiting],
+                  comm_consts.KEY_WORLDSTORIES_DAYSWAITS: news.days_waits}
+    if news.story_meetings:
+        reply[comm_consts.KEY_WORLDSTORIES_STORYMEETINGS] = list(news.story_meetings)
+    return reply | _write_journal(news.journal)
+
+
+def _write_journal(stories: Iterable[JournalStory]) -> dict[str, list[str]]:
+    """Missing without a story. The people of all stories are in one list, one story after the other, and each story says how many are its own"""
+    stories = list(stories)
+    if not stories:
+        return {}
+    reply = {comm_consts.KEY_WORLDSTORIES_JOURNALNUMBERS: [str(story.number) for story in stories],
+             comm_consts.KEY_WORLDSTORIES_JOURNALSTEPS: [story.step_id for story in stories],
+             comm_consts.KEY_WORLDSTORIES_JOURNALTITLES: [story.title for story in stories],
+             comm_consts.KEY_WORLDSTORIES_JOURNALTEXTS: [story.text for story in stories],
+             comm_consts.KEY_WORLDSTORIES_JOURNALENDED: ["1" if story.has_ended else "0" for story in stories],
+             comm_consts.KEY_WORLDSTORIES_JOURNALCOUNTS: [str(len(story.people)) for story in stories]}
+    people = [person for story in stories for person in story.people]
+    if people:
+        reply |= {comm_consts.KEY_WORLDSTORIES_JOURNALNAMES: [person.name for person in people],
+                  comm_consts.KEY_WORLDSTORIES_JOURNALBASEIDS: [person.base_id for person in people],
+                  comm_consts.KEY_WORLDSTORIES_JOURNALREFIDS: [person.ref_id for person in people]}
     return reply
+
+
+def _number_text(number: int | None) -> str:
+    """The lists of the game's scripts are all lists of texts. "-1" for no number"""
+    return str(-1 if number is None else number)

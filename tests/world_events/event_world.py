@@ -1,7 +1,7 @@
 """The small Skyrim of the World Stories tests, in which World Events is played. WorldWithBoth plays both features side by side"""
 import re
 import threading
-from typing import Any
+from typing import Any, Sequence
 
 from src.config.config_loader import ConfigLoader
 from src.world_events.event import Event
@@ -12,7 +12,7 @@ from src.world_stories.daily_work import DailyWork, Job
 from src.world_stories.story_editor import StoryEditor
 from src.world_stories.story_tables import StoryTables
 from src.world_stories.world_stories import WorldStories
-from tests.world_stories.story_world import RIFTEN, WHITERUN, WORLD_ID, FakeJudge, FakeWriter, World, names_in, section
+from tests.world_stories.story_world import RIFTEN, WHITERUN, WORLD_ID, FakeJudge, FakeWriter, World, names_in, new_ones_wanted, section
 
 ANNA, BJORN, CARLA = "Anna Longhair", "Bjorn Oakhand", "Carla Swift" # Everybody with the tag bannered_mare
 KARI, LEIF = "Kari Hook", "Leif Barrel" # Everybody with the tag ragged_flagon, in another hold
@@ -23,26 +23,25 @@ EVENT_MARKS = re.compile(r"^\[Event (\d+)\]\r?$", re.MULTILINE)
 
 
 class FakeEventWriter(FakeWriter):
-    """The first two people it is told about take part"""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.status = "goal reached"
+    """The first two people it is told about take part, or everybody who was selected"""
 
     def good_answer(self, prompt: str) -> dict[str, Any]:
         number = len(self.prompts)
-        others = names_in(prompt, "## Other People that might get involved")[:2]
-        drives = re.findall(r"^- (.+?):", section(prompt, "## Possible Drives"), re.MULTILINE)
+        drives, others = new_ones_wanted(prompt)
         return {"events": [{
-            "drive": drive, "just_happened": f"just happened {number}{letter}", "goal": f"goal {number}{letter}", "reason": f"reason {number}{letter}",
+            **drive, "just_happened": f"just happened {number}{letter}", "goal": f"goal {number}{letter}", "reason": f"reason {number}{letter}",
             "loses_if_fails": f"loses {number}{letter}", "obstacle": f"obstacle {number}{letter}", "why_no_easy_way_out": f"no way out {number}{letter}",
             "others": [{"name": name, "wants": f"wants {number}{letter}", "part_in_story": f"part {number}{letter}"} for name in others],
-            "what_happens": f"happens {number}{letter}", "story_status": self.status, "title": f"Event {number}{letter}"} for drive, letter in zip(drives, "abc")]}
+            "what_happens": f"happens {number}{letter}", "title": f"Event {number}{letter}"} for drive, letter in zip(drives, "abc")]}
 
 
 class FakeEventJudge(FakeJudge):
     MAIN_PERSON = r"an event about (.+?), which begins and ends today"
     remembers = "remembers" # So a test can tell what comes from a story and what from an event
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.days = None # An event has no next step
 
     def good_answer(self, prompt: str) -> dict[str, Any]:
         answer = super().good_answer(prompt)
@@ -122,8 +121,8 @@ class EventWorld(World):
 
     # --- The buttons ---
 
-    def start(self, name: str = "", tag: str = "") -> Job:
-        return self.press(self.world_events.start_event(WORLD_ID, self.person(name) if name else None, tag))
+    def start(self, name: str = "", tag: str = "", others: Sequence[str] = (), idea: str = "") -> Job:
+        return self.press(self.world_events.start_event(WORLD_ID, self.person(name) if name else None, tag, [self.person(other) for other in others], idea))
 
     def again(self, number: int = 1) -> Job:
         return self.press(self.world_events.write_event_again(WORLD_ID, number))
@@ -207,8 +206,8 @@ class WorldWithBoth(World):
         found = {file.split("_summary_")[0]: events_in(text) for file, text in self.all_memories().items()}
         return {name: entries for name, entries in found.items() if entries}
 
-    def start_event(self, name: str = "", tag: str = "") -> Job:
-        return self.press(self.events.start_event(WORLD_ID, self.person(name) if name else None, tag))
+    def start_event(self, name: str = "", tag: str = "", others: Sequence[str] = (), idea: str = "") -> Job:
+        return self.press(self.events.start_event(WORLD_ID, self.person(name) if name else None, tag, [self.person(other) for other in others], idea))
 
     def only_buttons(self) -> None:
         self.config.world_events_at_once = self.config.world_stories_at_once = 0

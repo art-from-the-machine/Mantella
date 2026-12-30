@@ -15,7 +15,8 @@ only Mantella writes (hold_model_blocks). apply_model_conditions applies them wh
 import logging
 import re
 from dataclasses import dataclass
-from typing import Any
+from itertools import combinations
+from typing import Any, Iterator
 
 from src.prompt_errors import PromptConditionError
 
@@ -41,6 +42,7 @@ _MODEL_EXAMPLE = "{if model has claude}"
 # A note for the player reading the prompt: {note: what this part does}. It is never sent. One line, no curly brackets inside.
 # It takes the spaces before it, so a note at the end of a line leaves no trailing space
 NOTE_RE = re.compile(r"[ \t]*\{[ \t]*note[ \t]*:[^{}\n]*\}", re.IGNORECASE)
+_MOST_COMBINED = 8 # See every_version
 
 
 def near_miss_problem(text: str) -> str | None:
@@ -356,6 +358,29 @@ def apply_model_conditions_to_request(value: Any, model: str) -> Any:
         changed = {key: apply_model_conditions_to_request(item, model) for key, item in value.items()}
         return value if all(changed[key] is item for key, item in value.items()) else changed
     return value
+
+
+def every_version(text: str, allowed: set[str]) -> Iterator[tuple[str, frozenset[str]]]:
+    """What the conditional blocks can make of a text, each time with the conditions that are true then: once for every combination of the
+    conditions it uses, each with every AI model it names. With more than _MOST_COMBINED conditions, only with none, with each one alone, with
+    all but one, and with all of them, as the number of combinations doubles with every condition
+
+    Raises:
+        PromptConditionError: as apply_conditions
+    """
+    situations: set[str] = set()
+    models: set[str] = {"no model"}
+    for match in TAG_RE.finditer(strip_notes(text or "")):
+        tag = _tag_from_match(match)
+        for group in _read(tag.expression, allowed, {}, tag.original) if tag.expression else []:
+            situations |= {condition.name for condition in group if condition.name != MODEL_WORD}
+            models |= {condition.value for condition in group if condition.name == MODEL_WORD}
+    names = sorted(situations)
+    counts = range(len(names) + 1) if len(names) <= _MOST_COMBINED else (0, 1, len(names) - 1, len(names))
+    for count in counts:
+        for active in combinations(names, count):
+            for model in sorted(models):
+                yield apply_conditions(text, set(active), allowed, model=model), frozenset(active)
 
 
 def find_condition_error(text: str, allowed: set[str], explanations: dict[str, str] | None = None) -> str | None:

@@ -18,3 +18,16 @@ class PromptConditionError(PromptSectionError):
         self.variable = ""
         self.problem = problem
         Exception.__init__(self, f"Refusing LLM call. The prompt's conditional blocks are broken: {problem}")
+
+
+class AnswerFieldError(PromptSectionError):
+    """An answer format has lost the name of a field that Mantella reads in the answer, so no answer could be used
+
+    Args:
+        problem (str): which one, in plain words, as shown in the prompt editor
+    """
+
+    def __init__(self, problem: str):
+        self.variable = ""
+        self.problem = problem
+        Exception.__init__(self, f"Refusing LLM call. {problem}")

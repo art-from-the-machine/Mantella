@@ -18,7 +18,7 @@ log = get_topic_logger(LogTopic.WORLD_STORIES)
 def why_main_cannot_go_on(story: Story, people: StoryPeople) -> str:
     """Why a story ends because of its main person. '' if it doesn't"""
     character = people.find(story.main)
-    if people.is_left_out(story.main) or (character and people.is_under_eighteen(character)):
+    if people.is_left_out(story.main):
         return MAIN_LEFT_OUT
     problem = people.problem_in_game(story.main)
     if problem == Problem.DEAD:
@@ -131,7 +131,7 @@ class MemoryKeeper:
         if entry.state == WAITING:
             file = context.memory_file(store, people, entry.person) # Not where it was before: they may have another name in the game now
             entry.saved_at = entry.saved_at or context.now()
-            file.add(*key, happening.day, entry.saved_at, entry.text)
+            file.add(*key, day=happening.day, saved_at=entry.saved_at, text=entry.text)
             entry.state, entry.folder, entry.is_changed = WRITTEN, context.memories.folder_name(file), False
             entry.name_in_file = context.name_and_ref_id(people, entry.person)[0]
             self.__to_shorten[file.path] = (entry.person, people.name_in_game(entry.person))
@@ -139,7 +139,7 @@ class MemoryKeeper:
         file = context.memory_file(store, people, entry.person, entry)
         if entry.is_changed:
             entry.is_changed = False
-            if not file.change(*key, entry.text):
+            if not file.change(*key, text=entry.text):
                 entry.state = GONE
                 return
         if happening.is_waiting:
@@ -233,7 +233,10 @@ class StoryKeeper(MemoryKeeper):
         the day of the first deleted one, or on the day on which somebody began to wait for the player before it"""
         position = next((position for position, step in enumerate(story.steps) if step.is_waiting), len(story.steps)) if first is None else first
         days = [step.day for step in story.steps[position:position + 1]]
-        days += [waiting.day for waiting in story.steps[position - 1].waitings if waiting.is_hidden] if position else []
+        if position:
+            before = story.steps[position - 1]
+            days += [waiting.day for waiting in before.waitings if waiting.is_hidden]
+            days += [before.due_day] if before.due_day is not None and before.moved_day is None else [] # What moved the step has not happened yet
         record.cut_steps(story, position)
         if story.steps:
             record.drop_hidden_waitings(story, len(story.steps))
@@ -317,9 +320,12 @@ class StoryKeeper(MemoryKeeper):
     @staticmethod
     def __bring_back_waitings(step: StoryStep, day: int) -> None:
         """Whoever waited for the player from this day on waits again. How it ended depends on what the player does this time"""
-        for waiting in step.waitings:
-            if waiting.is_hidden and waiting.day <= day:
-                waiting.bring_back(with_end=False)
+        came_back = [waiting for waiting in step.waitings if waiting.is_hidden and waiting.day <= day and not waiting.is_meeting]
+        for waiting in came_back:
+            waiting.bring_back(with_end=False)
+        for waiting in step.open_waitings: # Whoever began to wait after it was over. So it is over again
+            if waiting.end and any(later.round > waiting.round and later.day >= waiting.end.day for later in came_back):
+                waiting.bring_back(with_end=True)
 
     @staticmethod
     def cut_short(story: Story, reason: str, day: int) -> str:

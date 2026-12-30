@@ -3,11 +3,12 @@ from dataclasses import dataclass
 from typing import Any, Callable
 
 from src.config.config_loader import ConfigLoader
+from src.world_stories.player_choice import PlayerChoice
 from src.world_stories.story import DriveText, Story, StoryStep
 from src.world_stories.story_checker import Finder, StoryChecker, Version
 from src.world_stories.story_people import Character
-from src.world_stories.story_requests import CREATION_PROMPT, STEP_PROMPT, WORLD_STORIES, RequestTooLong, StoryClient, StoryRequest
-from src.world_stories.story_texts import CREATION_FORMAT, ENDING_SENTENCE, NOBODY, STEP_FORMAT, drives_text, form_text, steps_text
+from src.world_stories.story_requests import CREATION, STEP, WORLD_STORIES, RequestTooLong, StoryClient, StoryRequest
+from src.world_stories.story_texts import ENDING_SENTENCE, NOBODY, drives_text, form_text, steps_text
 
 WRITER = "World Stories Writer"
 Describe = Callable[[Character], str] # A person as the requests show them: name, bio and memories
@@ -15,13 +16,24 @@ FinderFor = Callable[[list[Character]], Finder] # Shortened names are looked up 
 
 
 @dataclass
-class CreationTask:
+class NewTask:
+    """What the requests for a new story and for an event need alike"""
     main: Character
-    others: list[Character]
-    drives: list[DriveText]
+    choice: PlayerChoice
+    others: list[Character] # Who is suggested besides those the player selected
+    drives: list[DriveText] # None if the player had an idea
     unavailable: list[str]
     player_name: str
-    most_people: int
+    people_suggested: int
+
+    @property
+    def most_people(self) -> int:
+        """How many people the request can have besides the main person"""
+        return self.people_suggested + len(self.choice.people)
+
+
+@dataclass
+class CreationTask(NewTask):
     shortest: int
     longest: int
 
@@ -34,11 +46,13 @@ class StepTask:
     last_step: int
     this_day: int
     result_sentence: str # '' for the last possible step
-    changes: str # Who has died or is traveling with the player
+    changes: str # What has happened since the last step, what is new for the people in the story, and who has died or is traveling with the player
     people: list[Character] # Everybody who has been part of the story so far
     possible_new: list[Character] # Those the story mentions, then those who were drawn
     unavailable: list[str]
     player_name: str
+    shortest: int
+    longest: int
 
     @property
     def is_last(self) -> bool:
@@ -78,6 +92,27 @@ class VersionWriter:
             kept.pop()
 
     @classmethod
+    def _ask_for_new(cls, request: StoryRequest, task: NewTask, list_name: str, check: Callable[[Any, Finder], tuple[Version | None, list[str]]],
+                     describe: Describe, finder_for: FinderFor, is_cancelled: Callable[[], bool]) -> list[Version]:
+        """Three new stories or events. Whoever the player selected always stays in the request
+
+        Args:
+            list_name: what the list of the three is called in the answer
+        """
+        choice = task.choice
+
+        def build(suggested: list[Character]) -> str:
+            texts = {"drives": drives_text(task.drives), "main_person_bio": describe(task.main), "people": cls._describe_all([*choice.people, *suggested], describe)}
+            needed = (["idea"] if choice.idea else []) + (["selected_people"] if choice.people else [])
+            return request.build(texts | choice.texts(task.main.name), needed)
+
+        prompt, suggested = cls._fit(request, build, task.others)
+        find = finder_for([task.main, *choice.people, *suggested])
+        # Three stories that begin with the same idea can't be told apart by it
+        return request.ask(prompt, lambda data: cls._read(data, list_name, lambda entry: check(entry, find), (lambda version: version.fields["drive"]) if task.drives else None),
+                           is_cancelled)
+
+    @classmethod
     def _read(cls, data: Any, list_name: str, check: Callable[[Any], tuple[Version | None, list[str]]],
               unique: Callable[[Version], str] | None = None) -> tuple[list[Version] | None, list[str]]:
         """Checks each version by itself. Those that don't pass are left out
@@ -111,32 +146,30 @@ class StoryWriter(VersionWriter):
 
     def invent_stories(self, task: CreationTask, describe: Describe, finder_for: FinderFor, is_cancelled: Callable[[], bool]) -> list[Version]:
         """The stories that passed the checks, at least one. Raises StoryRequestFailed if there is none"""
-        request = StoryRequest(self.__config, self.__client, WRITER, CREATION_PROMPT, self.__config.world_stories_creation_prompt, CREATION_FORMAT, self.__language)
-        values = {
+        request = StoryRequest(self.__config, self.__client, WRITER, CREATION, {
             "player_name": task.player_name, "main_person": task.main.name, "most_people": str(task.most_people),
             "unavailable_people": ", ".join(task.unavailable) or NOBODY, "shortest": str(task.shortest), "longest": str(task.longest), "language": self.__language,
-        }
+        }, task.choice.conditions)
+        return self._ask_for_new(request, task, "stories", lambda entry, find: self.__checker.check_story(entry, task.drives, task.main.name, find, task.choice),
+                                 describe, finder_for, is_cancelled)
 
-        def build(others: list[Character]) -> str:
-            return request.build(values, {"drives": drives_text(task.drives), "main_person_bio": describe(task.main), "people": self._describe_all(others, describe)})
+    def invent_steps(self, task: StepTask, describe: Describe, describe_without_new: Describe, finder_for: FinderFor, is_cancelled: Callable[[], bool]) -> list[Version]:
+        """The versions of the next step that passed the checks, at least one
 
-        prompt, others = self._fit(request, build, task.others)
-        find = finder_for([task.main, *others])
-        return request.ask(prompt, lambda data: self._read(data, "stories", lambda entry: self.__checker.check_story(entry, task.drives, task.main.name, find),
-                                                            lambda version: version.fields["drive"]), is_cancelled)
-
-    def invent_steps(self, task: StepTask, describe: Describe, finder_for: FinderFor, is_cancelled: Callable[[], bool]) -> list[Version]:
-        """The versions of the next step that passed the checks, at least one"""
-        request = StoryRequest(self.__config, self.__client, WRITER, STEP_PROMPT, self.__config.world_stories_step_prompt, STEP_FORMAT, self.__language)
-        values = {
+        Args:
+            describe_without_new: without the memories that stand in task.changes
+        """
+        request = StoryRequest(self.__config, self.__client, WRITER, STEP, {
             "player_name": task.player_name, "step_number": str(task.step_number), "last_step": str(task.last_step), "last_day": str(task.last_day),
             "this_day": str(task.this_day), "days_since": str(task.days_since), "result": task.result_sentence or ENDING_SENTENCE,
-            "unavailable_people": ", ".join(task.unavailable) or NOBODY, "language": self.__language,
-        }
+            "unavailable_people": ", ".join(task.unavailable) or NOBODY, "shortest": str(task.shortest), "longest": str(task.longest), "language": self.__language,
+        })
+
+        in_story = self._describe_all(task.people, describe_without_new if request.has("changes") else describe)
 
         def build(possible_new: list[Character]) -> str:
-            return request.build(values, {"story": form_text(task.story), "steps": steps_text(task.steps, task.player_name), "changes": task.changes,
-                                          "people": self._describe_all(task.people, describe), "possible_new_people": self._describe_all(possible_new, describe)})
+            return request.build({"story": form_text(task.story), "steps": steps_text(task.steps, task.player_name), "changes": task.changes,
+                                  "people": in_story, "possible_new_people": self._describe_all(possible_new, describe)})
 
         prompt, possible_new = self._fit(request, build, task.possible_new)
         find = finder_for([*task.people, *possible_new])

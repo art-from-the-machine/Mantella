@@ -18,7 +18,8 @@ from src.logs.topic_logger import get_topic_logger
 from src.quest_tags.history import write_json
 from src.world_stories.current_conversation import is_person_in_game
 from src.world_stories.names_in_game import NamesInGame
-from src.world_stories.story import WRITTEN, Meeting, MemoryEntry, PersonRef, Story, StoryStep, WaitingEnd, WaitsForPlayer, is_among
+from src.world_stories.story import (NOT_COME, WRITTEN, Meeting, MemoryEntry, PersonRef, Story, StoryStep, Waiter, WaitingEnd, WaitsForPlayer,
+                                     is_among)
 from src.world_stories.story_mark import MARK_RE
 from src.world_stories.story_people import Answer
 from src.world_stories.story_texts import waited_in_vain_text
@@ -37,14 +38,16 @@ class Removal:
     story: int
     step: int
     name_in_file: str = ""
+    waiting: int = 0 # The third number of its mark, if it has one (WaitingEnd.key)
 
     @property
-    def key(self) -> tuple[int, int]:
-        return self.story, self.step
+    def key(self) -> tuple[int, ...]:
+        return (self.story, self.step, self.waiting) if self.waiting else (self.story, self.step)
 
     @staticmethod
     def from_dict(data: dict[str, Any]) -> "Removal":
-        return Removal(PersonRef.from_dict(data["person"]), str(data.get("folder", "")), int(data["story"]), int(data["step"]), str(data.get("name_in_file", "")))
+        return Removal(PersonRef.from_dict(data["person"]), str(data.get("folder", "")), int(data["story"]), int(data["step"]), str(data.get("name_in_file", "")),
+                       int(data.get("waiting", 0)))
 
 
 @dataclass
@@ -116,14 +119,14 @@ class Record(WorldRecord):
         return self.story(number)
 
     def happenings(self) -> Iterator[tuple[tuple[int, ...], StoryStep | WaitingEnd]]:
-        """Every step, with the numbers of its story and its own. What somebody remembers of having waited for the player after the last step
-        counts like one more step"""
+        """Every step, with the numbers of its story and its own. What somebody remembers of having waited for the player in vain follows the
+        step after which they did"""
         for story in self.stories:
             for number, step in enumerate(story.steps, start=1):
                 yield (story.number, number), step
                 for waiting in step.waitings:
                     if waiting.end and waiting.end.memories:
-                        yield (story.number, number + 1), waiting.end
+                        yield waiting.end.key(story.number, number), waiting.end
 
     def has_hidden(self) -> bool:
         return super().has_hidden() or any(step.has_hidden_waiting for story in self.stories for step in story.steps)
@@ -138,6 +141,17 @@ class Record(WorldRecord):
     def meeting_with(self, people: list[PersonRef]) -> Meeting | None:
         """A meeting that one of these people has agreed on with MeetAt, and that is still to come"""
         return next((meeting for meeting in self.meetings if not meeting.was_missed and any(self.is_meeting_of(person, meeting) for person in people)), None)
+
+    def meeting_before_next_step(self, story: Story, most_days: int) -> Meeting | None:
+        """The meeting with the player that the story waits for: its next step, or the question after the last one. A meeting that is too far away
+        doesn't stop a story, or one agreement could do so for a month
+
+        Args:
+            most_days: Longest Time Between Steps. The limit counts from the day on which the step was due at first. None after the last step
+        """
+        limit = None if story.is_over() else story.first_due_day() + most_days
+        return next((meeting for meeting in self.meetings if not meeting.was_missed and (limit is None or meeting.day is None or meeting.day <= limit)
+                     and any(self.is_meeting_of(person, meeting) for person in story.people())), None)
 
     def is_meeting_of(self, person: PersonRef, meeting: Meeting) -> bool:
         return is_person_in_game(person, self.names.name_of(person), meeting.person)
@@ -161,7 +175,16 @@ class Record(WorldRecord):
                     self.__hide_waiting(waiting, day, now)
             newest = story.newest_step()
             if newest and newest[1] is story.steps[-1]: # Otherwise, a later step that comes back needs to know of it
-                newest[1].waitings = [waiting for waiting in newest[1].waitings if not (waiting.is_meeting and waiting.is_hidden)]
+                number, step = newest
+                for waiting in step.waitings:
+                    if waiting.is_meeting and waiting.is_hidden:
+                        self.__forget_end(story, number, waiting)
+                step.waitings = [waiting for waiting in step.waitings if not (waiting.is_meeting and waiting.is_hidden)]
+                if step.moved_day is not None and step.moved_day > day and step.due_day is not None:
+                    story.next_step_day = step.due_day # The talk or the agreement that moved it has not happened yet
+            for step in story.steps:
+                if step.moved_day is not None and step.moved_day > day:
+                    step.moved_day, step.agreed = None, []
             if story.cut_short_day is not None and story.cut_short_day > day:
                 story.cut_short_day, story.cut_short_reason = None, "" # The main person is alive again
             story.version += 1
@@ -173,33 +196,53 @@ class Record(WorldRecord):
             waiting.hidden_at = now
         if waiting.received_day is not None and waiting.received_day > day:
             waiting.received_day = None
+        if waiting.over_day is not None and waiting.over_day > day:
+            waiting.over_day = None
         if waiting.end and waiting.end.day > day and not waiting.end.is_waiting:
             waiting.end.is_waiting, waiting.end.hidden_at = True, now
 
-    def end_waiting(self, story: Story, how: str, next_step_day: int | None = None) -> None:
-        """Nobody waits for the player any more, and the story goes on. After its last step, whoever has waited in vain remembers it.
+    def end_waiting(self, story: Story, waiting: WaitsForPlayer, how: str, days_until_next: int | None = None) -> None:
+        """These people no longer wait for the player. Once nobody does, the story goes on. Whoever has waited in vain remembers it.
 
         Args:
-            next_step_day: today if not given
+            waiting: one of story.open_waitings()
+            days_until_next: after a talk, in how many days the next step is due. But not after a day on which somebody has agreed to meet the player
         """
         number, step = story.step_about_player() or (0, None)
-        waiting = step.open_waiting if step else None
-        if step is None or waiting is None:
+        if step is None or not any(waiting is other for other in step.open_waitings):
             return
         today = self.current_day or 0
         self.__forget_end(story, number, waiting)
-        waiting.end = WaitingEnd(today, how)
+        self.__end(step, waiting, how)
         if not step.is_ending:
-            story.next_step_day = today if next_step_day is None else next_step_day
-        elif waiting.was_missed:
-            waiting.end.memories = [MemoryEntry(waiter.person, waited_in_vain_text([waiter.person.name], waiting.where, self.player_name))
-                                    for waiter in waiting.people if waiter.person.name in waiting.names]
+            day = max(today, story.next_step_day) if days_until_next is None else today + days_until_next
+            agreed_day = step.next_agreed_day(today)
+            story.move_next_step(step, day if agreed_day is None else min(day, agreed_day), today)
         story.version += 1
         log.info(f"{' and '.join(waiting.names)} no longer wait{'s' if len(waiting.names) == 1 else ''} for the player because of {story.title}: {how}")
 
+    def __end(self, step: StoryStep, waiting: WaitsForPlayer, how: str) -> None:
+        waiting.end = None
+        number = step.memory_number()
+        waiting.end = WaitingEnd(self.current_day or 0, how, number=number)
+        if waiting.was_missed:
+            waiting.end.memories = [MemoryEntry(waiter.person, waited_in_vain_text([waiter.person.name], waiting.where, self.player_name))
+                                    for waiter in waiting.people if waiter.person.name in waiting.names]
+
+    def note_missed_meeting(self, story: Story, waiters: list[Waiter], place: str) -> None:
+        """Some of the people in a story have waited for the player in vain, as agreed on with MeetAt"""
+        newest = story.step_about_player()
+        if newest is None:
+            return
+        step = newest[1]
+        waiting = WaitsForPlayer(waiters, self.current_day or 0, place, is_meeting=True, round=max(1, step.last_round))
+        self.__end(step, waiting, NOT_COME)
+        step.waitings.append(waiting)
+        story.version += 1
+
     def __forget_end(self, story: Story, step_number: int, waiting: WaitsForPlayer) -> None:
         for entry in waiting.end.memories if waiting.end else []:
-            self.forget_entry(story, step_number + 1, entry)
+            self.__forget_key(waiting.end.key(story.number, step_number), entry)
 
     def drop_hidden_waitings(self, story: Story, step_number: int) -> None:
         """The story goes on differently, so nobody waits again on the day on which they did before. After the last step, Mantella asks anew"""
@@ -214,11 +257,8 @@ class Record(WorldRecord):
         """Deletes every step after the first ones. Without any step left, the whole story is deleted"""
         if keep >= len(story.steps):
             return
+        self.forget_steps(story, keep)
         for number, step in enumerate(story.steps[keep:], start=keep + 1):
-            for entry in step.memories:
-                self.forget_entry(story, number, entry)
-            for waiting in step.waitings:
-                self.__forget_end(story, number, waiting)
             log.debug(f"Deleted step {number} of {story.title}: {step.what_happens}")
         del story.steps[keep:]
         if story.steps:
@@ -228,10 +268,21 @@ class Record(WorldRecord):
         if not story.steps:
             self.stories.remove(story)
 
+    def forget_steps(self, story: Story, keep: int = 0) -> None:
+        """Nobody remembers the steps after the first ones any more, nor having waited for the player after them"""
+        for number, step in enumerate(story.steps[keep:], start=keep + 1):
+            for entry in step.memories:
+                self.forget_entry(story, number, entry)
+            for waiting in step.waitings:
+                self.__forget_end(story, number, waiting)
+
     def forget_entry(self, story: Story, step_number: int, entry: MemoryEntry) -> None:
         """An entry has to disappear from the memory file, if it is there"""
+        self.__forget_key((story.number, step_number), entry)
+
+    def __forget_key(self, key: tuple[int, ...], entry: MemoryEntry) -> None:
         if entry.state == WRITTEN:
-            self.removals.append(Removal(entry.person, entry.folder, story.number, step_number, entry.name_in_file))
+            self.removals.append(Removal(entry.person, entry.folder, key[0], key[1], entry.name_in_file, *key[2:]))
 
     def delete(self, item: Story) -> None:
         self.delete_story(item)

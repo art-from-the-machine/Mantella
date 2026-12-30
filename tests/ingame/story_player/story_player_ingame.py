@@ -42,7 +42,7 @@ from tests.ingame.story_player.game_link import start_game_link # noqa: E402
 from tests.ingame.story_player.story_stand_in import (GAME, GAME_MASTER, JUDGE, MODEL, NOTE, NPC, OTHER, SOMEBODY_COMES, STORY_WAITS, SUMMARY, WAITING, # noqa: E402
                                                       WISHES, WRITER, Entry, Recording, StoryPlan, judged_step, start_story_stand_in, written_step)
 from tests.ingame.talk_settings.talk_settings_ingame import LOG_SETTINGS, TIME_FORMAT, Report, default_mantella_folder, read_log, write_settings # noqa: E402
-from tests.world_stories.story_world import section # noqa: E402
+from tests.world_stories.story_world import since_last_step # noqa: E402
 
 BACKUP_FILE = "config.ini.bak-story-test" # In Mantella's folder: your config.ini before the test
 RECORDING_FILE = "story_test_recording.jsonl" # In Mantella's folder: everything that happened
@@ -209,10 +209,11 @@ def check_memories(entries: list[Entry], report: Report) -> None:
     report.check(bool(summaries) and not any("remembers of it:" in text for text in summaries), f"summaries: {len(summaries)} conversations were remembered, without the reason why somebody came")
     written = {written_step(entry.data["text"]): entry.data["text"] for entry in entries if entry.kind == MODEL and entry.what == WRITER}
     player = next((names_in(entry)[0] for entry in entries if entry.kind == GAME and entry.what == START), "")
-    report.check(3 in written and "## Since the Last Step" not in written[3], "since-last-step-talked: the third step isn't told that Hulda could not find you, as you have talked")
-    since = section(written[4], "## Since the Last Step") if 4 in written and "## Since the Last Step" in written[4] else ""
-    report.check(f"Mikael and Farengar Secret-Fire wanted to talk to {player}, but could not find {player}." in since, f"since-last-step: the fourth step is told who could not find you: {since.strip() or 'nothing'}")
-    report.check("Hulda" not in since, "since-last-step-older-save: Hulda isn't among them, as you have talked again after loading the older save")
+    lines, new_memories = since_last_step(written.get(3, ""))
+    report.check(not lines and list(new_memories) == ["Hulda"], f"since-last-step-talked: the third step is told what is new for Hulda, as you have talked, and not that she could not find you: {lines} {new_memories}")
+    lines, new_memories = since_last_step(written.get(4, ""))
+    report.check(lines == [f"- Mikael and Farengar Secret-Fire wanted to talk to {player}, but could not find {player}."], f"since-last-step: the fourth step is told who could not find you: {lines or 'nobody'}")
+    report.check(list(new_memories) == ["Hulda"], f"since-last-step-older-save: Hulda isn't among them, as you have talked again after loading the older save. That is new for her: {new_memories}")
 
 
 def check_waiting(entries: list[Entry], report: Report) -> None:
@@ -231,10 +232,10 @@ def check_waiting(entries: list[Entry], report: Report) -> None:
     written = [i for i, entry in enumerate(entries) if entry.kind == MODEL and entry.what == WRITER]
     steps = {written_step(entries[i].data["text"]) for i in written}
     report.check(steps == {2} and bool(asked) and written[0] > asked[-1], f"step: only the second step was written, after the last question: {sorted(steps)}")
-    text = entries[written[-1]].data["text"] if written else ""
-    since = section(text, "## Since the Last Step") if "## Since the Last Step" in text else ""
-    report.check(f"Mikael waited for {player} at The Bannered Mare, but {player} did not show up." in since and "Farengar" not in since,
-                 f"since-last-step: it is told that only Mikael waited in vain: {since.strip() or 'nothing'}")
+    lines, new_memories = since_last_step(entries[written[-1]].data["text"] if written else "")
+    in_vain = f"Mikael waited for {player} at The Bannered Mare, but {player} did not show up."
+    report.check(not lines and in_vain in new_memories.get("Mikael", "") and "did not show up" not in new_memories.get("Farengar Secret-Fire", ""),
+                 f"since-last-step: it is told that only Mikael waited in vain: {lines} {new_memories}")
 
 
 def check_stand_in(entries: list[Entry], report: Report) -> None:

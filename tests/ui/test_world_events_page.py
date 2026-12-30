@@ -6,8 +6,10 @@ import pandas as pd
 import pytest
 
 from src.config.definitions.game_definitions import GameEnum
+from src.llm.client_base import ClientBase
 from src.ui import settings_ui_constructor, start_ui, tag_editor_page, world_events_page, world_stories_page
 from src.ui import world_events_rows as rows
+from src.ui.npc_labels import build_labels_and_map
 from src.ui.start_ui import StartUI
 from src.ui.world_events_page import EventsSection, build_world_events_page, start_event_messages
 from src.ui.world_stories_page import ListSection
@@ -18,6 +20,7 @@ from src.world_events.world_events import WorldEvents
 from src.world_stories.story import GONE
 from src.world_stories.story_drives import StoryDrives
 from src.world_stories.story_tables import StoryTables
+from tests.only_this_pc import only_this_pc # noqa: F401 (no test here may reach a language model)
 from tests.world_events.event_world import ANNA, KARI, WORLD_ID, EventWorld
 
 (STATUS, EVENTS, HINT, MESSAGE, NUMBER, TEXT_KEY, MEMORY_KEY, EVENT_BOX, HEADER, WHAT_HAPPENS, TEXTS, TEXT_EDITOR, MEMORIES, MEMORY_EDITOR, CONFIRM, NEW_PERSON,
@@ -89,7 +92,7 @@ def test_the_way_through_the_page(world: EventWorld, section: EventsSection):
 
     opened = section.on_event(SimpleNamespace(index=[0, 2]))
     event = world.event
-    assert opened[NUMBER] == 1 and opened[EVENT_BOX]["visible"] and event.main.name in opened[HEADER] and "Day 10: Goal reached" in opened[HEADER]
+    assert opened[NUMBER] == 1 and opened[EVENT_BOX]["visible"] and event.main.name in opened[HEADER] and "Day 10: Has happened" in opened[HEADER]
     assert opened[WHAT_HAPPENS] == event.what_happens and opened[HINT] == ""
     assert opened[MEMORIES]["Person"].tolist() == [entry.person.name for entry in event.memories]
     assert all(not opened[box]["visible"] for box in (TEXT_EDITOR, MEMORY_EDITOR, CONFIRM))
@@ -109,7 +112,7 @@ def test_the_list_of_events(world: EventWorld, section: EventsSection):
     event = world.event
     [row] = shown(section.show()[EVENTS]).to_dict("records")
     assert list(row) == rows.EVENT_HEADERS
-    assert list(row.values()) == [event.title, "Day 10", event.main.name, ", ".join(other.person.name for other in event.others), event.drive.name, event.tag, "Whiterun Hold", "Goal reached"]
+    assert list(row.values()) == [event.title, "Day 10", event.main.name, ", ".join(other.person.name for other in event.others), event.drive.name, event.tag, "Whiterun Hold", "Has happened"]
 
 
 def test_the_newest_event_comes_first_and_one_that_waits_says_so(world: EventWorld, section: EventsSection):
@@ -120,7 +123,7 @@ def test_the_newest_event_comes_first_and_one_that_waits_says_so(world: EventWor
     world.answer_questions(world.send_day(10))
     assert world.world_events.wait_until_idle()
     table = shown(section.show()[EVENTS])
-    assert table["Day"].tolist() == ["Day 12", "Day 10"] and table["How it ended"].tolist() == ["Has not happened yet", "Goal reached"]
+    assert table["Day"].tolist() == ["Day 12", "Day 10"] and table["Status"].tolist() == ["Has not happened yet", "Has happened"]
     assert section.open_event(0)[NUMBER] == 2 and section.open_event(1)[NUMBER] == 1
 
 
@@ -228,7 +231,9 @@ def test_the_messages_of_the_buttons_in_the_editors(world: EventWorld, section: 
 
 
 @pytest.fixture
-def whole_page(world: EventWorld) -> gr.Blocks:
+def whole_page(world: EventWorld, monkeypatch) -> gr.Blocks:
+    """Without the model lists of the services. No test may ask for them, and every try would only be repeated after a pause"""
+    monkeypatch.setattr(ClientBase, "get_model_list", staticmethod(lambda *args, **kwargs: ClientBase.custom_model_list()))
     return StartUI(world.config).create_main_block()
 
 
@@ -254,12 +259,13 @@ def test_the_button_in_the_bio_editor(whole_page: gr.Blocks, monkeypatch):
     monkeypatch.setattr(start_ui, "start_event_messages", lambda config, about=None, tag="": iter([asked.append(about) or "an event"]))
     monkeypatch.setattr(start_ui, "start_story_messages", lambda config, about=None, tag="": iter([asked.append(about) or "a story"]))
     df = pd.DataFrame([{"name": ANNA, "base_id": "00A001", "race": "Nord", "ref_id": "00B001"}, {"name": KARI, "base_id": "00A00B", "race": "Nord", "ref_id": None}])
-    keys = {"Anna (Nord)": f"{ANNA}§00A001§Nord", "Kari (Nord)": f"{KARI}§00A00B§Nord"}
+    labels = build_labels_and_map(df)[0]
+    assert labels == [f"{ANNA} (00A001) — Nord", f"{KARI} (00A00B) — Nord"]
     for name, answer in (("on_start_event", "an event"), ("on_start_story", "a story")):
-        start = handler(whole_page, name, inputs=3)
-        assert last(start("Anna (Nord)", df, keys)) == last(start("Kari (Nord)", df, keys)) == answer
+        start = handler(whole_page, name, inputs=2)
+        assert last(start(labels[0], df)) == last(start(labels[1], df)) == answer
         assert [(person.name, person.base_id, person.ref_id) for person in asked] == [(ANNA, "00A001", "00B001"), (KARI, "00A00B", "")]
-        assert last(start("", df, keys)) == "Pick an NPC first." and len(asked) == 2
+        assert last(start(None, df)) == "Pick an NPC first." and len(asked) == 2
         asked.clear()
 
 

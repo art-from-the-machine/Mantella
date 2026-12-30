@@ -14,12 +14,23 @@ SPARES = 5 # How many more people are asked about than needed, in case somebody 
 MOST_ROUNDS = 6
 
 
-def is_due(record: Record, story: Story, day: int) -> bool:
+def is_due(record: Record, story: Story, day: int, most_days: int) -> bool:
     """Whether the next step has to be written now. Not while written steps still wait for their day, while somebody waits for the player, or
-    while somebody has agreed to meet them"""
-    if story.is_fully_written() or story.waiting_steps() or story.next_step_day > day:
-        return False
-    return story.open_waiting() is None and not story.steps[-1].has_hidden_waiting and record.meeting_with(story.people()) is None
+    while somebody has agreed to meet them soon enough. On a day on which somebody has agreed to meet the player, Mantella first asks again
+
+    Args:
+        most_days: Longest Time Between Steps
+    """
+    return _can_go_on(story) and story.next_step_day <= day and not story.open_waitings() and record.meeting_before_next_step(story, most_days) is None
+
+
+def is_agreed_day(story: Story, day: int) -> bool:
+    """Whether Mantella has to ask again who waits for the player, also while somebody else still does"""
+    return _can_go_on(story) and story.steps[-1].has_agreed_day(day)
+
+
+def _can_go_on(story: Story) -> bool:
+    return not story.is_fully_written() and not story.waiting_steps() and not story.steps[-1].has_hidden_waiting
 
 
 def counted_as_running(record: Record, people: StoryPeople) -> list[Story]:
@@ -132,9 +143,9 @@ class StoryQuestions(Questions):
     """Also about everybody in the stories that go on today, and those who could join them"""
 
     def __init__(self, record: Record, people: StoryPeople, settings: StorySettings, day: int, hold: str, rng: random.Random):
-        about_to_end = len([story for story in record.running() if is_due(record, story, day)])
+        about_to_end = len([story for story in record.running() if is_due(record, story, day, settings.longest)])
         # While somebody waits for the player, the answers can show that they no longer can, and then the step is written
-        due = [story for story in record.running() if is_due(record, story, day) or story.open_waiting()]
+        due = [story for story in record.running() if is_due(record, story, day, settings.longest) or story.open_waitings()]
         first: list[PersonRef] = [person for story in record.running() if story in due or any(step.day <= day for step in story.waiting_steps()) for person in story.people()]
         # Whoever travels with the player may have stopped, so their story can go on
         first += [story.main for story in record.running() if story not in due]

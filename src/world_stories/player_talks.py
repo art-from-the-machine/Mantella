@@ -90,17 +90,18 @@ def waitings_of_those_there(record: Record, people: StoryPeople) -> list[Waiting
     """Everybody who waits for the player now, those who began first come first"""
     found: list[Waiting] = []
     for story in record.stories:
-        waits, newest = story.open_waiting(), story.newest_step()
-        present = tuple(waiter for waiter in waits.people if is_still_there(waiter.person, people)) if waits else ()
-        if waits and newest and present:
-            at_place = tuple(waiter for waiter in present if not is_with_player(waiter.person, people))
-            found.append(Waiting(waits, present, at_place, story.number, newest[0], newest[1].what_happens, waits.day))
+        newest = story.newest_step()
+        for waits in story.open_waitings():
+            present = tuple(waiter for waiter in waits.people if is_still_there(waiter.person, people))
+            if newest and present:
+                at_place = tuple(waiter for waiter in present if not is_with_player(waiter.person, people))
+                found.append(Waiting(waits, present, at_place, story.number, newest[0], newest[1].what_happens, waits.day))
     return sorted(found, key=lambda waiting: (waiting.day, waiting.story))
 
 
 def does_anybody_need_player(record: Record) -> bool:
     """Mostly not. So a conversation starts as fast as without stories"""
-    return bool(wishes(record)) or any(story.open_waiting() for story in record.stories)
+    return bool(wishes(record)) or any(story.open_waitings() for story in record.stories)
 
 
 # --- What a conversation is told ---
@@ -254,9 +255,11 @@ class PlayerTalks:
                 return # It was deleted or written again meanwhile, or an older save was loaded in which it hasn't happened yet
             if told.ends_wish:
                 self.__end_wish(record, story, step, told.person)
-            if told.ends_waiting and step.open_waiting and step.open_waiting is story.open_waiting() and step.open_waiting.has(told.person):
+            newest = story.step_about_player()
+            ended = [waiting for waiting in story.open_waitings() if waiting.has(told.person)] if told.ends_waiting and newest and newest[1] is step else []
+            for waiting in ended:
                 # On the day of the next step, Mantella asks again: they may have agreed on something else
-                record.end_waiting(story, TALKED, (record.current_day or 0) + context.dice.days_until_next(context.settings.shortest, context.settings.longest))
+                record.end_waiting(story, waiting, TALKED, context.dice.days_until_next(context.settings.shortest, context.settings.longest))
 
     @staticmethod
     def __end_wish(record: Record, story: Story, step: StoryStep, person: PersonRef) -> None:

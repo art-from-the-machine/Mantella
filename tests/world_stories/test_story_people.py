@@ -8,7 +8,7 @@ import pytest
 
 from src.world_stories.editable_list import ChangeRefused
 from src.world_stories.story import PersonRef
-from src.world_stories.story_people import Problem, bio_says_under_eighteen, is_crowd_name
+from src.world_stories.story_people import Problem, is_crowd_name
 from tests.world_stories.story_world import SHIPPED_LISTS, WHITERUN, WORLD_ID, World
 
 ANNA = "Anna Longhair"
@@ -43,34 +43,18 @@ def quiet(world: World) -> World:
 def test_what_the_game_says_about_somebody(quiet: World):
     assert problem(quiet, ANNA) is None
     for state, expected in (({"dead": True}, Problem.DEAD), ({"dead": False, "follower": True}, Problem.FOLLOWER), ({"follower": False, "exists": False}, Problem.NOT_IN_GAME),
-                            ({"exists": True, "child": True}, Problem.UNDER_EIGHTEEN), ({"child": False, "hidden": True}, Problem.HIDDEN), ({"hidden": False}, None)):
+                            ({"exists": True, "hidden": True}, Problem.HIDDEN), ({"hidden": False}, None)):
         tell(quiet, ANNA, **state)
         assert problem(quiet, ANNA) == expected, state
 
 
-@pytest.mark.parametrize("values", [{"voice_model": "FemaleChild"}, {"advanced_voice_model": "MaleChild"}, {"skyrim_voice_folder": "femalechild"}, {"race": "NordRaceChild"}])
-def test_a_child_by_its_voice_or_race(quiet: World, values):
+@pytest.mark.parametrize("values", [{"voice_model": "FemaleChild"}, {"advanced_voice_model": "MaleChild"}, {"skyrim_voice_folder": "femalechild"}, {"race": "NordRaceChild"},
+                                    {"bio": "Tim Young is a sixteen-year-old teenager."}])
+def test_children_and_teenagers_can_be_in_a_story(quiet: World, values):
     quiet.game.add("Tim Young", **values)
-    assert problem(quiet, "Tim Young") == Problem.UNDER_EIGHTEEN
-    assert "is under eighteen" in quiet.start("Tim Young").message
-
-
-def test_the_fixed_list_and_the_bio_of_the_player(quiet: World):
-    with open(os.path.join(SHIPPED_LISTS, "under_eighteen.csv"), encoding="utf-8") as f:
-        row = next(row for row in csv.DictReader(f) if row["base_id"])
-    quiet.game.add(row["name"], base_id=row["base_id"])
-    quiet.game.add("Rita Bold", bio="Rita is sixteen years old.")
-    quiet.game.add("Sven Bold", bio="Sven has a sixteen years old daughter.")
-    quiet.game.with_bio_from_player = {"Rita Bold", "Sven Bold"}
-    assert problem(quiet, row["name"]) == Problem.UNDER_EIGHTEEN
-    assert problem(quiet, "Rita Bold") == Problem.UNDER_EIGHTEEN
-    assert problem(quiet, "Sven Bold") is None
-
-
-@pytest.mark.parametrize("bio,expected", [("She is a teenager.", True), ("A 15-year-old girl.", True), ("Age: 17", True), ("aged 16, he works", True), ("He is 18 years old.", False),
-                                          ("When she was a teenager, she left.", False), ("She is a teenage girl.", True), ("Their teenage son works here.", False), ("Aged 45", False), ("He has lived here for ten years.", False)])
-def test_bios_that_say_somebody_is_under_eighteen(bio, expected):
-    assert bio_says_under_eighteen(bio) == expected
+    quiet.game.with_bio_from_player = {"Tim Young"}
+    assert problem(quiet, "Tim Young") is None
+    assert not quiet.start("Tim Young").has_failed
 
 
 @pytest.mark.parametrize("name,expected", [("Whiterun Guard", True), ("Bandit Reaver Mage", True), ("Stormcloak Soldier", True), ("Jarl Ulfric Stormcloak", False),
@@ -353,7 +337,7 @@ def test_the_real_character_list(skyrim, world: World):
     people = StoryPeople(skyrim, StoryTables(world.folders), StoryFacts(1, {}, []))
     can = people.who_can(people.characters)
     names = {character.name for character in can}
-    assert {"Ysolda", "Hulda"} <= names
-    assert not {"Braith", "Lars Battle-Born", "Whiterun Guard", "Alduin"} & names
+    assert {"Ysolda", "Hulda", "Braith", "Lars Battle-Born"} <= names
+    assert not {"Whiterun Guard", "Alduin"} & names
     for hold in HOLD_NAMES:
         assert len([character for character in can if hold in character.holds]) >= 10, hold

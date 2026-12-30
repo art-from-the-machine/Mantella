@@ -574,6 +574,17 @@ def test_the_number_for_people_of_the_same_name_is_one_plugin_call_with_a_new_sk
     assert "if (currentActor.GetDisplayName() == possibleNewActor.GetDisplayName())" in add[count:]
 
 
+def test_a_bard_who_joins_a_conversation_stops_performing():
+    """The lines of somebody in a scene wait until the song is over. Before they walk over, which nobody does in a scene. It doesn't wait for the
+    song to end, as a text box can be open while the conversation starts, and then the game stands still"""
+    _scripts_or_skip()
+    add = _function("MantellaConversation", "AddActors")
+    stop = add.index("MantellaActorChecks.StopPerforming(newActor)")
+    assert add[stop - 1] == "if newActor != PlayerRef" and stop < add.index("WalkOverToPlayer(actorsAdded)")
+    performing = _function("MantellaActorChecks", "IsPerforming")
+    assert performing[0] == "Scene current = npc.GetCurrentScene()" and "0x00074A55" in performing[-1] and "0x0006E53F" in performing[-1] # No other quest's scenes
+
+
 def test_whether_the_people_picked_by_shout_can_still_join_is_one_plugin_call_with_a_new_skse_http():
     """The checks took about a quarter of a second a person in Papyrus, before anyone was added. Why someone can't join is still worked
     out in Papyrus, only for them, and for everyone with an older SKSE_HTTP.dll. The plugin's checks follow the same rules as WhyCantJoin"""
@@ -992,7 +1003,7 @@ def test_the_daily_message_says_whether_people_can_come_and_wait():
     day = _function("MantellaListenerScript", "SendWorldStoriesDay")
     assert "bool canMeet = MantellaMeetings.CanMeet()" in day and "SKSE_HTTP.setBool(handle, consts.KEY_WORLDSTORIES_CANMEET, canMeet)" in day
     assert "SKSE_HTTP.setBool(handle, consts.KEY_WORLDSTORIES_CANCOMEANDWAIT, canMeet && repository.CanStoryPeopleCome())" in day
-    assert "SKSE_HTTP.setBool(handle, consts.KEY_WORLDSTORIES_HASWAITING, meetings && meetings.DoesStoryWait())" in day
+    assert "SKSE_HTTP.setBool(handle, consts.KEY_WORLDSTORIES_HASWAITING, (meetings && meetings.IsStoryExpectingPlayer()) || (journal && journal.HasStories()))" in day
     assert _function("MantellaRepository", "CanStoryPeopleCome") == [f'return SKSE.GetPluginVersion("MantellaQuestChecks") >= {(1 << 24) + (2 << 16)}'] # 1.2.0
 
 
@@ -1016,7 +1027,7 @@ def test_news_are_only_asked_for_when_mantella_says_so_and_never_at_intervals():
     for function in ("AnswerWorldStories", "TakeStoryNews"):
         body = _function("MantellaListenerScript", function)
         assert "KEY_WORLDSTORIES_ASKNEWS, false)" in body[body.index("AskForStoryNews(consts)") - 1]
-    assert _function("MantellaListenerScript", "OnMeetingsChanged") == ["if _isWaitingForNews", "AskForStoryNews(conversation.mConsts)", "endIf"]
+    assert _function("MantellaListenerScript", "OnMeetingsChanged")[:3] == ["if _isWaitingForNews", "AskForStoryNews(conversation.mConsts)", "endIf"]
     assert 'RegisterForModEvent(MantellaMeetings.CHANGED_EVENT(), "OnMeetingsChanged")' in _function("MantellaListenerScript", "OnPlayerLoadGame")
     take = _function("MantellaListenerScript", "TakeStoryNews")
     assert take.index("AskForStoryNews(consts)") < take.index("_isWaitingForNews = false") # World Stories was turned off
@@ -1118,7 +1129,7 @@ def test_the_messages_of_world_stories():
     assert "elseIf repository.hideStoryMessages || conversation.IsRunning() || PlayerRef.IsInCombat()" in show
     assert _callers("ShowStoryMessage") == ["OnUpdate"]
     assert not any("hideStoryMessages" in line for name in ("StartStoryVisit", "LookWhoComesOnArrival", "OnUpdate") for line in _function("MantellaListenerScript", name))
-    assert 'mcm.oid_showStoryMessages = mcm.AddToggleOption("Show Story Messages", !repository.hideStoryMessages)' in _function("MantellaMCM_GeneralSettings", "LeftColumn")
+    assert 'mcm.oid_showStoryMessages = mcm.AddToggleOption("Show Story Messages", !repository.hideStoryMessages)' in _function("MantellaMCM_WorldSettings", "LeftColumn")
 
 
 def test_somebody_from_the_other_end_of_the_town_is_put_near_the_player():

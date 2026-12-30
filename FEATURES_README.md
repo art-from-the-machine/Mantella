@@ -3334,25 +3334,29 @@ NPC Event: Mikael, Uthgerd the Unbroken: Mikael is boasting ...
 
 ### What it does
 
-People in Skyrim live through their own stories, without you. Somebody wants something, somebody else is in the way, and every day or two in the game something happens. A story has up to 6 steps at first, the last one is always the ending, and then a new story begins.
+People in Skyrim live through their own stories, without you. Somebody wants something, somebody else is in the way, and every few days in the game something happens. A story has up to 6 steps at first, the last one is always the ending, and then a new story begins.
 
 You find out by talking to people. Everybody in a story remembers their own part of it, and only that: one person knows the whole plan, another only overheard a sentence. What you tell them in a Mantella conversation can change how the story goes on, because every step is written from what its people remember.
 
 Sometimes somebody has a reason to come to you: to ask you for help, for example, or to tell you what they have found out. A message in the game says who wants to talk to you, and when you are in their town, they walk up to you. And if you promise somebody to be there for something, they wait for you at a place, and their story waits too.
 
+Every running story is a quest in your journal, so you can find its people. And if you want something special to happen, write down how a story begins: [Your Idea](#start-a-story-with-your-idea).
+
 - **Everything else is text.** Nobody walks anywhere else because of a story, and nothing in the game world changes. NPCs know about it and talk about it.
 - **Stories begin in the hold where you are**, with people who live there. NPCs from mods take part too, if they have a bio and a tag that says where they live.
 - **Success isn't certain.** For every step after the first, Mantella draws whether it succeeds, fails or takes an unexpected turn. You set the chances.
-- **Never part of a story:** children and teenagers, people who are dead, your followers, nameless crowds such as guards, and everybody on your **People to Leave Out** list.
+- **The time fits the story.** If two people agree to meet in three days, the next step happens three days later. If nobody says when, the AI picks a day, from one to five days later at first. You set the shortest and the longest time.
+- **Never part of a story:** people who are dead, your followers, nameless crowds such as guards, and everybody on your **People to Leave Out** list.
 - **Older saves work.** Load a save from an earlier day, and people forget what hasn't happened yet. When the day comes again, the same step happens again, unless you have talked to somebody in the story in the meantime. Then it goes on differently.
 
 ### Where to find it
 
-- **World** tab: **Enable World Stories**, all its settings, and the list of your stories.
-- **Large Language Model** tab: **World Stories Writer** and **World Stories Judge**, the two models. The Writer invents three versions of everything. The Judge picks the best one, fixes what doesn't make sense in it, and writes what everybody remembers. It also decides who wants to talk to you and who waits for you.
-- **Prompts** tab: **World Stories: New Story Prompt**, **World Stories: Next Step Prompt**, **World Stories: Judge Prompt** and **World Stories: Who Waits for You Prompt**.
+- **World** tab: **Enable World Stories**, all its settings, the list of your stories, and the fields for [Your Idea](#start-a-story-with-your-idea).
+- **Large Language Model** tab: **World Stories Writer** and **World Stories Judge**, the two models. The Writer invents three versions of everything. The Judge picks the best one, fixes what doesn't make sense in it, and writes what everybody remembers. It also decides when the next step happens, who wants to talk to you and who waits for you.
+- **Prompts** tab: **World Stories: New Story Prompt**, **World Stories: Next Step Prompt**, **World Stories: Judge Prompt** and **World Stories: Who Waits for You Prompt**. Each is followed by its [answer format](#changing-the-prompts-and-answer-formats).
 - **Bio Editor** -> **Start a Story About This NPC**, and **Tag Editor** -> **Start a Story with This Tag**.
-- In game: **MCM → Mantella → General → Show Story Messages** turns the messages about who wants to talk to you or waits for you on or off.
+- In game: your journal, with a quest for every running story.
+- In game: **MCM → Mantella → World Stories/Events**. **Show Story Messages** turns the messages about who wants to talk to you or waits for you on or off. **Show Stories in the Journal**, below it, does the same for the quests.
 - **Other** tab -> **Log** -> **World Stories**: at Short, which requests were sent, which story began or got a step, and what went wrong. At Full, also what happens in the stories, why the Judge picked it, and the whole requests and answers.
 
 ### Quick start
@@ -3361,6 +3365,49 @@ Sometimes somebody has a reason to come to you: to ask you for help, for example
 2. **World** tab: turn on **Enable World Stories**.
 3. Load your save. Mantella now knows the day and the hold you are in, and the first stories begin within a few minutes.
 4. Open the **World** tab again and click a story to read it. Or don't, and find out by talking to people.
+
+### Start a story with your idea
+
+You write how a story begins, and the AI writes the rest. It can be about you or about anything else. On the **World** tab, fill in the fields above **Start a Story**:
+
+- **Main Person:** who the story is about.
+- **Other People:** everybody else who takes part.
+- **Your Idea:** how the story begins. For example, you select Ysolda as the main person, and Carlotta and Lydia as the others, and write "All three are secretly in love with me, and find out about each other."
+- **Tag (optional):** suggests other people with this tag to the AI.
+
+Who takes part depends on what you select:
+
+- **Main person and other people:** exactly these people. With a tag, the AI can add more.
+- **Only a main person:** the AI picks the others.
+- **Nobody:** Mantella picks everybody, as for every story that begins by itself. An idea needs a main person.
+
+Good to know:
+
+- **Your idea is only the beginning.** Three versions follow it, each in a different way, and the best one is used. After that, the story goes on by itself like any other, and new people can join.
+- **Select everybody who should take part.** Mantella doesn't look for names in your idea.
+- **An idea replaces the drives.** Without one, you can still select the people, and the drives are random as usual.
+- **If somebody can't take part,** because they are dead or already in a story for example, nothing is written and Mantella tells you why. Your fields stay as they are.
+- **Have you changed the prompts?** Your New Story Prompt and Judge Prompt need `{idea}`, and `{selected_people}` in the New Story Prompt if you select other people. Mantella tells you if one is missing.
+- **World Events** have the same fields above **Start an Event**.
+
+### Stories in your journal
+
+Every running story is a quest in your journal, next to your other quests. Its name is the title of the story. Below it, you read what led to the newest step, and get a line for each of its people:
+
+> **Idolaf and the Stolen Lute**
+>
+> *Idolaf Battle-Born's lute was gone when he came home last night, and this morning he saw Brenuin with one just like it.*
+>
+> - Talk to Idolaf Battle-Born
+> - Talk to Brenuin
+> - Talk to Ysolda
+
+- **Find the people:** select the story like any other quest, and an arrow leads to each of them, wherever they are.
+- **How the step turned out,** you find out by talking to them. Whoever you talked to is ticked off.
+- **Somebody [waits for you](#when-somebody-waits-for-you)?** They stay in the story's quest, and get another line under Miscellaneous that says where to meet them.
+- **The next step** replaces the text and the people. After the last one, the quest is completed.
+- **Rather find the stories by yourself?** Turn off **Show Stories in the Journal**. The stories disappear from the journal and still go on. Turn it on again, and the running ones come back.
+- **It needs** the newest Mantella add-on in your game. World Events are not in the journal, as they are over on the same day.
 
 ### When somebody wants to talk to you
 
@@ -3377,34 +3424,51 @@ After each step, the AI decides whether somebody in the story has a reason to ta
 
 Jon wants to confront Idolaf, and you tell him: "When you face him, I want to be there." Before the next step, the AI notices that you agreed to be there. So Jon waits for you at the Bannered Mare, and nothing happens in the story until then. People also wait if what comes next can't happen without you, or if a story ends with something for you, such as a birthday party.
 
-- **In the game:** "Jon Battle-Born is waiting for you at The Bannered Mare." appears every ten seconds. Your journal gets a line too, with an arrow to the place.
-- **Come whenever you like.** There is no fixed hour. They stand near the door when you come in, and know what they are waiting for. Walk up to one of them and talk. If several people wait, one conversation is enough. When you leave, they go back to where they were before.
-- **The story goes on one or two days later,** and follows from what you said. If you agreed to something new, they may wait for you again.
-- **If you don't come within three days,** the story goes on without you, and people know that you didn't show up. Change this with **Days a Story Waits for You** on the **World** tab. With 0, they wait until you come.
+- **In the game:** "Jon Battle-Born is waiting for you at The Bannered Mare." appears every ten seconds. Your journal gets a line too, under Miscellaneous, with an arrow to the place.
+- **How long they wait** depends on what you agreed on:
+  - "Tomorrow at eight in the evening": 3 hours from then.
+  - "Tomorrow": that whole day, until midnight.
+  - No day, such as "when you face him": 24 hours, from the moment you get the message.
+- **If the day is still to come,** the story waits for it, but no longer than the **Longest Time Between Steps** after the day on which its next step was due. That's 5 days at first. If the meeting is later than that, the story goes on in the meantime.
+- **At the place,** they stand near the door when you come in, and know what they are waiting for. Walk up to one of them and talk. If several people wait, one conversation is enough. When you leave, they go back to where they were before.
+- **The story goes on a few days later,** and follows from what you said. If you agreed to something new, they may wait for you again.
+- **If you don't come in time,** the story goes on without you, and whoever waited remembers that you didn't show up. To let people without an agreed day wait longer than 24 hours, raise **Days a Story Waits for You** on the **World** tab. With 0, they wait until you come. If you have used World Stories before, you may still have 3.
 - **Don't want to go?** Click the story on the **World** tab and press **Go On Without Me**. There you also see who waits, where, why and until when.
 - **Does the person travel with you?** Then they don't wait anywhere. The message says that they want to talk to you, and you can do that at any time.
-- **Did you agree on a meeting yourself,** with the action [MeetAt](#npc-actions)? If the person is in a story, it doesn't go on before the meeting. If they were already waiting for you somewhere, the new meeting counts instead.
+- **Did you agree on a meeting yourself,** with the action [MeetAt](#npc-actions)? If the person is in a story, it doesn't go on before the meeting, unless the meeting is too far away, as above. If they were already waiting for you somewhere, the new meeting counts instead.
 - **It needs** the same as above: **Enable Conversation Summaries** and the newest Mantella add-on in your game.
 
 ### Reading and changing stories
 
 The list on the **World** tab shows who is in each story, what drives the main person, and the tag that brought the people together. Click a story, and you see what it is about, every step, and what everybody remembers of it. Click any text to change it. The change counts from the next step on.
 
-- **Start a Story** begins one right away, also if the number in **Stories at the Same Time** is reached.
+- **Start a Story** begins one right away, also if the number in **Stories at the Same Time** is reached. With the fields above it, you decide [who takes part and how it begins](#start-a-story-with-your-idea).
 - **Write the Next Step** doesn't wait for the day. The step happens today.
 - **Write to the End** writes the whole rest of the story, so you can read it. In the game, people still live through each step on its own day. Conversations don't change these steps any more.
 - **Rewind to This Step** deletes every step after the one you clicked, also from people's memories. The story goes on from there.
-- **Write This Step Again** gives you a different version of the step, and deletes the ones after it.
+- **Write This Step Again** gives you a different version of the step, and deletes the ones after it. Next to step 1, it invents a new story for the same people, and from the same idea if you wrote one.
 - **End This Story** makes the next step the ending.
 - **Delete This Story** removes it, also from people's memories.
 
 ### Settings worth knowing
 
+- **Shortest Time Between Steps** and **Longest Time Between Steps** are 1 and 5 days at first. If you have used World Stories before, you may still have 2 as the longest time. Raise it to give the AI more days to pick from.
 - **To spend less:** lower **Stories at the Same Time** or **Most Steps per Story**, raise the two times between steps, or pick cheaper models.
 - **You often skip many days?** Set **Pause Between Checks (Real Minutes)**, so you don't pay for every skipped day.
 - **Drives: Why Somebody Acts** is the list of what can drive a main person, such as Money, Envy or Loyalty. Untick what you don't want in your stories, or add your own.
 - **How a Step Can Turn Out** holds the chances of success, failure and a plot twist. A story has at most two plot twists, unless you change **Most per story**.
 - **Where People Live** shows which tags belong to which hold, and lets you add yours. Below it are the NPCs with a bio from you but no tag for a home: no story begins with them by itself until you give them one.
+
+### Changing the prompts and answer formats
+
+On the **Prompts** tab, each prompt of World Stories and World Events is followed by its answer format, for example **World Stories: Judge Answer Format** after **World Stories: Judge Prompt**. The prompt tells the AI what to write. The answer format tells it which fields to fill in, and what belongs in each of them. You can change both, see what the AI gets, and use your own in a [prompt profile](#prompt-profiles).
+
+- **Change the explanations** as you like. For example, ask for longer memories in the field `memories`.
+- **Keep the names of the fields**, such as `memories`, with their quotation marks. Mantella looks for them in the answer. If one is missing, Mantella tells you which one and doesn't accept the text.
+- **The field `pros_and_cons` can be deleted.** The AI only uses it to compare the three versions.
+- **Your own fields do no harm.** Mantella ignores them.
+- **`{if new_story}`** works in the Judge Prompt and its answer format. It is true when a story is just beginning, and not for later steps.
+- **For your idea,** the New Story Prompt and the New Event Prompt know `{if player_idea}`, `{if people_selected}` and `{if only_selected_people}`. Their answer formats, the two Judge Prompts and the Judges' answer formats know `{if player_idea}`.
 
 ### Good to know
 
@@ -3429,16 +3493,16 @@ You find out by talking to them. Each person only knows their own part. One tell
 - **Everything is text.** Nobody walks anywhere because of an event, and nothing in the game world changes.
 - **Events happen in the hold where you are**, to people who live there. NPCs from mods take part too, if they have a bio and a tag that says where they live.
 - **Not always the same people.** Nobody is in two events on one day, and whoever an event was about isn't drawn again for 30 days, unless nobody else is left.
-- **Never part of an event:** children and teenagers, people who are dead, your followers, nameless crowds such as guards, and everybody on your **People to Leave Out of Events** list.
+- **Never part of an event:** people who are dead, your followers, nameless crowds such as guards, and everybody on your **People to Leave Out of Events** list.
 - **Older saves work.** Load a save from an earlier day, and people forget what hasn't happened yet. When the day comes again, the same event happens again, without a new request. If you've talked to somebody from it in the meantime, it's deleted instead.
 
 These aren't the events of [Talk, Nearby and Random Events](#talk-nearby-and-random-events), which happen in front of you during a conversation, or of [NPC Events](#npc-events), which are scenes between people near you.
 
 ### Where to find it
 
-- **World** tab: **Enable World Events**, all its settings, and the list of your events, below World Stories.
+- **World** tab: **Enable World Events**, all its settings, the list of your events, and the fields for [Your Idea](#start-a-story-with-your-idea), below World Stories.
 - **Large Language Model** tab: **World Events Writer** and **World Events Judge**, the two models. The Writer invents three versions of every event. The Judge picks the best one, fixes what doesn't make sense in it, and writes what everybody remembers.
-- **Prompts** tab: **World Events: New Event Prompt** and **World Events: Judge Prompt**.
+- **Prompts** tab: **World Events: New Event Prompt** and **World Events: Judge Prompt**. Each is followed by its [answer format](#changing-the-prompts-and-answer-formats).
 - **Bio Editor** -> **Start an Event About This NPC**, and **Tag Editor** -> **Start an Event with This Tag**.
 - **Other** tab -> **Log** -> **World Events**: at Short, which requests were sent, which event happened, and what went wrong. At Full, also what happens in the events, why the Judge picked them, and the whole requests and answers.
 
@@ -3451,10 +3515,10 @@ These aren't the events of [Talk, Nearby and Random Events](#talk-nearby-and-ran
 
 ### Reading and changing events
 
-The list on the **World** tab shows the day of each event, who was in it, what drove the main person, and how it ended. Click an event, and you see what happened and what everybody remembers of it. You can change every text, add somebody to an event, or remove them from it.
+The list on the **World** tab shows the day of each event, who was in it, what drove the main person, and whether it has happened yet. After you load an older save, an event can still be ahead. Click an event, and you see what happened and what everybody remembers of it. You can change every text, add somebody to an event, or remove them from it.
 
-- **Start an Event** makes one right away, also if the number in **Events at the Same Time** is reached.
-- **Write This Event Again** replaces it with a new event for the same main person, with the same suggested people and drives. Everybody's memories change with it. If the AI service doesn't answer, you keep the old one.
+- **Start an Event** makes one right away, also if the number in **Events at the Same Time** is reached. With the fields above it, you decide who takes part and how it begins, [as for a story](#start-a-story-with-your-idea). For example, select Belethor, and write "Belethor tries to sell a broken lute."
+- **Write This Event Again** replaces it with a new event for the same main person, with the same suggested people and drives, or from the same idea if you wrote one. Everybody's memories change with it. If the AI service doesn't answer, you keep the old one.
 - **Delete This Event** removes it, also from people's memories.
 
 ### Settings worth knowing
@@ -3629,7 +3693,8 @@ How actions fit the kinds of conversation:
 - **Without you:** while you watch an NPC Event, in Director Mode and in radiant conversations, Attack, Flee, Teleport and MoveTo stay, aimed only at NPCs, and so do the advanced ones, except AbsolveCrime, ReportCrime and MeetAt. Nothing can name you. Barter, Brawl, Follow, Inventory and Unfollow are still left out.
 - **CastSpell:** while Advanced Actions is on, each NPC is told which spells they know, so they only offer what they can cast. That's up to 20 spells, the ones given to this NPC first, then those of their kind. Spells that can't be cast are left out: always-on abilities (other mods give NPCs many, often without a name) and hidden spells mods use behind the scenes. A spell you give an NPC yourself (e.g. with `addspell`) is on the list from your next conversation with them.
 - **MeetAt:** you say "Meet me at the Bannered Mare tomorrow at eight." Hulda agrees, and a note says "Hulda will meet you at the Bannered Mare tomorrow at 8 PM."
-  - **She waits for three hours,** standing near the door. Come at any time during these hours, walk up to her and talk to her. She knows why you wanted to meet. When you leave, she goes back to where she was before.
+  - **She waits for three hours,** standing near the door. If you only agree on a day, such as "tomorrow", she waits that whole day. Come at any time while she waits, walk up to her and talk to her. She knows why you wanted to meet. When you leave, she goes back to where she was before.
+  - **A bard stops performing** for the meeting, and plays again the next time you come into the inn.
   - **Your journal** shows when and where, with an arrow to the door.
   - **If you don't come,** she waited in vain, and knows it the next time you talk.
   - **A new time** replaces the old one. To call the meeting off, talk to her again.
@@ -3674,7 +3739,8 @@ When someone joins a conversation with you from more than about 4.5 m away, they
 
 - **Everyone who joins:** at the start, and later too, when someone is added to the conversation or joins by [Shout](#shout).
 - **Sitting and sleeping NPCs get up** and come over too.
-- **Who stays where they are:** followers (they follow you during a conversation anyway), NPCs who are fighting or riding a horse, and NPCs in the middle of a scene, such as a bard singing a song. NPCs who are already close don't move.
+- **Who stays where they are:** followers (they follow you during a conversation anyway), NPCs who are fighting or riding a horse, and NPCs in the middle of a scene. NPCs who are already close don't move.
+- **Bards stop performing** when you start a conversation with them or add them to one, so they can answer you. They play again the next time you come into the inn, or when you ask them for a song in the game's own dialogue. This works with NPCs Walk Over to Talk on or off. With [Shout](#shout), a bard who is performing still can't join.
 - **Only in conversations you're in.** While you watch an [NPC Event](#npc-events), nobody walks over.
 - **If you walk away before anyone answers,** whoever is walking over keeps following you until they've caught up and someone has spoken. When the conversation ends, anyone still on their way stops where they are.
 - **MoveTo comes first.** If an NPC is asked to walk over to someone else (the [MoveTo action](#npc-actions) with Advanced Actions on), anyone walking over to you stops where they are, and nobody walks over while that NPC is on their way.

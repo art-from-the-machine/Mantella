@@ -65,7 +65,7 @@ def test_a_tag_that_only_one_person_has(quiet: EventWorld):
     assert quiet.event.main.name == ANNA and quiet.event.others
 
 
-@pytest.mark.parametrize("state,reason", [({"dead": True}, "is dead"), ({"child": True}, "is under eighteen"), ({"follower": True}, "is traveling with you"),
+@pytest.mark.parametrize("state,reason", [({"dead": True}, "is dead"), ({"follower": True}, "is traveling with you"),
                                           ({"exists": False}, "is not in your game"), ({"hidden": True}, "has not appeared in your game yet")])
 def test_starting_an_event_about_somebody_who_cannot_be_in_one(quiet: EventWorld, state, reason):
     quiet.is_like(ANNA, **state)
@@ -363,8 +363,7 @@ def test_add_somebody_to_an_event_of_another_day(world: EventWorld):
 def test_who_cannot_be_added(world: EventWorld):
     world.with_event()
     world.start(KARI)
-    world.game.add("Tim Young", voice_model="MaleChild")
-    for name, reason in ((ANNA, "already part of this event"), (KARI, "already in an event on this day"), ("Tim Young", "under eighteen"), ("Nobody", "nobody with this name"), ("", "nobody")):
+    for name, reason in ((ANNA, "already part of this event"), (KARI, "already in an event on this day"), ("Nobody", "nobody with this name"), ("", "nobody")):
         with pytest.raises(ChangeRefused, match=reason):
             world.editor.add_person(WORLD_ID, 1, name, "text")
     with pytest.raises(ChangeRefused, match="can't be empty"):

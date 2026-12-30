@@ -8,14 +8,15 @@ import pytest
 
 from src.world_stories import story_keeper, world_stories
 from src.world_stories.editable_list import ChangeRefused
-from src.world_stories.game_news import BROUGHT, IS_AT, MISSING, NewsRequest
+from src.world_stories.game_news import BROUGHT, IS_AT, MISSING, OVER, NewsRequest
 from src.world_stories.names_in_game import NamesInGame
 from src.world_stories.player_talks import waitings_of_those_there, wishes
-from src.world_stories.story import WAITING, WRITTEN, Meeting, Story, StoryStep, WaitingEnd
-from tests.world_stories.story_world import MARE, RIFTEN, WHITERUN, WORLD_ID, World, names_in
+from src.world_stories.story import WAITING, WRITTEN, Meeting, PersonRef, Story, StoryStep, WaitingEnd
+from tests.world_stories.story_world import MARE, PLAYERS_IDEA, RIFTEN, WHITERUN, WORLD_ID, World, names_in
 
 NAMES = [name for name, _ in WHITERUN + RIFTEN]
 NO_SERVICE = "no service" # The only error that may be in the log
+IDEA = "Two of them want the same {lute}."
 
 
 class RandomPlayer:
@@ -24,7 +25,7 @@ class RandomPlayer:
     ACTIONS = ["next_day"] * 5 + ["skip_days", "older_save", "older_save", "same_day", "load_save", "load_save", "start_talk", "start_talk", "start_talk", "join_talk",
                                   "end_talk", "next_step", "to_the_end", "rewind", "write_again", "start_story", "delete", "end_story", "service_fails", "change_step",
                                   "change_memory", "restart", "somebody_dies", "somebody_follows", "somebody_is_renamed", "somebody_wants_to_talk", "somebody_wants_to_talk",
-                                  "somebody_waits", "somebody_waits", "game_hears", "game_hears", "game_hears", "go_on_without_me", "agree_to_meet"]
+                                  "somebody_waits", "somebody_waits", "game_hears", "game_hears", "game_hears", "go_on_without_me", "agree_to_meet", "start_with_idea", "start_with_idea"]
     DURING_A_REQUEST = ["next_day", "older_save", "load_save", "start_talk", "join_talk", "end_talk", "rewind", "delete", "end_story", "change_step", "change_memory",
                         "game_hears", "game_hears", "agree_to_meet"]
 
@@ -39,6 +40,7 @@ class RandomPlayer:
         self.meetings: list[Meeting] = [] # Agreed on with MeetAt
         self.done: list[str] = [] # For the message of a test that fails
         world.judge.waiting.good_answer = self.who_waits # type: ignore[method-assign]
+        world.judge.change = lambda data: data.update(days_until_next_step=self.rng.choice([0, 1, 1, 2, 3, "2", 99, -1, "", None]))
         world.config.world_stories_days_waits = self.rng.choice([0, 1, 2, 3])
         world.rng.seed(seed)
         world.config.world_stories_at_once = self.rng.choice([1, 2, 3])
@@ -160,10 +162,11 @@ class RandomPlayer:
             remembered = talking if self.rng.random() < 0.7 else []
             self.world.save_talk(*remembered)
             have_talked = {(name, text) for name, text in self.told if name in remembered}
-            met = {(story, text) for name, story, text in self.told_waiting if name in remembered}
-            assert waitings_now(self.world) == [waiting for waiting in waited if waiting[:2] not in met], f"{waited} {self.told_waiting} {remembered}"
+            # One of them is enough for all who wait at the same place and time
+            met = [waiting for waiting in waited if any(name in remembered and waiting[:2] == (story, text) and name in waiting[2] for name, story, text in self.told_waiting)]
+            assert waitings_now(self.world) == [waiting for waiting in waited if waiting not in met], f"{waited} {self.told_waiting} {remembered}"
             # Whoever has waited doesn't want to talk about it any more either
-            have_talked |= {(name, text) for story, text, people, _, _ in waited if (story, text) in met for name in people}
+            have_talked |= {(name, text) for _, text, people, _, _ in met for name in people}
             assert wishes_now(self.world) == [wish for wish in before if (wish[0], wish[2]) not in have_talked], f"{before} {self.told} {remembered}"
             self.told, self.told_waiting = set(), set()
 
@@ -179,35 +182,52 @@ class RandomPlayer:
 
     def who_waits(self, prompt: str) -> dict[str, Any]:
         people = [name for name in names_in(prompt, "## People in the Story") if name in self.waiting_ones]
-        return {"waits_for_player": [{"name": name, "reason": "a reason"} for name in people], "waiting_place": self.rng.choice(["The Bannered Mare", "Dragonsreach", "Nowhere", None])}
+        days = [None, None, self.day, self.day, self.day + 1, f"Day {self.day + 2}", self.day + 3, self.day + 30, self.day - 1, "soon"]
+        return {"waits_for_player": [{"name": name, "reason": "a reason", "how_the_day_was_counted": self.rng.choice([None, "It was counted"]), "meeting_day": self.rng.choice(days),
+                                      "meeting_hour": self.rng.choice([None, 8, "20:00", 99]), "waiting_place": self.rng.choice(["The Bannered Mare", "Dragonsreach", "Nowhere", None])}
+                                     for name in people]}
 
     def game_hears(self) -> None:
-        """The game's next request for news, sometimes after older news. It can't bring everybody"""
+        """The game's next request for news, sometimes after older news. It can't bring everybody. An agreed day becomes a meeting there"""
         news = self.world.stories.news(WORLD_ID)
-        answers = tuple((waits.person, self.rng.choice([BROUGHT, BROUGHT, MISSING, IS_AT, IS_AT + "Dragonsreach", IS_AT + "Whiterun"])) for waits in news.waiting)
+        answers = tuple((waits.person, self.rng.choice([BROUGHT, BROUGHT, MISSING, OVER, IS_AT, IS_AT + "Dragonsreach", IS_AT + "Whiterun"])) for waits in news.waiting)
+        with_meeting = {meeting.person for meeting in self.meetings}
+        self.meetings += [Meeting(waits.person, waits.place_name, waits.reason, day=waits.day) for waits in news.waiting
+                          if waits.day is not None and waits.place_id and waits.person not in with_meeting and self.rng.random() < 0.8]
         self.world.stories.request_for_news(WORLD_ID, NewsRequest(self.rng.choice([news.id, news.id, "old"]), answers, tuple(self.meetings)))
         with self.world.store.reading() as record: # A meeting takes the place of the waiting
             for story in record.stories:
-                assert not (waits := story.open_waiting()) or not record.meeting_with([waiter.person for waiter in waits.people])
+                assert not any(record.meeting_with([waiter.person for waiter in waits.people]) for waits in story.open_waitings())
 
     def agree_to_meet(self) -> None:
         """With MeetAt. Or the player misses a meeting, or everything is over"""
         what = self.rng.choice(["agree", "miss", "over"])
         if what == "agree":
-            self.meetings.append(Meeting(self.world.in_game(self.rng.choice(NAMES)), "Dragonsreach", "a reason"))
+            person = self.world.in_game(self.rng.choice(NAMES))
+            self.meetings = [meeting for meeting in self.meetings if meeting.person != person] # The game has one for each person
+            self.meetings.append(Meeting(person, "Dragonsreach", "a reason", day=self.rng.choice([None, self.day, self.day + 1, self.day + 4, self.day + 30])))
         elif what == "miss":
             self.meetings = [replace(meeting, was_missed=True) for meeting in self.meetings]
         else:
             self.meetings = []
 
     def go_on_without_me(self) -> None:
-        waiting = [story.number for story in self.world.all if story.open_waiting()]
+        waiting = [story.number for story in self.world.all if story.open_waitings()]
         self.world.stories.go_on_without_me(WORLD_ID, self.rng.choice(waiting or [1]))
 
     # --- Buttons ---
 
     def start_story(self) -> None:
         self.world.stories.start_story(WORLD_ID, self.world.person(self.rng.choice(NAMES)))
+
+    def choice(self) -> tuple[PersonRef, str, list[PersonRef], str]:
+        """Main person, tag, other people and idea, as the player can select them on the World tab"""
+        main, *others = self.rng.sample(NAMES, self.rng.randint(1, 4))
+        return (self.world.person(main), self.rng.choice(["", "", "bannered_mare", "ragged_flagon", "no_such_tag"]), [self.world.person(name) for name in others],
+                self.rng.choice(["", IDEA, IDEA]))
+
+    def start_with_idea(self) -> None:
+        self.world.stories.start_story(WORLD_ID, *self.choice())
 
     def next_step(self) -> None:
         self.world.stories.write_next_step(WORLD_ID, self.number_and_step()[0])
@@ -267,14 +287,26 @@ def check_stories(stories: list[Story], today: int, is_talking: bool) -> None:
     people = [person.name for story in unfinished for person in story.people()]
     assert len(people) == len(set(people)), f"Somebody is in two stories: {[(story.number, [person.name for person in story.people()]) for story in unfinished]}"
     for story in stories:
+        others, selected = {other.person.name for other in story.others}, {person.name for person in story.selected}
+        assert selected <= others and (story.may_others_join or others == selected), f"Story {story.number} has the wrong people: {others}, and the player selected {selected}"
+        assert story.idea in ("", IDEA) and bool(story.idea) == (not story.drive.name) == (not story.drives_drawn), f"Story {story.number} needs a drive or an idea"
+    for story in stories:
         for number, step in enumerate(story.steps, start=1):
             is_newest = story.step_about_player() == (number, step)
-            assert is_newest or not step.open_waiting or story.waiting_steps(), f"Somebody still waits because of step {number} of story {story.number}, although it has gone on"
+            assert is_newest or not step.open_waitings or story.waiting_steps(), f"Somebody still waits because of step {number} of story {story.number}, although it has gone on"
+            marks = [waiting.end.key(story.number, number) for waiting in step.waitings if waiting.end and waiting.end.memories]
+            assert len(marks) == len(set(marks)), f"Two memories of having waited after step {number} of story {story.number} have the same mark: {marks}"
+            waiting_now = [waiter.person.name for waiting in step.open_waitings for waiter in waiting.people]
+            assert len(waiting_now) == len(set(waiting_now)), f"Somebody waits twice because of story {story.number}: {waiting_now}"
+            if is_newest and not step.is_ending and (agreed_day := step.next_agreed_day(today)) is not None:
+                assert story.next_step_day <= agreed_day, f"Story {story.number} goes on after Day {agreed_day}, on which somebody has agreed to meet the player"
+            assert step.moved_day is None or step.is_waiting or step.moved_day <= today, f"The next step of story {story.number} was moved in the future"
             for waiting in step.waitings:
+                assert waiting.over_day is None or waiting.over_day <= today, f"The time of a waiting of story {story.number} is over in the future"
                 assert waiting.received_day is None or waiting.received_day <= today, f"The game has heard of a waiting of story {story.number} in the future"
                 assert waiting.is_hidden or step.is_waiting or waiting.day <= today, f"Somebody in story {story.number} waits in the future"
                 assert waiting.end is None or waiting.end.is_waiting or waiting.is_hidden or waiting.end.day <= today, f"A waiting of story {story.number} ended in the future"
-    waiting_people = [waiter.person.name for story in stories if (waits := story.open_waiting()) and story.is_over() for waiter in waits.people]
+    waiting_people = [waiter.person.name for story in stories if story.is_over() for waits in story.open_waitings() for waiter in waits.people]
     assert len(waiting_people + people) == len(set(waiting_people + people)), f"Somebody waits, and is in another story: {waiting_people} {people}"
 
 
@@ -310,23 +342,23 @@ def check_wishes(world: World, today: int) -> None:
     assert {person.name.split(" ")[0] for person in news.can_come} <= {name.split(" ")[0] for name in expected}
     assert len(news.can_come) == len(set(news.can_come)) and (news.messages or not news.can_come)
     assert [waits.person.name for waits in news.waiting] == [name for _, _, people, _, travel in waitings_now(world) for name in people if name not in travel]
-    about_waiting = [message for message in news.messages if " waiting for you" in message]
+    about_waiting = [message for message in news.messages if " waiting for you" in message or " will meet you" in message]
     assert len(news.messages) - len(about_waiting) <= 1 and bool(about_waiting) == bool(news.waiting) and len(set(news.messages)) == len(news.messages)
 
 
-def check_memories(stories: list[Story], files: dict[str, list[tuple[int, int]]], names: NamesInGame, is_talking: bool) -> None:
+def check_memories(stories: list[Story], files: dict[str, list[tuple[int, ...]]], names: NamesInGame, is_talking: bool) -> None:
     """Every entry is in the file of the right person exactly once, and nothing else is"""
-    expected: dict[str, list[tuple[int, int]]] = {}
+    expected: dict[str, list[tuple[int, ...]]] = {}
     for story in stories:
-        # Whoever has waited in vain after the last step has an entry of that too
-        happenings: list[tuple[int, StoryStep | WaitingEnd]] = list(enumerate(story.steps, start=1))
-        happenings += [(number + 1, waiting.end) for number, step in enumerate(story.steps, start=1) for waiting in step.waitings if waiting.end]
-        for number, step in happenings:
+        # Whoever has waited in vain has an entry of that too
+        happenings: list[tuple[tuple[int, ...], StoryStep | WaitingEnd]] = [((story.number, number), step) for number, step in enumerate(story.steps, start=1)]
+        happenings += [(waiting.end.key(story.number, number), waiting.end) for number, step in enumerate(story.steps, start=1) for waiting in step.waitings if waiting.end]
+        for key, step in happenings:
             for entry in step.memories:
                 if entry.state == WRITTEN:
-                    expected.setdefault(entry.name_in_file, []).append((story.number, number))
+                    expected.setdefault(entry.name_in_file, []).append(key)
                 if not is_talking:
-                    assert step.is_waiting or entry.state != WAITING, f"{entry.person.name} has no entry of step {number} of story {story.number}"
+                    assert step.is_waiting or entry.state != WAITING, f"{entry.person.name} has no entry of {key}"
                     assert entry.state != WRITTEN or entry.name_in_file == (names.name_of(entry.person) or entry.person.name), f"The entry of {entry.person.name} is in the wrong file"
     if not is_talking: # The memories of the people in a conversation stay as they are until it is over
         assert {name: sorted(entries) for name, entries in files.items()} == {name: sorted(entries) for name, entries in expected.items()}
@@ -350,6 +382,14 @@ def play(world: World, seed: int, monkeypatch: pytest.MonkeyPatch, actions: int 
             check_memories(world.all, world.entries_in_files(), names, bool(player.talking))
         except AssertionError as e:
             raise AssertionError(f"{e}\n{last}") from e
+    check_ideas_in(world.writer.prompts)
+
+
+def check_ideas_in(prompts: list[str]) -> None:
+    """Only the request for something new has the idea, and it has it in place of the drives"""
+    for prompt in prompts:
+        is_new = "three different" in prompt.split("\n", 2)[1]
+        assert (IDEA in prompt) == (PLAYERS_IDEA in prompt) and (is_new or IDEA not in prompt) and (not is_new or (IDEA in prompt) != ("## Possible Drives" in prompt))
 
 
 @pytest.mark.parametrize("seed", range(6))

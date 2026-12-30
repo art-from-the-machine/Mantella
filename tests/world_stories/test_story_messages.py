@@ -1,7 +1,9 @@
 """The messages of the game: their form, the route, the game manager, and the background thread"""
 import threading
 import time
+from collections.abc import Callable, Iterator
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -11,6 +13,7 @@ from src.game_manager import GameStateManager
 from src.http.communication_constants import communication_constants as comm_consts
 from src.model_profile_manager import ModelProfileManager
 from src.world_stories import game_messages
+from src.world_stories.daily_work import DailyWork
 from src.world_stories.story import PersonRef
 from src.world_stories.world_stories import GameReply, WorldStories
 from tests.test_conversation_events_flow import HULDA, YSOLDA, FakeGame, FakeModel, manager, model  # noqa: F401 (fixtures)
@@ -65,7 +68,6 @@ def test_an_answer_about_a_person():
     near = answer("57|0AB123|Anna")[0]
     assert near.is_hidden and near.is_follower and not near.is_dead and near.game_ref_id == "0AB123"
     assert answer("17||Anna")[0].is_hidden is False
-    assert answer("5||Anna")[0].is_child
 
 
 @pytest.mark.parametrize("text", ["", "x|1|Anna", "1", "1|2", None])
@@ -90,16 +92,37 @@ def test_the_reply():
 
 # --- The game manager ---
 
+def put_models_in_place(monkeypatch, get_model: Callable[[str, str], Any]) -> Iterator[None]:
+    """A game manager writes in a thread of its own, which can go on after the test, such as with a day whose questions were never answered. By
+    then, the real models would be back. So whatever is still planned is dropped, while the made-up ones are in place"""
+    features: list[DailyWork] = []
+    wake = DailyWork._DailyWork__wake
+
+    def remember_and_wake(self):
+        if self not in features:
+            features.append(self)
+        wake(self)
+    monkeypatch.setattr(DailyWork, "_DailyWork__wake", remember_and_wake)
+    monkeypatch.setattr(GameStateManager, "_GameStateManager__get_story_client", lambda self, key, label: get_model(key, label))
+    yield
+    for feature in features:
+        with feature._DailyWork__changed:
+            feature._DailyWork__jobs.clear()
+            feature._DailyWork__to_settle.clear()
+            feature._DailyWork__check = feature._DailyWork__after_conversation = None
+        assert feature.wait_until_idle(20), f"{feature.NAME} still works after the test"
+
+
 @pytest.fixture
-def models(monkeypatch) -> SimpleNamespace:
+def models(monkeypatch) -> Iterator[SimpleNamespace]:
     """The Writer and the Judge of a real game manager"""
     fakes = SimpleNamespace(writer=FakeWriter(), judge=FakeJudge(), asked_for=[])
 
-    def get_client(self, key, label):
+    def get_model(key, label):
         fakes.asked_for.append(label)
         return fakes.writer if key == "world_stories_writer" else fakes.judge
-    monkeypatch.setattr(GameStateManager, "_GameStateManager__get_story_client", get_client)
-    return fakes
+    for _ in put_models_in_place(monkeypatch, get_model):
+        yield fakes
 
 
 def turn_on(config, **values) -> None:

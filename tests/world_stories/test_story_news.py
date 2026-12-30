@@ -15,7 +15,7 @@ from src.world_stories.game_news import GameNews, NewsRequest, OpenRequests, Wai
 from src.world_stories.story import Meeting, PersonRef
 from tests.test_conversation_events_flow import HULDA, MIKAEL, NPC_LINE, YSOLDA, FakeGame, FakeModel, manager, model  # noqa: F401 (fixtures)
 from tests.test_conversation_events_flow import PLAYER as PLAYER_PERSON
-from tests.world_stories.story_world import MARE, PLAYER, WORLD_ID, FakeJudge, FakeWriter, World
+from tests.world_stories.story_world import MARE, PLAYER, WORLD_ID, FakeJudge, FakeWriter, World, is_nobody_expected
 from tests.world_stories.test_story_messages import DAY, END, answers_message, day_message, models, turn_on  # noqa: F401 (fixtures)
 
 ANNA, BJORN, CARLA, FREYA, GUNNAR = "Anna Longhair", "Bjorn Oakhand", "Carla Swift", "Freya Stone", "Gunnar Ash"
@@ -257,7 +257,7 @@ def test_a_whole_conversation(hulda_wants: GameStateManager, model: FakeModel, m
     monkeypatch.setattr(model, "request_call", lambda messages, topic_log=None: (summaries.append(str(messages.get_openai_messages())), request_call(messages, topic_log))[1])
     end(game)
     assert summaries and "What is it?" in summaries[-1] and TOLD not in summaries[-1] and REMEMBERS not in summaries[-1]
-    assert news_of(hulda_wants) == GameNews()
+    assert is_nobody_expected(news_of(hulda_wants))
     game.start(HULDA)
     game.say("Hello again")
     assert all("wants to talk to Prisoner" not in request for request in model.npc_requests[-1:])
@@ -294,7 +294,7 @@ def test_a_conversation_with_somebody_else_and_somebody_who_joins(hulda_wants: G
         game.say(text)
     assert TOLD in model.npc_requests[-1] and model.npc_requests[-1].count(TOLD) == 1
     end(game)
-    assert news_of(hulda_wants) == GameNews()
+    assert is_nobody_expected(news_of(hulda_wants))
 
 
 def test_a_conversation_the_player_is_not_part_of(hulda_wants: GameStateManager, model: FakeModel):  # noqa: F811
@@ -330,7 +330,7 @@ def test_a_conversation_that_is_saved_in_several_parts(hulda_wants: GameStateMan
     assert talk.remembered_by == {"Hulda"}
     assert [person.name for person in news_of(hulda_wants).can_come] == ["Hulda"] # The conversation is still running
     end(game)
-    assert news_of(hulda_wants) == GameNews()
+    assert is_nobody_expected(news_of(hulda_wants))
 
 
 def test_a_save_without_the_conversation_is_loaded(hulda_wants: GameStateManager, model: FakeModel):  # noqa: F811
@@ -376,7 +376,7 @@ def test_a_whole_conversation_at_the_place(hulda_waits: GameStateManager, model:
         game.say(text)
     assert model.npc_requests[-1].count(WAITS) == 1
     end(game)
-    assert news_of(hulda_waits) == GameNews()
+    assert is_nobody_expected(news_of(hulda_waits))
 
 
 def test_a_conversation_somewhere_else(hulda_waits: GameStateManager, model: FakeModel):  # noqa: F811
@@ -390,7 +390,7 @@ def test_the_request_of_the_game_starts_the_days(hulda_waits: GameStateManager):
     news = news_of(hulda_waits)
     hulda_waits.world_stories_news_request({**news_message(news.id, world_id=GAME_WORLD), NAMES: ["Hulda"], comm_consts.KEY_WORLDSTORIES_BASEIDS: [news.waiting[0].person.base_id],
                                             comm_consts.KEY_WORLDSTORIES_REFIDS: [news.waiting[0].person.ref_id], comm_consts.KEY_WORLDSTORIES_ANSWERS: ["at|Dragonsreach"]})
-    waits = hulda_waits.world_stories.who_waits(GAME_WORLD, 1).waits
+    waits = hulda_waits.world_stories.who_waits(GAME_WORLD, 1)[0].waits
     assert waits.received_day == 11 and waits.place == "Dragonsreach" and news_of(hulda_waits).messages == ("Hulda is waiting for you at Dragonsreach.",)
 
 
@@ -564,10 +564,13 @@ def test_every_change_is_heard_at_once(route, models, default_config):  # noqa: 
         assert MESSAGES not in await hears(talk)
 
         request = real.ask(news[NEWS_ID])
-        await real.day(9, **{comm_consts.KEY_WORLDSTORIES_NOCONVERSATION: True}) # An older save, in which they have not talked yet
-        await real.day(10)
+        await real.day(9, **{comm_consts.KEY_WORLDSTORIES_NOCONVERSATION: True}) # An older save, from before the story
         news = await asyncio.wait_for(request, 5)
-        assert news[NAMES] == [name]
+        assert MESSAGES not in news and comm_consts.KEY_WORLDSTORIES_JOURNALNUMBERS not in news
+        request = real.ask(news[NEWS_ID])
+        await real.day(10) # They have not talked yet
+        news = await asyncio.wait_for(request, 5)
+        assert news[NAMES] == [name] and news[comm_consts.KEY_WORLDSTORIES_JOURNALNUMBERS] == ["1"]
         assert MESSAGES not in await hears(real.stories.delete_story, WORLD_ID, 1)
         end_all(real)
     route(test)
@@ -591,7 +594,7 @@ def test_somebody_waits_and_the_game_hears_every_change(route, models):  # noqa:
         assert waiting_names == [name] and places == ["Skyrim.esm:0165A3"] and lines == [f"Meet {name} at Dragonsreach"] and NAMES not in news
 
         def waits():
-            return real.stories.who_waits(WORLD_ID, 1).waits
+            return real.stories.who_waits(WORLD_ID, 1)[0].waits
         assert waits().received_day is None
         about_them = {NAMES: waiting_names, comm_consts.KEY_WORLDSTORIES_BASEIDS: base_ids, comm_consts.KEY_WORLDSTORIES_REFIDS: ref_ids}
         news = await asyncio.wait_for(real.send({**news_message(news[NEWS_ID]), **about_them, comm_consts.KEY_WORLDSTORIES_ANSWERS: ["at|Whiterun"]}), 5)
@@ -662,12 +665,18 @@ def test_mantella_was_closed_and_opened(route, models, default_mantella_route): 
 
 
 def test_a_problem_never_gives_an_error(route, models, monkeypatch, default_mantella_route):  # noqa: F811
+    """And no news, so the game keeps the stories in its journal and the people who wait"""
+    no_news = game_messages.write_news({}, None)
+
     async def test(real: RealRoute):
-        assert (await real.ask())[ASK] is False # Before anything else was sent, so Mantella has not loaded its settings yet
+        assert await real.ask() == no_news # Before anything else was sent, so Mantella has not loaded its settings yet
         await real.day(10)
-        monkeypatch.setattr(GameStateManager, "world_stories_news", lambda *_: 1 / 0)
-        reply = await real.ask()
-        assert reply[ASK] is False and reply[comm_consts.KEY_REPLYTYPE] == comm_consts.KEY_REPLYTYPE_WORLDSTORIES
+        for function in ("world_stories_news", "world_stories_news_request"):
+            with monkeypatch.context() as broken:
+                broken.setattr(GameStateManager, function, lambda *_: 1 / 0)
+                assert await real.ask() == no_news
+        assert no_news[ASK] is False and no_news[comm_consts.KEY_REPLYTYPE] == comm_consts.KEY_REPLYTYPE_WORLDSTORIES and NUMBER not in no_news
+        assert NUMBER in await real.ask()
     route(test)
 
 

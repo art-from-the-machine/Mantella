@@ -109,8 +109,8 @@ def test_every_old_prompt_is_covered():
 
 @pytest.mark.parametrize("prompt_type", list(P.PROMPT_CONDITIONS))
 def test_merged_defaults_pass_their_own_checks(prompt_type):
-    of_world_stories = {value.identifier: value for value in P.get_world_stories_prompt_config_values()}
-    value = of_world_stories.get(prompt_type) or getattr(P, f"get_{prompt_type}_config_value")()
+    of_the_world_tab = {value.identifier: value for value in [*P.get_world_stories_prompt_config_values(), *P.get_world_events_prompt_config_values()]}
+    value = of_the_world_tab.get(prompt_type) or getattr(P, f"get_{prompt_type}_config_value")()
     assert value.does_value_cause_error(value.default_value).is_success
 
 

@@ -62,13 +62,13 @@ class EventMemoryFile(MarkedFile):
     def text_of(self, event: int) -> str | None:
         return self._text_of(event_mark_line(event))
 
-    def add(self, event: int, day: int, saved_at: int, text: str) -> None:
+    def add(self, event: int, *, day: int, saved_at: int, text: str) -> None:
         self._add(event_mark_line(event), day, saved_at, text)
 
     def remove(self, event: int) -> str | None:
         return self._remove(event_mark_line(event))
 
-    def change(self, event: int, text: str) -> bool:
+    def change(self, event: int, *, text: str) -> bool:
         return self._change(event_mark_line(event), text)
 
 
@@ -102,6 +102,9 @@ class EventBios(WorldBios):
 
     def _key_of(self, block: str) -> tuple[int, ...] | None:
         return next(((number,) for line in block.split("\n") if (number := read_event_mark(line)) is not None), None)
+
+    def _mark_of(self, key: tuple[int, ...]) -> str:
+        return event_mark_line(*key)
 
     def _is_replaced(self, key: tuple[int, ...]) -> bool:
         return self.__replaced is not None and key[0] == self.__replaced

@@ -21,7 +21,7 @@ _CONDITION_WORDS = {"not", "and", "or", "model", "note"}
 
 
 from src.prompt_conditions import RESERVED_SECTION_NAMES, near_miss_problem, strip_condition_tags
-from src.prompt_errors import PromptConditionError, PromptSectionError # Re-exported: imported from here throughout
+from src.prompt_errors import AnswerFieldError, PromptConditionError, PromptSectionError # Re-exported: imported from here throughout
 
 
 class PromptProfileManager(ISharedSections, ICustomConditions):
@@ -516,7 +516,8 @@ class PromptProfileManager(ISharedSections, ICustomConditions):
             return None
         expanded = strip_condition_tags(self.expand_sections(text or "")) # Every branch's variables are checked
         allowed_set = set(allowed)
-        for match in _VARIABLE_RE.finditer(expanded):
+        variable_re = PromptDefinitions.ANSWER_FORMAT_VARIABLE_RE if prompt_type in PromptDefinitions.ANSWER_FORMAT_FIELDS else _VARIABLE_RE
+        for match in variable_re.finditer(expanded):
             variable = match.group("variable")
             if variable not in allowed_set:
                 return variable
@@ -530,7 +531,8 @@ class PromptProfileManager(ISharedSections, ICustomConditions):
         A merged prompt gets them from apply_prompt_conditions, once its situation is known
 
         Raises:
-            PromptSectionError: the text has a shared section that no longer exists, or a variable this prompt type doesn't allow
+            PromptSectionError: the text has a shared section that no longer exists, or a variable this prompt type doesn't allow, or an
+                answer format has lost a field
         """
         if self.is_known_type(prompt_type):
             expanded = self.expand_sections(text or "")
@@ -540,6 +542,9 @@ class PromptProfileManager(ISharedSections, ICustomConditions):
             broken = self.first_broken_variable(prompt_type, text or "")
             if broken:
                 raise PromptSectionError(broken)
+            missing = PromptDefinitions.find_missing_field(prompt_type, expanded)
+            if missing:
+                raise AnswerFieldError(missing)
         else:
             expanded = text or ""
         if PromptDefinitions.get_conditions(prompt_type) is None:

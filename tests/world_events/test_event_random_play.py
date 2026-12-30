@@ -9,13 +9,13 @@ from src.world_stories import story_keeper, world_stories
 from src.world_stories.names_in_game import NamesInGame
 from src.world_stories.story import GONE, WAITING, WRITTEN
 from tests.world_events.event_world import WORLD_ID, WorldWithBoth
-from tests.world_stories.test_story_random_play import NAMES, NO_SERVICE, RandomPlayer, check_memories, check_stories
+from tests.world_stories.test_story_random_play import IDEA, NAMES, NO_SERVICE, RandomPlayer, check_ideas_in, check_memories, check_stories
 
 
 class RandomPlayerOfBoth(RandomPlayer):
     """Presses the buttons for events more often than those for stories, which have a random play of their own"""
     ACTIONS = RandomPlayer.ACTIONS + ["start_event"] * 3 + ["event_again"] * 3 + ["delete_event", "change_event", "change_event_memory", "add_to_event", "remove_from_event",
-                                                                              "event_service_fails", "event_service_fails", "leave_somebody_out"]
+                                                                              "event_service_fails", "event_service_fails", "leave_somebody_out", "start_event_with_idea", "start_event_with_idea"]
     DURING_A_REQUEST = RandomPlayer.DURING_A_REQUEST + ["event_again", "delete_event", "change_event", "change_event_memory", "add_to_event", "remove_from_event"]
     world: WorldWithBoth
 
@@ -49,6 +49,9 @@ class RandomPlayerOfBoth(RandomPlayer):
     def start_event(self) -> None:
         name = self.rng.choice(["", *NAMES])
         self.world.events.start_event(WORLD_ID, self.world.person(name) if name else None)
+
+    def start_event_with_idea(self) -> None:
+        self.world.events.start_event(WORLD_ID, *self.choice())
 
     def event_again(self) -> None:
         self.world.events.write_event_again(WORLD_ID, self.event_number())
@@ -88,6 +91,8 @@ def check_events(events: list[Event], today: int, is_talking: bool) -> None:
         assert len(people) == len(set(people)), f"Somebody is in two events on Day {day}"
     for event in events:
         assert event.is_waiting == bool(event.hidden_at) and event.free_day >= event.day
+        assert event.idea in ("", IDEA) and bool(event.idea) == (not event.drive.name) == (not event.drives_drawn), f"Event {event.number} needs a drive or an idea"
+        assert event.may_others_join or event.selected
 
 
 def check_event_memories(events: list[Event], files: dict[str, list[int]], names: NamesInGame, is_talking: bool) -> None:
@@ -124,6 +129,7 @@ def play(both: WorldWithBoth, seed: int, monkeypatch: pytest.MonkeyPatch, action
         except AssertionError as e:
             raise AssertionError(f"{e}\n{last}") from e
     assert not any("[Event " in prompt or "[Story " in prompt for prompt in both.every_prompt)
+    check_ideas_in(both.writer.prompts + both.event_writer.prompts)
 
 
 @pytest.mark.parametrize("seed", range(8))
