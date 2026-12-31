@@ -24,7 +24,7 @@ My question:
 - [Tag Editor](#tag-editor)
 - [Lorebook](#lorebook)
 - [Bio Sections to Exclude](#bio-sections-to-exclude)
-- [Send Only Bios](#send-only-bios)
+- [Don't Send Memories](#dont-send-memories)
 - [Bios for NPCs Who Have None](#bios-for-npcs-who-have-none)
 - [Vanilla Dialogues](#vanilla-dialogues)
 
@@ -1044,7 +1044,7 @@ Asking a service for its model list costs nothing and sends no conversation. Man
    - "DeepSeek refused the key": check the key on the service's site, paste it again and press **Save**.
    - "Nothing answered at …": check the address, or that the program on your PC is running with a model loaded.
    - "DeepSeek answered, but doesn't list its models": add the model names you want under **Your models**, as the service's guide writes them.
-4. **Large Language Model** tab → pick **DeepSeek** in **Single NPC LLM Service** (or any other **LLM Service** list), then a model in the **Model** box under it.
+4. **Large Language Model** tab → pick **DeepSeek** in **Single NPC LLM Service** (or any other **LLM Service** list), then a model in the **Model** box next to it.
 
 **Good to know**
 
@@ -1054,7 +1054,7 @@ Asking a service for its model list costs nothing and sends no conversation. Man
 - Typing an address straight into an **LLM Service** box saves it as a service, named after the address (for example `api.deepseek.com`). Add its key under **Your LLM services**.
 - Keys are kept in text files next to `GPT_SECRET_KEY.txt` (for DeepSeek, `LLM_DEEPSEEK_SECRET_KEY.txt`), never in `config.ini`, and are never shown again.
 - Some services also list models that can't hold a conversation, such as speech-to-text models. Pick a chat model.
-- Set the **Custom Token Count** of each list you switched to the model's "context length" from the service's guide, unless the service lists it. Mantella uses 64000 otherwise: with a model that reads less, long conversations fail.
+- Set the **Custom Token Count** of each list you switched (click **⚙** at the end of its line) to the model's "context length" from the service's guide, unless the service lists it. Mantella uses 64000 otherwise: with a model that reads less, long conversations fail.
 
 ## Player2
 
@@ -1457,11 +1457,11 @@ Every model in the list has the same chance. To make one come up more often, lis
 
 ### Where to find it
 
-**Large Language Model** tab → **Quality of Life** → **Enable Per-Conversation Random LLM Selection (One-on-One)**, **Enable Per-Conversation Random LLM Selection (Multi-NPC)**, **Enable Per-Request Random LLM (One-on-One)**, **Enable Per-Request Random LLM (Multi-NPC)**, **LLM Pool (One-on-One)** and **LLM Pool (Multi-NPC)**.
+**Large Language Model** tab → **Quality of Life** → **Random LLM (One-on-One)** and **Random LLM (Multi-NPC)**. Each has **Enable Per-Conversation Random LLM Selection**, **Enable Per-Request Random LLM** and **LLM Pool**.
 
 ### Quick start
 
-1. Fill **LLM Pool (One-on-One)**:
+1. Under **Random LLM (One-on-One)**, fill **LLM Pool**:
 
 ```
 [
@@ -1470,7 +1470,7 @@ Every model in the list has the same chance. To make one come up more often, lis
 ]
 ```
 
-2. Turn on **Enable Per-Conversation Random LLM Selection (One-on-One)**, or **Enable Per-Request Random LLM (One-on-One)** for a new pick with every reply.
+2. Turn on **Enable Per-Conversation Random LLM Selection**, or **Enable Per-Request Random LLM** for a new pick with every reply.
 3. Talk to an NPC. With **LLM models and profiles** on Short (see [Log](#log)), the log says which model was picked, for example `Randomly selected LLM for one_on_one: OpenRouter/google/gemini-3.8-flash (without profile)`.
 
 **Notes**
@@ -1896,8 +1896,8 @@ By default, private thoughts are written by the **summary model** (same service,
 
 To give private thoughts their own model:
 
-1. **Large Language Model** tab → turn off **Use Summary Model for Private Thoughts** (on by default).
-2. Pick **Private Thoughts LLM Service** and **Private Thoughts Model**, and set **Private Thoughts LLM Parameters** (and **Private Thoughts Custom Token Count** under **Advanced** if the model is not recognised).
+1. **Large Language Model** tab → **Thoughts and Reflections** → turn off **Use Summary Model for Private Thoughts** (on by default).
+2. Pick **Private Thoughts LLM Service** and **Private Thoughts Model**, then click **⚙** at the end of the line and set **Private Thoughts LLM Parameters** (and **Private Thoughts Custom Token Count** if the model is not recognised).
 3. Optional: **Model Profiles** tab → **Apply Profile for Private Thoughts** (on by default) uses that model's saved [profile](#multiple-profile-system) (Profile 1) instead of the parameters above.
 
 The dedicated model is used everywhere thoughts are generated: at conversation end, **Save Inner Thoughts Now**, and **Save Summary Now** with **Also Save Inner Thoughts**. If **Private Thoughts Model** is empty, the summary model is used.
@@ -2043,8 +2043,8 @@ If a file has **no** `ts=` markers (older / hand-edited text), Mantella falls ba
 
 Like [private thoughts](#private-thoughts-model), reflections use the **summary model** by default and can have their own:
 
-1. **Large Language Model** tab → turn off **Use Summary Model for Personal Reflection** (on by default).
-2. Pick **Personal Reflection LLM Service** and **Personal Reflection Model**, and set **Personal Reflection LLM Parameters** (and **Personal Reflection Custom Token Count** under **Advanced** if the model is not recognised).
+1. **Large Language Model** tab → **Thoughts and Reflections** → turn off **Use Summary Model for Personal Reflection** (on by default).
+2. Pick **Personal Reflection LLM Service** and **Personal Reflection Model**, then click **⚙** at the end of the line and set **Personal Reflection LLM Parameters** (and **Personal Reflection Custom Token Count** if the model is not recognised).
 3. Optional: **Model Profiles** tab → **Apply Profile for Personal Reflection** (on by default) uses that model's saved [profile](#multiple-profile-system) (Profile 1) instead of the parameters above.
 
 The dedicated model is used everywhere reflections are generated: at conversation end, **Save Personal Reflection Now**, **Save Summary Now** with **Also Save Personal Reflection**, and **Bio Editor → Generate Reflection**. If **Personal Reflection Model** is empty, the summary model is used.
@@ -2185,7 +2185,7 @@ Thoughts come **after** the spoken lines, so **Max Sentences per Response** can 
 
 ### Where to find it
 
-**Large Language Model** tab → **Thoughts and Reflections** → **Turn Thoughts** (on or off). While it is on, **Read Turn Thoughts After Sentence Cap**, **Include Turn Thoughts for Game Master** and **Turn Thoughts to Keep** show under it.
+**Large Language Model** tab → **Thoughts and Reflections** → **Turn Thoughts** (on or off). While it is on, **Read Turn Thoughts After Sentence Cap**, **Include Turn Thoughts for Game Master** and **Turn Thoughts to Keep** show next to it.
 
 **Prompts** tab → **Shared sections** → `reply_format`: the instructions the AI gets.
 
@@ -2212,16 +2212,18 @@ Thoughts come **after** the spoken lines, so **Max Sentences per Response** can 
 
 Every memory NPCs keep of a conversation is saved with when it happened in the game, like `[Day 256, 10 at night]`. The time is when the conversation ended. This is always saved, even with the setting off, so turning it back on later brings the dates back (not for memories saved before this feature existed).
 
-With **Enable In-Game Date in Memory** on (the default), NPCs read when their memories happened, and their prompt says today's day too: "The time is 2 in the afternoon on Day 260." So an NPC can tell that you last talked four days ago.
+The settings only change what is sent to the LLM when NPCs talk. The memory file keeps every date either way.
 
-- **Include Day Count** (on by default): the memory shows the day and the prompt says today's day. Off, only the time of day is shown, like `[10 at night]`, and the prompt doesn't say the day.
-- **Latest Memory Only** (on by default): only the NPC's most recent memory shows when it happened, which is enough to know how long ago you last talked. Turn it off to date every memory.
+With **Enable In-Game Date in Memory** on (the default), memories are sent with their dates, and the prompt says today's day too: "The time is 2 in the afternoon on Day 260." So an NPC can tell that you last talked four days ago.
+
+- **Include Day Count** (on by default): the day and the time are sent, like `[Day 256, 10 at night]`, and the prompt says today's day. Off, only the time is sent, like `[10 at night]`, and the prompt doesn't say the day.
+- **Date on Latest Memory Only** (on by default): only the NPC's newest memory is sent with its date, which is enough to know how long ago you last talked. The older memories are sent without theirs. Off, every memory is sent with its date.
 
 The day is the game's own count of days passed in your playthrough, not a date on Skyrim's calendar.
 
 ### Where to find it
 
-**Large Language Model** tab → **Quality of Life** → **Enable In-Game Date in Memory**. **Include Day Count** and **Latest Memory Only** show once it is on.
+**Large Language Model** tab → **Quality of Life** → **Enable In-Game Date in Memory**. **Include Day Count** and **Date on Latest Memory Only** show once it is on.
 
 **Notes**
 
@@ -2271,7 +2273,7 @@ Some models write an invisible character (the "Braille blank") instead of a norm
 
 **Large Language Model** tab → **Quality of Life** → **Replace Braille Blanks**.
 
-## Send Only Bios
+## Don't Send Memories
 
 ### What it does
 
@@ -2283,7 +2285,7 @@ It is meant for **single-NPC and multi-NPC** player conversations, but radiant c
 
 ### Where to find it
 
-**Large Language Model** tab → **Quality of Life** → **Send Only Bios (Single + Multi)**.
+**Large Language Model** tab → **Quality of Life** → **Don't Send Memories**.
 
 ### Quick start
 
@@ -2307,7 +2309,7 @@ Now, the first time you talk to one of them, their line is saved to the same fil
 
 ### Where to find it
 
-**Large Language Model** tab → **Quality of Life** → **Save a bio for NPCs who don't have one** (on by default).
+**Large Language Model** tab → **Quality of Life** → **Create a bio for NPCs who don't have one** (on by default).
 
 The file is the one in **Override path**, or `Documents\My Games\Mantella\data\Skyrim\character_overrides\character_overrides.csv` when that box is empty.
 
@@ -2566,7 +2568,7 @@ The handshake and commitment of [Decensor Bypass](#decensor-bypass) are not part
 
 ### Where to find it
 
-The **Conversation** tab in the Mantella UI (was Live Conversation). The talk settings, which set how much the NPCs say before your turn, are at the end of the same page (see [Talk Level](#talk-level)). The settings are in folded sections: click a title to open it. The page heading links to this documentation. **All Conversations** holds Game Master Spoken To Threshold, Game Master Message Limit and the shared talk settings, then each kind of conversation (Group Conversation, Shout, Director Mode, Conversation Event, Nearby Event, Random Event, Watched NPC Event) has its own section, with its own Max NPC Turns per Player Turn (or the limit that kind uses instead), and where **Use its own settings** shows its own talk settings. Under each choice, what it does is explained. **NPC Initiative** holds NPC Initiative Threshold, **Vanilla Dialogues** holds how long NPCs remember Skyrim's own lines they heard (see [Vanilla Dialogues](#vanilla-dialogues)), and **Actions**, at the end, holds which actions NPCs may use (see [NPC Actions](#npc-actions)).
+The **Conversation** tab in the Mantella UI (was Live Conversation). The talk settings, which set how much the NPCs say before your turn, are at the end of the same page (see [Talk Level](#talk-level)). The settings are in folded sections: click a title to open it. The page heading links to this documentation. **Global Settings** holds Game Master Spoken To Threshold, Game Master Message Limit and the shared talk settings, then each kind of conversation (Group Conversation, Shout, Director Mode, Conversation Event, Nearby Event, Random Event, Watched NPC Event) has its own section, with its own Max NPC Turns per Player Turn (or the limit that kind uses instead), and where **Use its own settings** shows its own talk settings. Under each choice, what it does is explained. **NPC Initiative** holds NPC Initiative Threshold, **Vanilla Dialogues** holds how long NPCs remember Skyrim's own lines they heard (see [Vanilla Dialogues](#vanilla-dialogues)), and **Actions**, at the end, holds which actions NPCs may use (see [NPC Actions](#npc-actions)).
 
 ### Quick start
 
@@ -2769,7 +2771,7 @@ On the **Large Language Model** tab:
 1. Turn on **Multi-NPC Game Master Mode**, and leave **Use Decision Model for Game Master** on (the default).
 2. In **Game Master Decision Service**, type the full address the server gives for decision requests, e.g. `http://localhost:8009/v1/systemone`. Mantella sends requests to exactly that address and adds nothing to it.
 3. In **Game Master Decision Model**, press **Update**, then type the model name the server expects.
-4. Under **Advanced**, set **Game Master Custom Token Count** to the model's token limit, if it isn't listed. The default is 64000. Lower it for a model that reads less, such as one on your PC.
+4. Click **⚙** at the end of the **Game Master** line and set **Game Master Custom Token Count** to the model's token limit, if it isn't listed. The default is 64000. Lower it for a model that reads less, such as one on your PC.
 
 [NPC Initiative](#npc-initiative) and [NPC Events](#npc-events) use the same server.
 
@@ -2809,7 +2811,7 @@ Even with no limit, the oldest lines are dropped from the Game Master's request 
 
 ### Where to find it
 
-**Large Language Model** tab → **Multi-NPC Game Master Mode** and (**Thoughts and Reflections**) **Include Turn Thoughts for Game Master**, plus the Game Master model settings: **Use Decision Model for Game Master**, **Game Master Decision Service**, **Game Master Decision Model** (and **Game Master Custom Token Count** under **Advanced**, for a decision model on your own computer) — or, with the decision model off, **Game Master LLM Service**, **Game Master Model**, **Game Master LLM Parameters** (and **Game Master Custom Token Count** under **Advanced**). **Conversation** page (below the live conversation) → the talk settings (shared, or each kind's own), **Max NPC Turns per Player Turn** (in each kind's section), **Max NPC Turns per Direction**, and, in **All Conversations**, **Game Master Spoken To Threshold** and **Game Master Message Limit**.
+**Large Language Model** tab → **Multi-NPC Game Master Mode** and (**Thoughts and Reflections**) **Include Turn Thoughts for Game Master**, plus the Game Master model settings: **Use Decision Model for Game Master**, **Game Master Decision Service**, **Game Master Decision Model** (and **Game Master Custom Token Count**, under **⚙** on the **Game Master** line, for a decision model on your own computer) — or, with the decision model off, **Game Master LLM Service**, **Game Master Model**, and, under **⚙**, **Game Master LLM Parameters** and **Game Master Custom Token Count**. **Conversation** page (below the live conversation) → the talk settings (shared, or each kind's own), **Max NPC Turns per Player Turn** (in each kind's section), **Max NPC Turns per Direction**, and, in **Global Settings**, **Game Master Spoken To Threshold** and **Game Master Message Limit**.
 
 **Prompts** tab → **Skyrim Game Master Prompt**, **Skyrim Game Master NPC Prompt**, and the three decision prompts (**Skyrim Game Master Decision Instructions**, **Skyrim Game Master Decision NPC Criteria**, **Skyrim Game Master Decision Player Criteria**). Who a line was spoken to is asked with **Skyrim Shout Decision Spoken To Criteria**, **Skyrim Shout Decision Not Spoken To Criteria**, **Skyrim Shout Decision Part Of Event Criteria** and **Skyrim Shout Decision Not Part Of Event Criteria**, and **Skyrim Shout Group Answer Note** asks for a short answer; despite their names, these are used in every group conversation with the Game Master, not only in Shout. All of them can be overlaid with [prompt profiles](#prompt-profiles).
 
@@ -2969,7 +2971,7 @@ With the defaults, everyone nearby can join, as before the two were set apart. S
 
 In game: **Shout** / **Private** on the [Conversation Wheel](#conversation-wheel) during a conversation. **MCM → Mantella → Shout Mode** for who counts as nearby and who can join.
 
-**Conversation** page (below the live conversation) → **Shout** section: **Use its own settings** and its talk settings, **Max NPC Turns per Player Turn**, **Most Replies per Person**, **Most People in Conversation**, **People Who Must Answer a Group Line** and **Newcomers Remember**. **All Conversations** section → **Game Master Spoken To Threshold**.
+**Conversation** page (below the live conversation) → **Shout** section: **Use its own settings** and its talk settings, **Max NPC Turns per Player Turn**, **Most Replies per Person**, **Most People in Conversation**, **People Who Must Answer a Group Line** and **Newcomers Remember**. **Global Settings** section → **Game Master Spoken To Threshold**.
 
 **Prompts** tab → the `{if shout}` parts of the **Skyrim Game Master Prompt**, **Skyrim Game Master NPC Prompt** and **Skyrim Decision Nearby Criteria** (see [Conditional blocks](#conditional-blocks)), plus **Skyrim Shout Decision Spoken To Criteria**, **Skyrim Shout Decision Not Spoken To Criteria**, **Skyrim Shout Decision Part Of Event Criteria**, **Skyrim Shout Decision Not Part Of Event Criteria** and **Skyrim Shout Group Answer Note**.
 
@@ -3122,7 +3124,7 @@ While **Anyone an NPC talks to** isn't ticked, nobody can owe an NPC an answer, 
 - **When the NPCs reach Max NPC Turns per Player Turn, who still speaks**, **Replies in between** and **Extra rounds** while **Nobody in particular** is ticked: nobody is left who has to speak.
 - **Replies in between** and **Extra rounds** while **Nobody, it's your turn now** is picked, and **Replies in between** while **Extra rounds** is 0.
 
-**Where the settings apply.** One shared set of talk settings sits in the **All Conversations** section. Each kind of conversation (Group Conversation, Shout, Director Mode, each of the three Events, Watched NPC Event) has a **Use its own settings** switch: while it is off, that kind uses the shared set; while it is on, its own set appears below the switch and is used instead. A Conversation, Nearby or Random Event with its switch off uses the shared set, also during a Shout or Director Mode that has its own.
+**Where the settings apply.** One shared set of talk settings sits in the **Global Settings** section. Each kind of conversation (Group Conversation, Shout, Director Mode, each of the three Events, Watched NPC Event) has a **Use its own settings** switch: while it is off, that kind uses the shared set; while it is on, its own set appears below the switch and is used instead. A Conversation, Nearby or Random Event with its switch off uses the shared set, also during a Shout or Director Mode that has its own.
 
 | Kind | Starts with | Notes |
 | --- | --- | --- |
@@ -3139,7 +3141,7 @@ The **Conversation** page in the Mantella UI, below the live conversation. The p
 
 | Section | Holds |
 | --- | --- |
-| **All Conversations** | **Game Master Spoken To Threshold**, **Game Master Message Limit** and the shared talk settings |
+| **Global Settings** | **Game Master Spoken To Threshold**, **Game Master Message Limit** and the shared talk settings |
 | **Group Conversation** | **Use its own settings** and its talk settings, **Max NPC Turns per Player Turn**, **Most Replies per Person**, **People Who Must Answer a Group Line** |
 | **Shout** | **Use its own settings** and its talk settings, **Max NPC Turns per Player Turn**, **Most Replies per Person**, and the [Shout](#shout) settings |
 | **Director Mode** | **Use its own settings** and its talk settings, **Most Replies per Person**, **Max NPC Turns per Direction** |
@@ -3153,7 +3155,7 @@ The **Conversation** page in the Mantella UI, below the live conversation. The p
 
 1. Check that [Game Master Mode](#game-master-mode) is on (it is by default) and start a conversation with three NPCs.
 2. Say *Good evening, everyone.* With the defaults, the line was spoken to all three, so each of them answers before your turn.
-3. Open the **Conversation** page → **All Conversations** and tick **Nobody in particular** under **Who must speak before your turn**.
+3. Open the **Conversation** page → **Global Settings** and tick **Nobody in particular** under **Who must speak before your turn**.
 4. Say the same again. Now nobody has to answer: one of them answers first, then the Game Master may give you the turn.
 
 **Notes**
@@ -3311,7 +3313,7 @@ When the scene ends, the conversation ends like any other: with **Enable Convers
 
 In game: **MCM → Mantella → Events** → **NPC Event** section (the page was called NPC Events), and **NPC Event** on the [Conversation Wheel](#conversation-wheel). Requires the Mantella game plugin version that includes this page.
 
-**Large Language Model** tab → **NPC Event Generator LLM Service**, **NPC Event Generator Model**, **NPC Event Generator LLM Parameters** (and **NPC Event Generator Custom Token Count** under **Advanced**), plus, on the **Conversation** page, **Max Participants**, **Player Notice Delay**, **Max Lines Without Player**, **Wind-Down Lines** and, in the **Watched NPC Event** section, its talk settings.
+**Large Language Model** tab → **Others** → **NPC Event Generator LLM Service**, **NPC Event Generator Model** and, under **⚙**, **NPC Event Generator LLM Parameters** and **NPC Event Generator Custom Token Count**, plus, on the **Conversation** page, **Max Participants**, **Player Notice Delay**, **Max Lines Without Player**, **Wind-Down Lines** and, in the **Watched NPC Event** section, its talk settings.
 
 **Prompts** tab → **Skyrim NPC Event Generator Prompt** and **Skyrim NPC Event Wind-Down Prompt**, and the `{if npc_event}` parts of the **Skyrim Game Master Prompt**, **Skyrim Game Master NPC Prompt** and **Skyrim Decision Nearby Criteria** (see [Conditional blocks](#conditional-blocks)). All of them can be overlaid with [prompt profiles](#prompt-profiles).
 
@@ -3320,7 +3322,7 @@ In game: **MCM → Mantella → Events** → **NPC Event** section (the page was
 ### Quick start
 
 1. Set up the Game Master model as in [Game Master Mode](#game-master-mode) → **Quick start** step 1. You do not need to turn on **Multi-NPC Game Master Mode**.
-2. **Large Language Model** tab → pick **NPC Event Generator LLM Service** and **NPC Event Generator Model**. A creative roleplay model works better here than a summary model.
+2. **Large Language Model** tab → **Others** → pick **NPC Event Generator LLM Service** and **NPC Event Generator Model**. A creative roleplay model works better here than a summary model.
 3. In game, bind **MCM → Mantella → Events → NPC Event → Check Now** (or use **NPC Event** on the [Conversation Wheel](#conversation-wheel)), and optionally turn on **Show Debug Messages**.
 4. Stand near a few NPCs and press **Check Now**. Check the log for the scene, for example:
 
@@ -3366,7 +3368,8 @@ Every running story appears as a trackable quest in your journal, so you can jum
 
 ### Where to find it
 
-- **World** tab: **Enable World Stories**, all its settings, the list of your stories, and the fields for [Your Idea](#start-a-story-with-your-idea).
+- **World** tab → **Stories**: **Enable World Stories**, who needs you now (**For You**), and the list of your stories. Below the list, folded: **Start a story yourself**, with the fields for [Your Idea](#start-a-story-with-your-idea), **Settings**, **Drives: Why Somebody Acts** and **How a Step Can Turn Out**.
+- **World** tab → **Where People Live**: which tags belong to which hold, for stories and [events](#world-events).
 - **Large Language Model** tab: **World Stories Writer** and **World Stories Judge**, the two models. The Writer invents three versions of everything. The Judge picks the best one, fixes what doesn't make sense in it, and writes what everybody remembers. It also decides when the next step happens, who wants to talk to you and who waits for you.
 - **Prompts** tab: **World Stories: New Story Prompt**, **World Stories: Next Step Prompt**, **World Stories: Judge Prompt** and **World Stories: Who Waits for You Prompt**. Each is followed by its [answer format](#changing-the-prompts-and-answer-formats).
 - **Bio Editor** -> **Start a Story About This NPC**, and **Tag Editor** -> **Start a Story with This Tag**.
@@ -3376,14 +3379,14 @@ Every running story appears as a trackable quest in your journal, so you can jum
 
 ### Quick start
 
-1. **Large Language Model** tab: check that **World Stories Writer** and **World Stories Judge** use a service you have a key for. Both start with OpenRouter's free model, `openrouter/free`. A stronger model usually writes better stories, but costs money.
+1. **Large Language Model** tab → **World Stories and Events**: check that **World Stories Writer** and **World Stories Judge** use a service you have a key for. Both start with OpenRouter's free model, `openrouter/free`. A stronger model usually writes better stories, but costs money.
 2. **World** tab: turn on **Enable World Stories**.
 3. Load your save. Mantella now knows the day and the hold you are in, and the first stories begin within a few minutes.
 4. Open the **World** tab again and click a story to read it. Or don't, and find out by talking to people.
 
 ### Start a story with your idea
 
-You write how a story begins, and the AI writes the rest. It can be about you or about anything else. On the **World** tab, fill in the fields above **Start a Story**:
+You write how a story begins, and the AI writes the rest. It can be about you or about anything else. On the **World** tab, open **Start a story yourself** below the list, fill in the fields, and press **Start a Story**:
 
 - **Main Person:** who the story is about.
 - **Other People:** everybody else who takes part.
@@ -3403,7 +3406,7 @@ Good to know:
 - **An idea replaces the drives.** Without one, you can still select the people, and the drives are random as usual.
 - **If somebody can't take part,** because they are dead or already in a story for example, nothing is written and Mantella tells you why. Your fields stay as they are.
 - **Have you changed the prompts?** Your New Story Prompt and Judge Prompt need `{idea}`, and `{selected_people}` in the New Story Prompt if you select other people. Mantella tells you if one is missing.
-- **World Events** have the same fields above **Start an Event**.
+- **World Events** have the same fields under **Start an event yourself**.
 
 ### Stories in your journal
 
@@ -3434,8 +3437,8 @@ After each step, the AI decides whether somebody in the story has a reason to ta
 - **They come to you** when you arrive in the town, city or village where they live, or while you are there already. They also come from the other end of it or from inside a building. They know why they came and bring it up first. You can also go to them.
 - **Nobody comes** while you are in a dungeon or in the wilderness, fighting, sneaking or talking to somebody. One person comes at each arrival, and each one at most once a day. This doesn't depend on [NPC Initiative](#npc-initiative) or **NPCs Walk Over to Talk**.
 - **The story doesn't wait.** If you haven't talked before the next step, the story goes on, and the AI knows that they couldn't find you. After the last step, they want to talk to you until you have.
-- **On the World tab,** a story shows who wants to talk to you and why.
-- **It needs** **Enable Conversation Summaries**, because people have to remember what you tell them, and the newest Mantella add-on in your game. The **World** tab says if one of them is missing.
+- **On the World tab,** **For You** lists everybody who wants to talk to you. Click the story to read why.
+- **It needs** **Enable Conversation Summaries**, because people have to remember what you tell them, and the newest Mantella add-on in your game. The **World** tab says if your add-on is too old.
 
 ### When somebody waits for you
 
@@ -3450,24 +3453,35 @@ Jon wants to confront Idolaf, and you tell him: "When you face him, I want to be
 - **At the place,** they stand near the door when you come in, and know what they are waiting for. Walk up to one of them and talk. If several people wait, one conversation is enough. When you leave, they go back to where they were before.
 - **The story goes on a few days later,** and follows from what you said. If you agreed to something new, they may wait for you again.
 - **If you don't come in time,** the story goes on without you, and whoever waited remembers that you didn't show up. If you had agreed on a day, a message tells you: "Jon Battle-Born waited for you at The Bannered Mare." To let people without an agreed day wait longer than 24 hours, raise **Days a Story Waits for You** on the **World** tab. With 0, they wait until you come.
-- **Don't want to go?** Click the story on the **World** tab and press **Go On Without Me**. There you also see who waits, where, why and until when.
+- **Don't want to go?** Click the story on the **World** tab and press **Go On Without Me**. There you also see why they wait. **For You**, above the list of stories, shows who waits, where and until when, and who has agreed to meet you later.
 - **Does the person travel with you?** Then they don't wait anywhere. The message says that they want to talk to you, and you can do that at any time.
 - **Did you agree on a meeting yourself,** with the action [MeetAt](#npc-actions)? If the person is in a story, it doesn't go on before the meeting, unless the meeting is too far away, as above. If they were already waiting for you somewhere, the new meeting counts instead.
 - **It needs** the same as above: **Enable Conversation Summaries** and the newest Mantella add-on in your game.
 
 ### Reading and changing stories
 
-The list on the **World** tab shows who is in each story, what drives the main person, and the tag that brought the people together. Click a story, and you see what it is about, every step, and what everybody remembers of it. Click any text to change it. You can also add somebody to a step, or remove them from it. Your changes count from the next step on.
+The list on the **World** tab shows the main person of each story, the hold and where the story stands. Click a story to read it from the first step to the newest. **← Back to All Stories** brings the list back, also while a step is being written. Two things are folded, so click them to see more:
 
-- **Start a Story** begins one right away, also if the number in **Stories at the Same Time** is reached. With the fields above it, you decide [who takes part and how it begins](#start-a-story-with-your-idea).
+- **What everybody remembers**, under each step. **+ Add somebody** is there too: write who else was there and what they remember.
+- **What the story is about**: the goal, what drives the main person, what the others want, and the tag that brought the people together.
+
+**To change a text, click it.** That works for the title, what happens in a step, what somebody remembers, and everything the story is about. The text becomes a box in the same spot: press **Save** (or Ctrl+Enter), or **Cancel** (or Escape). What somebody remembers also has the button **Remove From This Step**. Your changes count from the next step on.
+
+The buttons:
+
+- **Start a Story** (under **Start a story yourself**, below the list) begins one right away, also if the number in **Stories at the Same Time** is reached. With the fields above it, you decide [who takes part and how it begins](#start-a-story-with-your-idea).
 - **Write the Next Step** doesn't wait for the day. The step happens today.
 - **Write to the End** writes the whole rest of the story, so you can read it. In the game, people still live through each step on its own day. Conversations don't change these steps any more.
-- **Rewind to This Step** deletes every step after the one you clicked, also from people's memories. The story goes on from there.
-- **Write This Step Again** gives you a different version of the step, and deletes the ones after it. Next to step 1, it invents a new story for the same people, and from the same idea if you wrote one.
-- **End This Story** makes the next step the ending.
-- **Delete This Story** removes it, also from people's memories.
+- **Rewind to Here** (next to each step) deletes every step after it, also from people's memories. The story goes on from there.
+- **Write Again** (next to each step) gives you a different version of the step, and deletes the ones after it. For step 1, it invents a new story for the same people, and from the same idea if you wrote one.
+- **End This Story** (next to the title) makes the next step the ending.
+- **Delete** (next to the title) removes the story, also from people's memories.
+
+The last four ask before they do anything, and tell you what will be gone.
 
 ### Settings worth knowing
+
+Each line under **Settings** has a few short boxes. The **?** next to a box shows the setting's full name, which is used here, and its default value.
 
 - **Shortest Time Between Steps** and **Longest Time Between Steps** are 1 and 5 days at first. The AI picks a day between them, also when two people in the story agree to meet.
 - **To spend less:** lower **Stories at the Same Time** or **Most Steps per Story**, raise the two times between steps, or pick cheaper models.
@@ -3491,6 +3505,7 @@ On the **Prompts** tab, each prompt of World Stories and World Events is followe
 ### Good to know
 
 - **After every check, the World tab says what happened, or why nothing did.** Look there first if no story begins.
+- **What does "Day 260" mean?** The days on the **World** tab are Skyrim days, counted from the start of your playthrough. The tab shows which day it is today.
 - **If the AI service doesn't answer**, Mantella tries again on the next day in the game. To try again sooner, load a save from the same day, or press **Start a Story**.
 - **Empty answers?** The World Stories models need room for three versions and their thinking, about 32,000 tokens. A profile with a lower **max_tokens** cuts them off. Raise it there, or turn off **Apply Profile for World Stories Writer** and **Apply Profile for World Stories Judge** on the **Model Profiles** tab.
 - **Stories go on while you talk to somebody.** Only a story with somebody from your conversation waits until you're done, so what you tell them counts in its next step.
@@ -3519,7 +3534,7 @@ These aren't the events of [Talk, Nearby and Random Events](#talk-nearby-and-ran
 
 ### Where to find it
 
-- **World** tab: **Enable World Events**, all its settings, the list of your events, and the fields for [Your Idea](#start-a-story-with-your-idea), below World Stories.
+- **World** tab → **Events**: **Enable World Events**, and the list of your events. Below the list, folded: **Start an event yourself**, with the fields for [Your Idea](#start-a-story-with-your-idea), **Settings** and **Drives for Events: Why Somebody Acts**.
 - **Large Language Model** tab: **World Events Writer** and **World Events Judge**, the two models. The Writer invents three versions of every event. The Judge picks the best one, fixes what doesn't make sense in it, and writes what everybody remembers.
 - **Prompts** tab: **World Events: New Event Prompt** and **World Events: Judge Prompt**. Each is followed by its [answer format](#changing-the-prompts-and-answer-formats).
 - **Bio Editor** -> **Start an Event About This NPC**, and **Tag Editor** -> **Start an Event with This Tag**.
@@ -3527,18 +3542,20 @@ These aren't the events of [Talk, Nearby and Random Events](#talk-nearby-and-ran
 
 ### Quick start
 
-1. **Large Language Model** tab: check that **World Events Writer** and **World Events Judge** use a service you have a key for. Both start with OpenRouter's free model, `openrouter/free`. A stronger model usually writes better events, but costs money.
-2. **World** tab: turn on **Enable World Events**.
+1. **Large Language Model** tab → **World Stories and Events**: check that **World Events Writer** and **World Events Judge** use a service you have a key for. Both start with OpenRouter's free model, `openrouter/free`. A stronger model usually writes better events, but costs money.
+2. **World** tab → **Events**: turn on **Enable World Events**.
 3. Load your save. The first events happen within a few minutes.
 4. Open the **World** tab again and click an event to read it. Or don't, and find out by talking to people.
 
 ### Reading and changing events
 
-The list on the **World** tab shows the day of each event, who was in it, what drove the main person, and whether it has happened yet. After you load an older save, an event can still be ahead. Click an event, and you see what happened and what everybody remembers of it. You can change every text, add somebody to an event, or remove them from it.
+The list on the **World** tab shows the main person of each event, the hold and the day. After you load an older save, an event can still be ahead, and the list says so. Click an event to read it. What everybody remembers and **What the event is about** are folded under it. **← Back to All Events** brings the list back.
 
-- **Start an Event** makes one right away, also if the number in **Events at the Same Time** is reached. With the fields above it, you decide who takes part and how it begins, [as for a story](#start-a-story-with-your-idea). For example, select Belethor, and write "Belethor tries to sell a broken lute."
-- **Write This Event Again** replaces it with a new event for the same main person, with the same suggested people and drives, or from the same idea if you wrote one. Everybody's memories change with it. If the AI service doesn't answer, you keep the old one.
-- **Delete This Event** removes it, also from people's memories.
+**To change a text, click it,** as in a story. What somebody remembers also has the button **Remove From This Event**. To add somebody, press **+ Add somebody** under **What everybody remembers**.
+
+- **Start an Event** (under **Start an event yourself**, below the list) makes one right away, also if the number in **Events at the Same Time** is reached. With the fields above it, you decide who takes part and how it begins, [as for a story](#start-a-story-with-your-idea). For example, select Belethor, and write "Belethor tries to sell a broken lute."
+- **Write Again** (next to the title, like the next one) replaces it with a new event for the same main person, with the same suggested people and drives, or from the same idea if you wrote one. Everybody's memories change with it. If the AI service doesn't answer, you keep the old one.
+- **Delete** removes it, also from people's memories. Both ask first.
 
 ### Settings worth knowing
 
@@ -3546,7 +3563,7 @@ The list on the **World** tab shows the day of each event, who was in it, what d
 - **To spend less:** lower **Events at the Same Time**, raise the two times between events, or pick cheaper models.
 - **You often skip many days?** Set **Pause Between Event Checks (Real Minutes)**, so you don't pay for every skipped day.
 - **Drives for Events: Why Somebody Acts** is the list of what can drive a main person. It's separate from the one for stories: what you untick here can still come up in a story.
-- **Where People Live**, in the World Stories part of the page, counts for events too.
+- **Where People Live**, the third tab on the page, counts for stories and events.
 
 ### Good to know
 
@@ -3615,7 +3632,7 @@ Who an event can be about comes from the [Shout](#shout) MCM page: *Who Can Join
 | --- | --- | --- | --- | --- |
 | **Send the Conversation So Far** | On | Off | On | The event generator also gets the recent lines of the conversation, so the event can follow from what was said |
 | **Include Me** | On | Off | On | The event can be about you too. Ignored in Director Mode |
-| **Use its own settings** (talk settings) | Off | Off | Off | Off: the shared talk settings in All Conversations. See [Talk Level](#talk-level) |
+| **Use its own settings** (talk settings) | Off | Off | Off | Off: the shared talk settings in Global Settings. See [Talk Level](#talk-level) |
 
 ### Where to find it
 
@@ -3734,7 +3751,7 @@ How actions fit the kinds of conversation:
 
 **Conversation** page → **Actions** → **Advanced Actions** turns Advanced Actions on. The actions above are in the same tick-box lists, and only work while it's on. While it's on, the prompts' `{actions}` no longer list the actions: the model gets them separately.
 
-**Large Language Model** tab → **Separate Model for Advanced Actions**: a separate model picks the actions, set with **Advanced Actions LLM Service** and **Advanced Actions Model**, so each NPC keeps its own model for speaking, even one that can't pick actions. Its instructions are the **Advanced Actions Prompt** on the **Prompts** tab. That model must be able to pick actions (on OpenRouter, models that can call tools); it starts as the same model as the Game Master Model's default, which can. With one that can't, no action happens, and the log says why. Mantella doesn't check that a model can pick actions: keep models that can't out of the random model pool while Advanced Actions is on, unless a separate model picks them.
+**Large Language Model** tab → **Others** → **Separate Model for Advanced Actions**: a separate model picks the actions, set with **Advanced Actions LLM Service** and **Advanced Actions Model**, so each NPC keeps its own model for speaking, even one that can't pick actions. Its instructions are the **Advanced Actions Prompt** on the **Prompts** tab. That model must be able to pick actions (on OpenRouter, models that can call tools); it starts as the same model as the Game Master Model's default, which can. With one that can't, no action happens, and the log says why. Mantella doesn't check that a model can pick actions: keep models that can't out of the random model pool while Advanced Actions is on, unless a separate model picks them.
 
 Emote's animations are listed in `data/Skyrim/skyrim_idles.csv`: the ones with an `x` in the `enabled` column can be used. A row whose id starts with `xx` belongs to another game file, which Emote can't play, so it is skipped even when marked.
 
@@ -3947,7 +3964,7 @@ If you use Player2 for it, Player2 has to know Mantella's new "proofreading" fea
 
 ### Where to find it
 
-Mantella's settings page → **Other** tab → **Advanced** part, next to **Voice Player Input**: **Proofread What You Said**, **Lines It Reads** (6) and **Give Up After** (10 seconds). Its **Proofreading LLM Service** and **Proofreading Model** are on the **Large Language Model** tab, with **Proofreading LLM Parameters** further down and its token count in that tab's Advanced part, and **Apply Profile for Proofreading** is on the **Model Profiles** tab. The prompt is **Proofreading Prompt** on the **Prompts** tab.
+Mantella's settings page → **Other** tab → **Advanced** part, next to **Voice Player Input**: **Proofread What You Said**, **Lines It Reads** (6) and **Give Up After** (10 seconds). Its **Proofreading LLM Service** and **Proofreading Model** are on the **Large Language Model** tab, in **Others**, with its parameters and token count under **⚙**, and **Apply Profile for Proofreading** is on the **Model Profiles** tab. The prompt is **Proofreading Prompt** on the **Prompts** tab.
 
 Turning it on or off, or changing its service, model or parameters, takes effect from the next conversation. Changes to its prompt, **Lines It Reads** and **Give Up After** take effect at once.
 
@@ -4077,7 +4094,7 @@ The handshake is only sent with **After system prompt**.
 
 ### Where to find it
 
-**Large Language Model** tab → **Quality of Life** → **Enable Decensor Bypass** (off by default) and **Decensor Assistant Placement**.
+**Large Language Model** tab → **Quality of Life** → **Enable Decensor Bypass** (off by default). **Decensor Assistant Placement** shows once it is on.
 
 **Prompts** tab → **Decensor Handshake Prompt** and **Decensor Assistant Prompt**. Both can be overlaid with [prompt profiles](#prompt-profiles).
 
@@ -4146,7 +4163,7 @@ The AI model can only read a limited amount of text at once. With every reply, M
 
 ### Where to find it
 
-**Large Language Model** tab → **Advanced** → **Bios and memories: up to (%)**, **Summarize the conversation at (%)**, **Lines kept after summarizing (%)** and **Shorten memories at (%)**, below the Custom Token Counts.
+**Large Language Model** tab → **Advanced** → **Bios and memories: up to (%)**, **Summarize the conversation at (%)**, **Lines kept after summarizing (%)** and **Shorten memories at (%)**.
 
 ## Claude Prompt Caching
 
