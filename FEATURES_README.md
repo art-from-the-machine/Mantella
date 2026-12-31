@@ -103,29 +103,24 @@ My question:
 
 ### What are character tags?
 
-Character tags are reusable labels you assign to NPCs. Each tag maps to a description in a **bio templates** CSV.
-When an NPC loads, Mantella appends the matching descriptions to their bio under `## Additional info`.
+Character tags are reusable labels you assign to NPCs. Each tag points to a description in a **bio templates** CSV. When an NPC loads, Mantella adds the matching descriptions to their bio under `## Additional info`.
 
 ### Why use character tags?
 
-- Give NPCs shared knowledge (a hold, a guild, a questline, etc) without rewriting every bio by hand. Update one template (for example `whiterun_hold`) and every NPC with that tag picks up the change.
-- Use community-ready assignments so you do not have to decide which NPCs belong to which hold or quest.
-- Assign personalities or moods to NPCs randomly to add more variety to your gameplay.
+- Share world knowledge across a whole group (a hold, guild, or questline) without editing bios one by one. Update `whiterun_hold` once and every NPC with that tag gets the change.
+- Drop in community-made tag packs so you don't have to sort out who belongs to which hold or quest.
+- Mix in extra traits or moods for variety.
 
-Note that there are no correct answers for how to create tags. It is up to your creativity and the story you want to tell.
+There's no single right way to build tags. Set them up around whatever story you want to tell.
 
-Enable or disable this feature with **Enable Character Tag Reading** (**Large Language Model** tab → **Feature Toggles**, on by default).
+Turn this on or off with **Enable Character Tag Reading** (**Large Language Model** tab → **Feature Toggles**, on by default).
 
 ### Recommended files (Nexus)
 
-Strongly recommended: use the character CSV and bio templates from [Nexus](https://www.nexusmods.com/skyrimspecialedition/mods/174770).
+Grab the character CSV and bio templates from [Nexus](https://www.nexusmods.com/skyrimspecialedition/mods/174770). It's the fastest way to get a full, game-wide setup:
 
-That pack is built for this tag system:
-
-- Its `skyrim_characters.csv` has the correct columns (`tags`, `tags_overwrite`, and related fields). Use that file (or start from it) so columns match what Mantella expects.
-- Its bio_templates CSVs include the essential tags and already assign them to the right NPCs. You do not need to figure out who should get `whiterun_hold` — that tag is already on the correct characters. It also includes tags for quests, some popular mods, and more.
-
-Using those files is the fastest way to get a working, game-wide tag setup.
+- Its `skyrim_characters.csv` already has the columns Mantella expects (`tags`, `tags_overwrite`, etc.).
+- Its `bio_templates` CSVs come pre-wired with hold tags, quest tags, and popular mod tags, already assigned to the right NPCs. You don't have to figure out who gets `whiterun_hold`.
 
 ### Quick start: create a tag and give it to an NPC
 
@@ -181,10 +176,7 @@ Also:
 
 ### File structure & override system
 
-This section is for people who want to know how the base file, override files work and the best practices for using them.
-
-Character file and tags file both use a **layered** file layout: a base file first, then optional override folders on top.
-Later layers win (except `tags`, which appends).
+Both character files and tag files use a **layered** layout: a base file first, then override folders on top. Later layers win (except `tags`, which appends).
 
 #### Character data (who has which tags / bios)
 
@@ -265,27 +257,26 @@ data\\Skyrim\\bio_templates\\
 
 ### Reloading after file changes
 
-Editing CSVs on disk does **not** update Mantella automatically — character data and bio templates are loaded into memory at startup.
+Editing CSVs on disk won't update Mantella on its own, since character data and bio templates are loaded at startup.
 
-After you change `skyrim_characters.csv`, any `character_overrides` file, or any file under `bio_templates`:
+After changing `skyrim_characters.csv`, any `character_overrides` file, or anything under `bio_templates`:
 
-1. Open the **Other** settings tab in the Mantella UI.
-2. Find **Reload Character Data**.
-3. Click the **Reload** button.
+1. Open the **Other** tab in the Mantella UI.
+2. Find **Reload Character Data** and click **Reload**.
 
-That reloads character CSVs, overrides, **and** bio templates from disk (it recreates the game data in memory). See also [Reload Character Data](#reload-character-data).
+That reloads character CSVs, overrides, and bio templates from disk. See also [Reload Character Data](#reload-character-data).
 
 **Notes**
 
-- If a conversation is active, Reload Character Data **ends that conversation** first, then reloads.
-- You can also fully restart Mantella instead; Reload is the faster option while the UI is already open.
-- After reloading, start a **new** conversation (or re-select the NPC in Bio Editor) to see updated tags/bios.
+- If a conversation is running, Reload Character Data ends it first, then reloads.
+- Restarting Mantella works too; Reload is just faster when the UI is already open.
+- Start a **new** conversation (or re-select the NPC in Bio Editor) to see the changes.
 
 ## Dynamic Events (tag feature)
 
 ### What are dynamic events?
 
-Dynamic events are a **feature of the character tag system**. You write them inside a tag's description in a bio templates CSV — same place as normal tag text — but they behave differently at runtime.
+Dynamic events live inside a tag's description in a bio templates CSV, right alongside normal tag text, but Mantella treats them differently at runtime.
 
 A tag description can hold two kinds of content:
 
@@ -309,32 +300,30 @@ Example tag description (static text + two dynamic event lines):
 
 | tag             | description                                                                                                                                                                                                             |
 | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `whiterun_hold` | `NPCs in Whiterun Hold know of the Dragonborn.` *(static — goes into the bio)* `- 1739270400: {player_name} became Thane of Whiterun` *(dynamic event)* `- 1740000000: {player_name} defeated Alduin` *(dynamic event)* |
+| `whiterun_hold` | `NPCs in Whiterun Hold know of the Dragonborn.` *(static: goes into the bio)* `- 1739270400: {player_name} became Thane of Whiterun` *(dynamic event)* `- 1740000000: {player_name} defeated Alduin` *(dynamic event)* |
 
 
-Need a Unix timestamp? Open the **Other** tab and use **Real World Timestamp** → **Get Timestamp** (see [Real World Timestamp](#real-world-timestamp)), then paste it into your event line.
+Need a Unix timestamp? Open the **Other** tab, use **Real World Timestamp** → **Get Timestamp** (see [Real World Timestamp](#real-world-timestamp)), and paste it in.
 
-Assign the tag the same way as any other tag (`tags` / `tags_overwrite`). After editing templates, use **Other → Reload Character Data → Reload**.
+Assign the tag like any other (`tags` / `tags_overwrite`), then run **Other → Reload Character Data → Reload**.
 
-Or skip the CSV: in the [Tag Editor](#tag-editor), open the tag and use **Add event** under **Dynamic events**. You type a date (or leave it empty for "now") and the timestamp is filled in for you. A save there applies right away, without Reload Character Data.
+Or skip the CSV altogether: open the tag in the [Tag Editor](#tag-editor) and click **Add event** under **Dynamic events**. Type a date (or leave it blank for "now") and Mantella fills in the timestamp. Saving there applies right away.
 
 ---
 
-Now let's talk about what a dynamic event does, and when you need it.
-
 ### Feature 1: Chronological mixing with summaries
 
-Conversation summaries and dynamic events can both carry **Unix timestamps**. At runtime, when Mantella builds an NPC's memory for an active conversation, timestamped dynamic events are **mixed with timestamped summaries in time order**. Timestamps are stripped before the text is sent to the LLM — the model only sees the ordered story.
+Both conversation summaries and dynamic events can carry **Unix timestamps**. When Mantella builds an NPC's memory for a conversation, it merges them in time order and strips the timestamps before sending the text to the LLM. The model just sees the story in order.
 
 #### Why does order matter?
 
-Sometimes *when* something became true matters as much as the fact itself.
+Sometimes *when* something happened matters as much as the fact itself.
 
-Suppose a snobbish Whiterun noble talked down to you for weeks. Those rude conversations are already in their summary. If you only put *"I am now the Thane of Whiterun"* into static tag text, that fact sits in the bio forever — but the old summaries still read as if they chose to insult you *while* you were Thane. The LLM often keeps treating you poorly, which is wrong.
+Say a snobbish Whiterun noble looked down on you for weeks. Those rude chats are already in his summaries. If you put *"I am now the Thane of Whiterun"* in static tag text, it sits in his bio, but the old summaries still read like he insulted you *while* you were already Thane. The LLM often keeps him rude.
 
-With a dynamic event, `"became Thane of Whiterun"` gets a timestamp **after** those earlier summaries. In the next conversation the memory timeline ends with the Thane appointment, so the noble can plausibly change tone — respect, flattery, sudden politeness — because the status change sits in the correct place in history.
+With a dynamic event, `"became Thane of Whiterun"` gets a timestamp **after** those summaries. Next time you talk, the timeline ends with you becoming Thane, so he actually shifts his tone to sudden politeness or flattery.
 
-The same pattern works for quest endings, romance turning points, guild promotions, and anything else where past behavior should no longer apply after a dated beat.
+The same trick works for quest endings, romance turning points, guild promotions, or anything else that should change how an NPC treats you going forward.
 
 #### What about content that is *not* timestamped?
 
@@ -342,25 +331,25 @@ The same pattern works for quest endings, romance turning points, guild promotio
 | Item                                                                 | Behavior                                                                         |
 | -------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
 | **Legacy summaries** (older summary paragraphs with no `ts=` marker) | Kept in their original file order and placed **before** the timestamped timeline |
-| **Static tag text** (no event-line pattern)                          | Stays in the **bio** only — it never enters the memory timeline                  |
+| **Static tag text** (no event-line pattern)                          | Stays in the **bio** only; never enters the memory timeline                      |
 | **Timestamped summaries** + **dynamic events**                       | Merge-sorted together by timestamp (oldest → newest)                             |
 
 
-So: undated memory stays at the front as a fixed block; everything with a timestamp is ordered by when it happened.
+Undated memories stay at the front as a fixed block; everything with a timestamp is sorted by when it happened.
 
 ---
 
 ### Feature 2: New developments since last meeting
 
-When you talk to an NPC again, Mantella also checks whether any dynamic events happened **after** your last recorded conversation with them.
+When you talk to an NPC again, Mantella checks whether any dynamic events happened **after** your last recorded conversation with them.
 
 **How detection works**
 
-1. Find the **latest timestamp** among that NPC's timestamped summary blocks (the last time their memory was written with a `ts=` marker).
-2. Any dynamic event whose timestamp is **strictly later** than that latest summary is treated as new.
+1. Find the **latest timestamp** among that NPC's timestamped summary blocks (the last `ts=` marker).
+2. Any dynamic event with a **strictly later** timestamp counts as new.
 3. If the NPC has **no** timestamped summaries yet, every dynamic event counts as new (baseline is `0`).
 
-When the conversation starts, in runtime, those new events are listed in a separate block at the end of memory (and left out of the timeline above it, so they aren't listed twice):
+When the conversation starts, those new events go into a separate block at the end of memory (and are left out of the timeline above so they aren't repeated):
 
 ```
 New developments since last meeting:
@@ -368,7 +357,7 @@ New developments since last meeting:
 - {player_name} defeated Alduin
 ```
 
-That makes recent plot beats stand out: the NPC is not only remembering history in order — they are explicitly nudged about what changed since you last spoke. NPCs will react to these new developments automatically.
+That puts recent news right in front of the NPC so they react to what changed since you last met.
 
 ---
 
@@ -852,31 +841,28 @@ The **Tag Editor** tab in the Mantella UI. Skyrim only.
 
 ### What is the lorebook?
 
-The lorebook is a list of **keys** and **descriptions** (stored in CSV files).
-It is very handy when you want to teach the LLM facts about custom lore, places, relationships, etc. **only when they come up**, instead of stuffing every bio with long irrelevant context all the time.
+The lorebook is a CSV list of **keys** and **descriptions** that feeds the LLM custom lore, places, or relationships **only when they come up**, instead of bloating every bio with irrelevant text.
 
-When Mantella builds a prompt, it looks for those keys in the context — for example the current `{location}`, recent chat, or in-game events (will talk more about where it scans for the key below). If a key is found and matched, its description is inserted wherever you put `{lorebook}` in the prompt.
+When Mantella builds a prompt, it scans the current context (like `{location}`, recent chat, or in-game events). If a key matches, its description is dropped in wherever `{lorebook}` appears in the prompt.
 
-It works for conversation prompts and also for memory, inner monologue, personal reflection, and resummarize prompts if those include `{lorebook}`.
+It works in conversation prompts, and also in memory, inner monologue, personal reflection, and resummarize prompts if you add `{lorebook}` to them.
 
-Unlike character tags (which permanently expand an NPC's bio), lorebook entries are **situational**: they only appear when a matching key shows up in the context.
+Unlike character tags (which stay in an NPC's bio all the time), lorebook entries are **situational** and only load when needed.
 
 **Examples**
 
-1. **Breezehome (location-triggered).** You want NPCs to know how your Breezehome looks. Create a lorebook entry describing the decorations, hearth location, furniture, rooms, etc. Because Mantella supports `{location}`, when you are at Breezehome the location value is `Breezehome`, the lore is pulled in, and the NPC can be aware of your home and surroundings in the current conversation without that text living in every bio.
-2. **Custom lore talked about in chat.** You opened a famous restaurant in Riverwood called **In and Out**. Instead of putting that in every bio, prompt, or tag (so it burns tokens and can distract from the current topic), put it in the lorebook. It only appears when you or an NPC mentions it — for example you say *"Hey, let's go to the In and Out."* You do not have to explain what that is; the lore is pulled up and the NPC already knows.
+1. **Breezehome (location-triggered).** You want NPCs to know how you decorated Breezehome. Put the layout and furniture in a lorebook entry under the key `Breezehome`. Whenever `{location}` is `Breezehome`, the entry loads automatically without living in every NPC's bio.
+2. **Custom lore mentioned in chat.** You opened a famous restaurant in Riverwood called **In and Out**. Put it in the lorebook instead of stuffing it into bios or tags. It stays out of the way until someone says *"Hey, let's go to the In and Out,"* and then the NPC immediately knows what you mean.
 
-Note that there is no single "correct" lorebook. Keys and descriptions are up to your creativity and the story you want the LLM to know.
-
-**Important:** lorebook text only appears if your prompt includes `{lorebook}`. Of the default prompts, only the **Skyrim Game Master NPC Prompt** and the **Skyrim NPC Initiative Prompt** include it — add the variable yourself to the others (see below).
+**Important:** lorebook text only shows up if your prompt includes `{lorebook}`. Out of the box, only **Skyrim Game Master NPC Prompt** and **Skyrim NPC Initiative Prompt** have it. Add `{lorebook}` yourself to any other prompt you want to use it in.
 
 ### Tags vs lorebook
 
-Lorebook is **not** meant to replace tags. They work **side by side** and complement each other.
+Tags and the lorebook work side by side for two different jobs.
 
-**Tags** are for world knowledge that should **always** be present for the NPCs who have them — things that shape how people treat you and how they talk, whether the current conversation mentions them or not. Example: use a `whiterun_hold` tag so Whiterun people know you are Thane of Whiterun, or that you are the Dragonborn. Not every chat will bring those up, but people still speak with respect. Same idea for shared local knowledge: everyone in Whiterun knows where the Bannered Mare is, no matter what topic you are on. That belongs on a tag so it lives in the bio every time.
+**Tags** are for standing knowledge that should **always** be there, whether the topic comes up or not. Give Whiterun NPCs a `whiterun_hold` tag so they know you're Thane or Dragonborn and treat you with respect, or know where the Bannered Mare is.
 
-**Lorebook** is for context you only want **when it is relevant**. You do not want Lydia thinking about Breezehome's decorations while you two are in Solitude talking to the queen. You want her to compliment your little home when you are actually in Breezehome. That is where the lorebook comes in: inject the detail on demand (via location, a spoken name, an event, etc.), then leave it out of every other conversation.
+**Lorebook** is for situational details you only want **when they're relevant**. Lydia doesn't need Breezehome's furniture layout in her head while you're in Solitude talking to the Jarl. She only needs it when you're actually in Breezehome or talking about it.
 
 
 |                 | **Tags**                                                                  | **Lorebook**                                                |
@@ -1094,31 +1080,28 @@ While Mantella uses Player2, for NPCs or for speech-to-text, it tells the Player
 
 ### Use cases
 
-Why use multiple profiles?
+Parameters like `presence_penalty`, `temperature`, `top_p`, and `repetition_penalty` subtly change how an LLM sounds, and different OpenRouter providers can vary in quality too. Multiple profiles let you:
 
-Parameters such as `presence_penalty`, `temperature`, `top_p`, and `repetition_penalty` slightly change the tone of the LLM. Different providers can also produce different response quality.
-
-- **Blind-test parameters or providers** — set up several profiles (different penalties/temps, or different OpenRouter providers) and use random selection with weights to find what works best for a model.
-- **Less predictable replies** — give profiles different `presence_penalty` / `temperature` values and pick randomly so responses stay more varied.
-- **Toggle reasoning/thinking** — enable, disable, or A/B test reasoning per profile; useful on models that otherwise ramble or overthink.
-- **Easy manual switching** — keep multiple saved sets and flip between them even when you are not using random selection (no retyping).
-- **Different jobs, different settings** — e.g. a creative profile for roleplay and a stricter one for summaries. (Summaries, private thoughts, personal reflections, and the Game Master always use Profile 1. See [Which profile each type uses](#which-profile-each-type-uses).)
-- **Combine with random LLM pools** — both the model and its parameter set can vary together.
+- **Blind-test parameters or providers:** set up a few profiles (different penalties/temps or providers) and use weighted random selection to see what works best.
+- **Keep replies less predictable:** give profiles different `presence_penalty` or `temperature` values and pick randomly for more variety.
+- **Toggle reasoning/thinking:** turn reasoning on, off, or A/B test it per profile (handy for models that overthink or ramble).
+- **Switch manually without retyping:** keep saved sets ready and flip between them anytime.
+- **Match settings to the job:** e.g. a creative profile for roleplay and a stricter one for summaries. (Summaries, private thoughts, personal reflections, and the Game Master always use Profile 1; see [Which profile each type uses](#which-profile-each-type-uses).)
+- **Stack with random LLM pools:** vary both the model and its parameter set at the same time.
 
 ### What are model profiles?
 
-**Model Profiles** store LLM parameter sets (temperature, max tokens, provider filters, thinking/reasoning options, etc.)
-per service and model, so you do not have to re-enter settings when switching models.
+**Model Profiles** save LLM parameter sets (temperature, max tokens, provider filters, reasoning options, etc.) per service and model, so you don't have to re-enter them every time you switch models.
 
-Profiles are edited in the **Model Profiles** settings tab and saved to `data/model_profiles.json`.
+Profiles live in the **Model Profiles** tab and are saved to `data/model_profiles.json`.
 
 ### Multiple profiles per model
 
 Each service + model combination can have up to **10 slots** (Profile 1–10). Each slot has:
 
-- **Parameters** — JSON of LLM request parameters
-- **Enabled** — whether the slot can be chosen when random selection is used
-- **Weight** — relative chance of being picked when random selection is on. A non-negative number (float is fine): can be less than 1 (e.g. `0.5`) or greater than 1 (e.g. `3`). Only the ratios matter — weights `1` and `3` mean a 1:3 chance (25% / 75%). `0` excludes the slot from random picks (same as leaving Enabled off).
+- **Parameters:** JSON of LLM request parameters.
+- **Enabled:** whether the slot can be picked by random selection.
+- **Weight:** relative chance of being picked when random selection is on. Any non-negative number works (decimals are fine, like `0.5` or `3`). Only the ratios matter: weights `1` and `3` mean a 25% / 75% split. `0` excludes the slot, same as leaving Enabled off.
 
 ### When profiles are applied
 
@@ -1483,22 +1466,22 @@ Every model in the list has the same chance. To make one come up more often, lis
 
 ### What it does
 
- Sequential pools walk the list **in order**. Each NPC reply in that conversation uses the **next** model.
+Sequential pools walk your model list **in order**: each NPC reply in the conversation uses the **next** model.
 
-If a model in the list can't be set up, Mantella **skips to the next** entry instead of giving up. If the service is down or rejects a reply, that reply is not tried again with the next model: it goes to the [Fallback Model](#fallback-model) if you turned that on, otherwise the NPC says nothing this time. The next reply uses the next model as usual. The walk **resets to the first model** when a new conversation starts.
+If a model in the list can't be set up, Mantella **skips to the next** entry. If the service is down or rejects a reply, it goes to the [Fallback Model](#fallback-model) if enabled (otherwise the NPC stays silent for that turn), and the next reply moves on to the next model as usual. Starting a new conversation **resets to the first model**.
 
-Sequential selection **takes priority** over per-request random LLM selection. If sequential is on and the pool has valid entries, random-per-request is not used for that context.
+Sequential selection **takes priority** over per-request random LLM selection. If sequential is on and the pool has valid entries, per-request random is ignored for that context.
 
 ### Where to find it
 
-**Large Language Model** tab → **Enable Per-Request Sequential LLM (One-on-One)** and **Enable Per-Request Sequential LLM (Multi-NPC)**, and the matching **Sequential LLM Pool (One-on-One)** and **Sequential LLM Pool (Multi-NPC)** fields.
+**Large Language Model** tab → **Enable Per-Request Sequential LLM (One-on-One)** and **Enable Per-Request Sequential LLM (Multi-NPC)**, plus the matching **Sequential LLM Pool (One-on-One)** and **Sequential LLM Pool (Multi-NPC)** fields.
 
 ### Use cases
 
-- Add more variety to the conversation. Each new model would bring something new to the conversation. The sequential order can make sure it follows the exact order you want it to be instead of randomly jumping around ([Random LLM Selection](#random-llm-selection)).
-- **Controlled A/B** — same conversation, model A then B then C, so you can hear the difference without dice rolls.
-- Some models are really not great at opening up a conversation. Don't put that on the top of the list.
-- **Variety without chaos** — rotate two or three models you already like, instead of a large random pool.
+- **Predictable variety:** bring in multiple models' voices in the exact order you want, instead of jumping around randomly ([Random LLM Selection](#random-llm-selection)).
+- **Controlled A/B testing:** same conversation, model A then B then C, with no dice rolls.
+- **Better openers:** some models aren't great at starting a conversation. Put your strongest opener first.
+- **Clean rotation:** cycle through two or three favorite models instead of maintaining a big random pool.
 
 ### Quick start
 
@@ -1713,18 +1696,18 @@ Each entry is a quest or a scene, the way Mantella's log names it, on a new line
 
 ### What it does
 
-Many character bios are written with markdown section headers such as `## Race`, `## Appearance`, or `## Personal History`. This setting lets you **omit selected top-level sections from the prompt** sent to the LLM.
+Many character bios use markdown headers like `## Race`, `## Appearance`, or `## Personal History`. This filter lets you **strip selected top-level sections from the prompt** before it goes to the LLM.
 
-For example, I use it on a `Personal Secret` section. Those details would give away important things about NPCs the first time I meet them, so I keep that section excluded until we are close enough — then I turn the filter off (or remove that name from the exclude list) mid-conversation via hot swap so the secret can enter the prompt.
+For example, if bios have a `Personal Secret` section that would spoil things on a first meeting, keep it excluded until you're close enough, then remove it from the list (or turn the filter off) mid-conversation with [Hot Swap](#hot-swap).
 
-- It does **not** edit character CSV files or Bio Editor text. Filtering only happens when Mantella builds a conversation prompt (and, if the nested toggle is on, when it generates summaries / inner thoughts / personal reflections).
-- Matching is **case-insensitive** against `## Section Name` headers (top-level `##` only — `###` subsections are ignored as exclude targets).
-- Applies to **single-NPC and multi-NPC** conversations that include the player. It does **not** apply to radiant conversations.
-- **Also Apply to Summary, Inner Thoughts, and Personal Reflection** (nested under the filter, **off** by default) uses the same exclude list for those memory-generation prompts, including **Bio Editor → Generate Reflection**. Conversation prompts still filter when the main toggle is on; this extra toggle only adds the memory paths. Radiant (player-less) chats stay unfiltered.
+- **Non-destructive:** it never edits your CSVs or Bio Editor text, only the prompt sent to the LLM (and optionally summaries, inner thoughts, and reflections).
+- **Top-level `##` headers only:** matching is case-insensitive against `## Section Name` (`###` subsections aren't targeted).
+- **Scope:** works in single-NPC and multi-NPC conversations with the player, not in radiant conversations.
+- **Also Apply to Summary, Inner Thoughts, and Personal Reflection** (off by default): applies the same exclude list to those memory prompts, including **Bio Editor → Generate Reflection**.
 
-Use it when bios are long and you want to save tokens or keep the model focused (for example drop `Personal History` in casual chats, or drop `Race` if it is redundant with other context).
+It's also handy for trimming long bios to save tokens or keep the model focused (like dropping `Personal History` in casual chats).
 
-**Mid-conversation:** with **Enable Hot-Swap Settings** on (**Other** tab, default on), you can toggle **Enable Bio Section Filter**, the nested memory toggle, and edit **Bio Sections to Exclude** during an active conversation. The change applies on the next prompt (or the next summary / thoughts / reflection generation) without ending the chat — useful if you want full bios for a serious talk, then strip sections again afterward. See [Hot Swap](#hot-swap).
+**Mid-conversation:** with **Enable Hot-Swap Settings** on (**Other** tab, on by default), you can toggle the filter or edit the exclude list without ending the chat. Changes apply on the next prompt.
 
 ### Where to find it
 
@@ -1781,21 +1764,17 @@ Start a conversation (or keep talking if one is already active and hot swap is o
 
 ### What it does
 
-Conversation summaries are a factual recap of *what happened*. That is useful, but it can only do so much.
+Conversation summaries only record the facts of *what happened*. Real people don't stop thinking when you walk away. After you part, they keep mulling things over, form their own opinions, and show up next time carrying new motivation, hesitation, eagerness, or even resentment you never saw forming.
 
-In real life, people constantly surprise you between meetings. After you part, they keep thinking — they form opinions, get excited about something you said — and next time they show up already carrying new motivation, hesitation, eagerness, or even hatred. More often than not you never see how those thoughts developed; you only meet the result. That unseen inner life is what makes people feel unpredictable. These features(Private thoughts, **[Personal reflection](#personal-reflection)**) aim for the same effect: the NPC processes last encounters on their own, then walks into the next one with that new intent already in place.
+Ideally, NPCs should evolve emotionally as you share more experiences, forming and updating their own thoughts and opinions independent of direct player input to drive their future actions and dialogue. Conversations should feel unpredictable in a realistic way, because people are unpredictable by nature. Simply summarizing facts isn't enough; **Private Thoughts** and **[Personal Reflection](#personal-reflection)** are built to tackle this on two time scales:
 
-Ideally, NPCs should be able to evolve emotionally, their relationship with the player should be able to develop as they share more experiences. It would be even better and more realistic if they could naturally form and evolve their own thoughts and opinions based on shared events—independent of direct player input—to motivate their future actions, behaviors, and dialogue. We want the conversations to be more unpredictable in a realistic way, because people are unpredictable by nature. Simply summarizing or presenting facts is not enough; **"Private Thoughts"** and **"Personal Reflection"** are designed to tackle this.
+- **Private thoughts** are **short-term**. They look at the **latest** conversation and capture how the NPC feels *right now* after what just happened: current mood, thoughts, opinions, suspicion, affection, and what they want to bring up next time.
+- **[Personal reflection](#personal-reflection)** is **long-term**. It tracks character development and how the NPC's feelings and relationship with you have evolved **from the first meeting through today**, not just the last conversation.
 
-They work on different time scales:
+A private thought isn't made up out of nowhere. It builds on two things:
 
-- **Private thoughts** are **short-term**. They only look at the **latest** event, so they capture how the NPC feels *right now* after what just happened — current mood, thoughts, opinions,  suspicion, affection, what they want to bring up next time.
-- **[Personal reflection](#personal-reflection)** focuses on **long-term relationships and character development**. It is based on how the NPC feels and how their relationship with you has developed **from the first meeting through today**, not just the last conversation.
-
-A private thought is not invented from nothing. It is the NPC processing *this* conversation on top of how they already see you. Two inputs matter most:
-
-1. Their **conversation summaries** — the history with you so far — and their latest [personal reflection](#personal-reflection): how they saw you and their life before this conversation began. The thought is their reaction to this conversation on top of that.
-2. The small things in the latest talk — wording, tone, expressions, and what they *did* instead of what they admitted out loud. Those unspoken tells become the thought after you part.
+1. **Where they already stood:** their conversation summaries and latest [personal reflection](#personal-reflection) before this talk.
+2. **What went unsaid:** their wording, tone, expressions, and what they *did* instead of what they admitted out loud.
 
 ### Example
 
@@ -1838,8 +1817,6 @@ I played it like it was nothing... But I will figure it out.
 **Bio Editor** → **Private thoughts** field (view / edit / save the thought file).
 
 ### More details
-
-Here we want to talk more about "Private thoughts".
 
 Private thoughts are a short first-person inner monologue written after a summary is saved, based on the conversation (including wording, tone, and unspoken actions), the bio, past events (the conversation summaries), and the NPC's latest [personal reflection](#personal-reflection) from before the conversation. The thoughts are stored in a separate folder from memories:
 
@@ -1925,16 +1902,12 @@ The dedicated model is used everywhere thoughts are generated: at conversation e
 
 ### What it does
 
-Conversation summaries are a factual recap of *what happened*. That is useful, but it can only do so much.
+Conversation summaries only record the facts of *what happened*. Real people don't stop thinking when you walk away. After you part, they keep mulling things over, form their own opinions, and show up next time carrying new motivation, hesitation, eagerness, or even resentment you never saw forming.
 
-In real life, people constantly surprise you between meetings. After you part, they keep thinking — they form opinions, get excited about something you said — and next time they show up already carrying new motivation, hesitation, eagerness, or even hatred. More often than not you never see how those thoughts developed; you only meet the result. That unseen inner life is what makes people feel unpredictable. These features(**[Private thoughts](#private-thoughts)**, Personal reflection) aim for the same effect: the NPC processes last encounters on their own, then walks into the next one with that new intent already in place.
+Ideally, NPCs should evolve emotionally as you share more experiences, forming and updating their own thoughts and opinions independent of direct player input to drive their future actions and dialogue. Conversations should feel unpredictable in a realistic way, because people are unpredictable by nature. Simply summarizing facts isn't enough; **[Private Thoughts](#private-thoughts)** and **Personal Reflection** are built to tackle this on two time scales:
 
-Ideally, NPCs should be able to evolve emotionally, their relationship with the player should be able to develop as they share more experiences. It would be even better and more realistic if they could naturally form and evolve their own thoughts and opinions based on shared events—independent of direct player input—to motivate their future actions, behaviors, and dialogue. We want the conversations to be more unpredictable in a realistic way, because people are unpredictable by nature. Simply summarizing or presenting facts is not enough; **"Private Thoughts"** and **"Personal Reflection"** are designed to tackle this.
-
-They work on different time scales:
-
-- **[Private thoughts](#private-thoughts)** are **short-term**. They only look at the **latest** event, so they capture how the NPC feels *right now* after what just happened — current mood, thoughts, opinions,  suspicion, affection, what they want to bring up next time.
-- **Personal reflection** focuses on **long-term relationships and character development**. It is based on how the NPC feels and how their relationship with you has developed **from the first meeting through today**, not just the last conversation.
+- **[Private thoughts](#private-thoughts)** are **short-term**. They look at the **latest** conversation and capture how the NPC feels *right now* after what just happened: current mood, thoughts, opinions, suspicion, affection, and what they want to bring up next time.
+- **Personal reflection** is **long-term**. It tracks character development and how the NPC's feelings and relationship with you have evolved **from the first meeting through today**, not just the last conversation.
 
 ### Example
 
@@ -1979,9 +1952,7 @@ I expect they will keep walking into danger like it is nothing....
 
 ### More details
 
-Here we want to talk more about "Personal reflection".
-
-Personal reflections are a longer first-person write-up of how an NPC currently sees their life — especially their relationship with you, what they want, and what they expect next. They are stored separately from both summaries and private thoughts:
+Personal reflections are a longer first-person write-up of how an NPC currently sees their life, especially their relationship with you, what they want, and what they expect next. They are stored separately from both summaries and private thoughts:
 
 `data/<game>/reflections/<world_id>/<NPC name>/..._reflections_X.txt`
 
@@ -2568,7 +2539,7 @@ The handshake and commitment of [Decensor Bypass](#decensor-bypass) are not part
 
 ### Where to find it
 
-The **Conversation** tab in the Mantella UI (was Live Conversation). The talk settings, which set how much the NPCs say before your turn, are at the end of the same page (see [Talk Level](#talk-level)). The settings are in folded sections: click a title to open it. The page heading links to this documentation. **Global Settings** holds Game Master Spoken To Threshold, Game Master Message Limit and the shared talk settings, then each kind of conversation (Group Conversation, Shout, Director Mode, Conversation Event, Nearby Event, Random Event, Watched NPC Event) has its own section, with its own Max NPC Turns per Player Turn (or the limit that kind uses instead), and where **Use its own settings** shows its own talk settings. Under each choice, what it does is explained. **NPC Initiative** holds NPC Initiative Threshold, **Vanilla Dialogues** holds how long NPCs remember Skyrim's own lines they heard (see [Vanilla Dialogues](#vanilla-dialogues)), and **Actions**, at the end, holds which actions NPCs may use (see [NPC Actions](#npc-actions)).
+The **Conversation** tab in the Mantella UI (was Live Conversation). The talk settings, which set how much the NPCs say before your turn, are at the end of the same page (see [Talk Level](#talk-level)). The settings are in folded sections: click a title to open it. The page heading links to this documentation. **Global Settings** holds the shared talk settings, Game Master Spoken To Threshold and Game Master Message Limit, then each kind of conversation (Group Conversation, Shout, Director Mode, Conversation Event, Nearby Event, Random Event, Watched NPC Event) has its own section, with its own Max NPC Turns per Player Turn (or the limit that kind uses instead), and where **Use its own settings** shows its own talk settings. The **?** behind a setting's name explains its choices. **NPC Initiative** holds NPC Initiative Threshold, **Vanilla Dialogues** holds how long NPCs remember Skyrim's own lines they heard (see [Vanilla Dialogues](#vanilla-dialogues)), and **Actions**, at the end, holds which actions NPCs may use (see [NPC Actions](#npc-actions)).
 
 ### Quick start
 
@@ -2610,7 +2581,7 @@ Instead of a pile of all bios followed by a pile of all summaries, each person g
 
 ### Why it is better than separate bios + summary
 
-The older / default style often looks like:
+The older style looks like this:
 
 ```
 Here are their backgrounds:
@@ -2618,13 +2589,11 @@ Here are their backgrounds:
 {conversation_summaries}
 ```
 
-That **splits** who someone is from what they remember into two distant prompt regions. With several NPCs, the model sees every bio first, then every memory afterward.
+That splits who someone is from what they remember into two separate blocks. With several NPCs in the room, the model reads every bio first, then every memory afterward.
 
-In practice, lots of coherence issues are noticed, including context leaking (NPC A talks about NPC B's past memories although NPC A should've never known anything about it), easily mixing up which summary belongs to which person, or treating “background” and “memory” as unrelated piles.
+In practice, that causes context leaks (NPC A bringing up NPC B's private memories), mixed-up summaries, and flatter continuity.
 
-`{bios_and_summaries}` keeps each NPC's identity and history **in one place**. 
-
-After repeated experiments, it greatly improves coherence (tone, relationships, and past events stay attached to the right speaker) and reduces the LLM confusing or cross-wiring characters.
+`{bios_and_summaries}` keeps each NPC's identity and memory together, so tone, relationships, and past events stay attached to the right person.
 
 
 | Approach                              | Layout                           | Typical issue                                                      |
@@ -2710,7 +2679,7 @@ Character backgrounds:
 {bios_and_summaries}
 ```
 
-1. Save / leave the field (hot swap will apply on the next request if enabled). Start or continue a multi-NPC conversation and check the prompt log: each NPC should show bio and memory together.
+4. Save / leave the field (hot swap will apply on the next request if enabled). Start or continue a multi-NPC conversation and check the prompt log: each NPC should show bio and memory together.
 
 **Notes**
 
@@ -2811,7 +2780,7 @@ Even with no limit, the oldest lines are dropped from the Game Master's request 
 
 ### Where to find it
 
-**Large Language Model** tab → **Multi-NPC Game Master Mode** and (**Thoughts and Reflections**) **Include Turn Thoughts for Game Master**, plus the Game Master model settings: **Use Decision Model for Game Master**, **Game Master Decision Service**, **Game Master Decision Model** (and **Game Master Custom Token Count**, under **⚙** on the **Game Master** line, for a decision model on your own computer) — or, with the decision model off, **Game Master LLM Service**, **Game Master Model**, and, under **⚙**, **Game Master LLM Parameters** and **Game Master Custom Token Count**. **Conversation** page (below the live conversation) → the talk settings (shared, or each kind's own), **Max NPC Turns per Player Turn** (in each kind's section), **Max NPC Turns per Direction**, and, in **Global Settings**, **Game Master Spoken To Threshold** and **Game Master Message Limit**.
+**Large Language Model** tab → **Multi-NPC Game Master Mode** and (**Thoughts and Reflections**) **Include Turn Thoughts for Game Master**, plus the Game Master model settings: **Use Decision Model for Game Master**, **Game Master Decision Service**, **Game Master Decision Model** (and **Game Master Custom Token Count**, under **⚙** on the **Game Master** line, for a decision model on your own computer) — or, with the decision model off, **Game Master LLM Service**, **Game Master Model**, and, under **⚙**, **Game Master LLM Parameters** and **Game Master Custom Token Count**. **Conversation** page (below the live conversation) → the talk settings (shared, or each kind's own), **Max NPC Turns per Player Turn** (in each kind's section), **Max NPC Turns per Direction**, and, in **Global Settings** under **Game Master**, **Spoken To Threshold** and **Message Limit**.
 
 **Prompts** tab → **Skyrim Game Master Prompt**, **Skyrim Game Master NPC Prompt**, and the three decision prompts (**Skyrim Game Master Decision Instructions**, **Skyrim Game Master Decision NPC Criteria**, **Skyrim Game Master Decision Player Criteria**). Who a line was spoken to is asked with **Skyrim Shout Decision Spoken To Criteria**, **Skyrim Shout Decision Not Spoken To Criteria**, **Skyrim Shout Decision Part Of Event Criteria** and **Skyrim Shout Decision Not Part Of Event Criteria**, and **Skyrim Shout Group Answer Note** asks for a short answer; despite their names, these are used in every group conversation with the Game Master, not only in Shout. All of them can be overlaid with [prompt profiles](#prompt-profiles).
 
@@ -2971,7 +2940,7 @@ With the defaults, everyone nearby can join, as before the two were set apart. S
 
 In game: **Shout** / **Private** on the [Conversation Wheel](#conversation-wheel) during a conversation. **MCM → Mantella → Shout Mode** for who counts as nearby and who can join.
 
-**Conversation** page (below the live conversation) → **Shout** section: **Use its own settings** and its talk settings, **Max NPC Turns per Player Turn**, **Most Replies per Person**, **Most People in Conversation**, **People Who Must Answer a Group Line** and **Newcomers Remember**. **Global Settings** section → **Game Master Spoken To Threshold**.
+**Conversation** page (below the live conversation) → **Shout** section: **Use its own settings** and its talk settings, **Max NPC Turns per Player Turn**, **Most Replies per Person**, **Most People in Conversation**, **People Who Must Answer a Group Line** and **Newcomers Remember**. **Global Settings** section → **Game Master** → **Spoken To Threshold**.
 
 **Prompts** tab → the `{if shout}` parts of the **Skyrim Game Master Prompt**, **Skyrim Game Master NPC Prompt** and **Skyrim Decision Nearby Criteria** (see [Conditional blocks](#conditional-blocks)), plus **Skyrim Shout Decision Spoken To Criteria**, **Skyrim Shout Decision Not Spoken To Criteria**, **Skyrim Shout Decision Part Of Event Criteria**, **Skyrim Shout Decision Not Part Of Event Criteria** and **Skyrim Shout Group Answer Note**.
 
@@ -3052,29 +3021,31 @@ Below, what is said about **Max NPC Turns per Player Turn** works the same way w
 
 Sometimes you want everyone to have a say; sometimes you want the turn back as soon as the person you asked has answered. The **talk settings** answer three separate questions, so you can combine them as you like:
 
-1. **Who must speak before your turn** (tick boxes).
-2. **Who answers first**: **When you talk to someone** and **When an NPC talks to someone**.
-3. **What happens at Max NPC Turns per Player Turn**: **When the NPCs reach Max NPC Turns per Player Turn, who still speaks**, **Replies in between** and **Extra rounds**.
+1. **Before Your Turn**: **Who must speak** (tick boxes).
+2. **Who Answers First**: **When you talk to someone** and **When an NPC talks to someone**.
+3. **After Max NPC Turns per Player Turn**: **Who still speaks**, **Extra rounds** and **Replies in between**.
+
+These are the headings on the page. In Director Mode's own settings, the first and last are **Before You Direct Again** and **After Max NPC Turns per Direction**; in a watched NPC Event's, **Before the Scene Ends** and **After Max Lines Without Player**. The **?** behind a setting's name explains its choices and says the default.
 
 **How the next speaker is picked.** After each NPC reply, the Game Master picks who speaks next: anyone in the conversation, also someone who already spoke, or you. The NPC who just replied is never picked for the next reply, so nobody talks twice in a row. If nobody else may speak, it's your turn (in Director Mode: you direct again; in an NPC Event you watch, they may go on). After your line, anyone may answer, also whoever spoke last. The first reply after your line always comes from an NPC. While shouting, it can also pick someone nearby, who then joins. The talk settings say when its pick is overruled. When someone has to speak instead, it is whoever the Game Master rates most likely to speak, or else whoever has waited longest.
 
 **Who a line was spoken to.** After each line, the Game Master is also asked who it was spoken to (after an event or a direction: who it is about). That is what "talk to" means below. For a line to the whole group, only as many people as **People Who Must Answer a Group Line** count as talked to, with anyone the line names first. In Director Mode, the people your direction is about count as the people you talk to; after an event, the people the event is about.
 
-#### Who must speak before your turn
+#### Before Your Turn: who must speak
 
-Tick one or more. The people they name must each say something before your turn. If the Game Master gives you the turn while one of them hasn't spoken yet, they speak instead.
+Under **Who must speak**, tick one or more. The people they name must each say something before your turn. If the Game Master gives you the turn while one of them hasn't spoken yet, they speak instead.
 
 | Tick box | Who must speak |
 | --- | --- |
 | **Everyone in the conversation** | Every NPC in the conversation, also anyone who joins |
 | **Anyone you talk to** (default) | Everyone you talk to answers you |
 | **Anyone an NPC talks to** | When an NPC talks to someone, that person answers |
-| **Nobody in particular** | Nobody is guaranteed to speak. Who answers depends on the settings below |
+| **Nobody in particular** | Nobody is guaranteed to speak. Who answers is set by **Who Answers First** |
 
 - **Nobody in particular** can't be ticked with the others, and **Everyone in the conversation** can't be ticked with **Anyone you talk to** (it already includes them). Ticking one unticks the other. The last ticked box can't be unticked.
 - **Anyone you talk to** + **Anyone an NPC talks to** go together, and so do **Everyone in the conversation** + **Anyone an NPC talks to**. With the second pair, someone who has already spoken must speak again when an NPC talks to them.
 
-#### Who answers first
+#### Who Answers First
 
 **When you talk to someone** and **When an NPC talks to someone** each have three choices. They only set the order of the first replies; after them the Game Master picks freely, also people who already spoke. The people due to reply first do so before your turn, even when the Game Master wants to give you the turn. But only the tick boxes above make someone have to speak: at Max NPC Turns per Player Turn, who replies first is forgotten.
 
@@ -3090,9 +3061,9 @@ Tick one or more. The people they name must each say something before your turn.
 - Only Max NPC Turns per Player Turn stops a chain of answers.
 - With **They answer next** for **When an NPC talks to someone**, an argument where every line names someone (*"Sven, …"*, *"Siv, …"*) goes on until Max NPC Turns per Player Turn. To get the turn back whenever the Game Master gives it to you, set it to **The Game Master decides**.
 
-#### What happens at Max NPC Turns per Player Turn
+#### After Max NPC Turns per Player Turn
 
-Once the NPCs reach Max NPC Turns per Player Turn, the order of who answers first ends. Of the people who still must speak, **When the NPCs reach Max NPC Turns per Player Turn, who still speaks** (radio buttons) decides who still gets to:
+Once the NPCs reach Max NPC Turns per Player Turn, the order of who answers first ends. Of the people who still must speak, **Who still speaks** (radio buttons) decides who still gets to:
 
 | Choice | Who still speaks |
 | --- | --- |
@@ -3100,13 +3071,13 @@ Once the NPCs reach Max NPC Turns per Player Turn, the order of who answers firs
 | **Everyone who still has to speak** | Nobody is dropped: everyone still waiting to speak |
 | **Nobody, it's your turn now** | Nobody: it's your turn right away |
 
-Who is still waiting to speak depends on the boxes ticked in **Who must speak before your turn**. With more than one ticked, it's all of these together:
+Who is still waiting to speak depends on the boxes ticked in **Who must speak**. With more than one ticked, it's all of these together:
 
 - **Anyone you talk to**: everyone you spoke to who hasn't answered you yet (in Director Mode, everyone your direction is about; after an event, everyone the event is about).
 - **Anyone an NPC talks to**: everyone an NPC spoke to who hasn't answered that NPC yet.
 - **Everyone in the conversation**: every NPC in the conversation who hasn't said anything yet.
 
-Nobody else, and nobody who has reached **Most Replies per Person**. The line under the choices says who that is with the boxes you have ticked now.
+Nobody else, and nobody who has reached **Most Replies per Person**. The **Right now** line under the choices says who that is with the boxes you have ticked now.
 
 Example, with **Anyone you talk to** and **Anyone an NPC talks to** ticked: you ask Hulda something, and before answering she asks Saadia something. Then the NPCs reach Max NPC Turns per Player Turn. With **Everyone who still has to speak**, Hulda and Saadia both still may speak (with the default of one **extra round**, only one of them is sure to; see below). With **Only people who haven't answered you yet**, only Hulda does: Saadia only owed an NPC an answer. With **Nobody, it's your turn now**, neither does.
 
@@ -3114,15 +3085,15 @@ Then they go on in **extra rounds**. In each round, one of them speaks, then up 
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| **Replies in between** | 1 | How many other NPCs may reply after each person who still has to speak. 0: they speak one after another, nobody replies to them. Never more than Max NPC Turns per Player Turn minus 1 |
 | **Extra rounds** | 1 | The most rounds after Max NPC Turns per Player Turn. 0: it's your turn as soon as the NPCs reach it. Each round takes at least one person off, so 20 is the same as no limit |
+| **Replies in between** | 1 | How many other NPCs may reply after each person who still has to speak. 0: they speak one after another, nobody replies to them. Never more than Max NPC Turns per Player Turn minus 1 |
 
 While **Anyone an NPC talks to** isn't ticked, nobody can owe an NPC an answer, so **Only people who haven't answered you yet** works exactly like **Everyone who still has to speak**. You can still pick either.
 
 **Greyed out, not hidden.** Settings that can't change anything with the others as they are stay visible but greyed out:
 
-- **When the NPCs reach Max NPC Turns per Player Turn, who still speaks**, **Replies in between** and **Extra rounds** while **Nobody in particular** is ticked: nobody is left who has to speak.
-- **Replies in between** and **Extra rounds** while **Nobody, it's your turn now** is picked, and **Replies in between** while **Extra rounds** is 0.
+- **Who still speaks**, **Extra rounds** and **Replies in between** while **Nobody in particular** is ticked: nobody is left who has to speak.
+- **Extra rounds** and **Replies in between** while **Nobody, it's your turn now** is picked, and **Replies in between** while **Extra rounds** is 0.
 
 **Where the settings apply.** One shared set of talk settings sits in the **Global Settings** section. Each kind of conversation (Group Conversation, Shout, Director Mode, each of the three Events, Watched NPC Event) has a **Use its own settings** switch: while it is off, that kind uses the shared set; while it is on, its own set appears below the switch and is used instead. A Conversation, Nearby or Random Event with its switch off uses the shared set, also during a Shout or Director Mode that has its own.
 
@@ -3141,7 +3112,7 @@ The **Conversation** page in the Mantella UI, below the live conversation. The p
 
 | Section | Holds |
 | --- | --- |
-| **Global Settings** | **Game Master Spoken To Threshold**, **Game Master Message Limit** and the shared talk settings |
+| **Global Settings** | The shared talk settings, and under **Game Master**, **Spoken To Threshold** and **Message Limit** |
 | **Group Conversation** | **Use its own settings** and its talk settings, **Max NPC Turns per Player Turn**, **Most Replies per Person**, **People Who Must Answer a Group Line** |
 | **Shout** | **Use its own settings** and its talk settings, **Max NPC Turns per Player Turn**, **Most Replies per Person**, and the [Shout](#shout) settings |
 | **Director Mode** | **Use its own settings** and its talk settings, **Most Replies per Person**, **Max NPC Turns per Direction** |
@@ -3155,7 +3126,7 @@ The **Conversation** page in the Mantella UI, below the live conversation. The p
 
 1. Check that [Game Master Mode](#game-master-mode) is on (it is by default) and start a conversation with three NPCs.
 2. Say *Good evening, everyone.* With the defaults, the line was spoken to all three, so each of them answers before your turn.
-3. Open the **Conversation** page → **Global Settings** and tick **Nobody in particular** under **Who must speak before your turn**.
+3. Open the **Conversation** page → **Global Settings** and tick **Nobody in particular** next to **Who must speak**.
 4. Say the same again. Now nobody has to answer: one of them answers first, then the Game Master may give you the turn.
 
 **Notes**
@@ -3349,22 +3320,22 @@ NPC Event: Mikael, Uthgerd the Unbroken: Mikael is boasting ...
 
 ### What it does
 
-People in Skyrim live through their own stories—built directly from their bios, personalities, and desires, whether they are vanilla or modded NPCs. Somebody wants something that fits who they are, somebody else is in the way, and every few days in the game the conflict moves forward. Stories run up to 6 steps at first, reach a real ending, and leave behind emotional fallout—grudges, favors, shifting feelings—that can spark new stories later.
+NPCs in Skyrim live their own lives, with their own social circles and goals. Every story grows out of their bios, personalities, and desires (vanilla and modded alike). Someone wants something, someone else gets in the way, and every few in-game days the conflict moves forward. A story runs up to 6 steps by default, reaches a real ending, and leaves behind grudges, favors, or shifting feelings that can spark the next one.
 
-Instead of only making small talk, you have something substantial to talk to people about. Whether you stumble into someone in town or follow a lead from your journal, there is actually something going on in their lives—and because each person only knows their own side of the conflict, talking to multiple people reveals the full picture.
+This gives you a real reason to talk to people instead of just making small talk. Whether you bump into someone in town or follow a lead from your journal, there is actually something going on in their lives. And because each person only knows their own side of it, talking to more than one person is how you piece the full picture together.
 
-Your roleplay steers the story, with no fixed choices or rails. Because every step is written from what the people involved remember, whatever you do in a Mantella conversation—help someone out so they owe you a favor, take a side, talk someone down, mislead them, or set someone up—can redirect what happens next or settle the story altogether.
+Your roleplay steers where the story goes, with no fixed choices or rails. Every step is written from what the people involved remember. Help someone out so they owe you one, take a side, talk someone down, lie to them, or set someone up. Whatever you do in a Mantella conversation can change what happens next or settle the whole thing.
 
-NPCs can also come looking for you when they have a reason to involve you: a message tells you who wants to talk, and they walk up to you when you are in their town. If you agree to be there for something—or a moment needs you—they gather and wait at an agreed place and time, and the story pauses until you meet (or remembers if you don't show up).
+NPCs don't just wait around for you either. When someone has a reason to bring you in, a message pops up and they walk over to talk when you're in town. If you promise to be there for something (or a scene needs you), they meet you at an agreed place and time while the story waits. Miss it, and they remember that you didn't show up.
 
-Every running story appears as a trackable quest in your journal, so you can jump in whenever you want—or turn journal tracking off to discover everything on your own. And whenever you want a specific drama to unfold, pick the cast and pitch your own opening hook with [Your Idea](#start-a-story-with-your-idea).
+Every running story shows up as a quest in your journal so you can track its people, or turn that off to stumble onto stories yourself. Want something specific to happen? Pick the people and write how it starts with [Your Idea](#start-a-story-with-your-idea).
 
 - **Everything else is text.** Nobody walks anywhere else because of a story, and nothing in the game world changes. NPCs know about it and talk about it.
 - **Stories begin in the hold where you are**, with people who live there. NPCs from mods take part too, if they have a bio and a tag that says where they live.
-- **Success isn't certain.** For every step after the first, Mantella draws whether it succeeds, fails or takes an unexpected turn. You set the chances.
-- **The time fits the story.** If two people agree to meet in three days, the next step happens three days later. If nobody says when, the AI picks a day, from one to five days later at first. You set the shortest and the longest time.
-- **Never part of a story:** people who are dead, your followers, nameless crowds such as guards, and everybody on your **People to Leave Out** list.
-- **Older saves work.** Load a save from an earlier day, and people forget what hasn't happened yet. When the day comes again, the same step happens again, unless you have talked to somebody in the story in the meantime. Then it goes on differently.
+- **Success isn't certain.** For every step after the first, Mantella rolls whether it succeeds, fails, or takes an unexpected turn. You set the odds.
+- **The timing fits the story.** If two people agree to meet in three days, the next step happens three days later. Otherwise, the AI picks a day (1 to 5 days later by default). You set the shortest and longest time.
+- **Never part of a story:** dead NPCs, your followers, nameless crowds like guards, and anyone on your **People to Leave Out** list.
+- **Older saves work.** Load a save from an earlier day and people forget what hasn't happened yet. When that day comes around again, the same step plays out, unless you talked to someone in the story first. Then it goes a different way.
 
 ### Where to find it
 
@@ -3519,9 +3490,9 @@ On the **Prompts** tab, each prompt of World Stories and World Events is followe
 
 ### What it does
 
-Things happen to people in Skyrim in a single day, without you. Somebody wants something, somebody else is in the way, and by the evening it's settled: they got it, or they didn't. Nothing follows by itself, but everybody who was there remembers it.
+Small, standalone moments play out within NPCs' social circles in a single day, built from their bios, personalities, and desires (vanilla and modded alike). Someone wants something, someone else gets in the way, and by evening it's settled. Nothing follows on its own, but everyone who was there remembers it.
 
-You find out by talking to them. Each person only knows their own part. One tells you proudly how they got the better price, another would rather not talk about it.
+It keeps towns feeling alive and gives NPCs something fresh from their day to bring up instead of the same small talk. Each person only knows their own side: one brags about getting the better price, while another would rather change the subject. Want a specific moment to happen? Pick the people and write how it starts with [Your Idea](#start-a-story-with-your-idea).
 
 - **World Events or World Stories?** A [world story](#world-stories) goes on for several days, and what you tell people can change how it continues. A world event is over on the same day. Use one, the other, or both: they have separate settings, and people remember what happens in either of them.
 - **Everything is text.** Nobody walks anywhere because of an event, and nothing in the game world changes.
