@@ -18,6 +18,11 @@ IN_THE_ESP = "A story" # The names in Mantella.esp, which the player should neve
 LINE_IN_THE_ESP = "Talk to somebody"
 
 
+def line(name: str) -> str:
+    """So the player can tell the stories from the game's own quests"""
+    return f"Talk to {name} in Mantella"
+
+
 class TextKind:
     name = IN_THE_ESP
     def SetName(self, name): self.name = name
@@ -83,8 +88,8 @@ class StoryQuest:
     def people(self) -> list[str]:
         """The lines from the top to the bottom, with a sign for a tick"""
         for number in self.lines:
-            assert self.texts[number] == f"Talk to {self.aliases[number - 9].reference.GetDisplayName()}" # The arrow leads to them
-        return [self.texts[number].removeprefix("Talk to ") + (" +" if number in self.ticked else "") for number in self.lines]
+            assert self.texts[number] == line(self.aliases[number - 9].reference.GetDisplayName()) # The arrow leads to them
+        return [self.texts[number].removeprefix("Talk to ").removesuffix(" in Mantella") + (" +" if number in self.ticked else "") for number in self.lines]
 
 
 def story(number: int, *people: str, step: str = "", title: str = "", text: str | None = None, ended: bool = False) -> JournalStory:

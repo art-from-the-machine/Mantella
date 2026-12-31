@@ -8,7 +8,7 @@ import pytest
 from src.http.communication_constants import communication_constants as comm_consts
 from src.world_stories.story_journal import MOST_PEOPLE, MOST_STORIES
 from tests.papyrus import SPELL_PATH
-from tests.world_stories.journal_game import FIRST_QUEST, FIRST_TEXT, JOURNAL, JournalGame, story
+from tests.world_stories.journal_game import FIRST_QUEST, FIRST_TEXT, JOURNAL, JournalGame, line, story
 from tests.world_stories.test_story_meetings import INN, in_story, records
 
 NAMES = ["Idolaf", "Brenuin", "Ysolda", "Hulda", "Mikael", "Saadia", "Nazeem", "Olfina", "Jon", "Carlotta"]
@@ -26,7 +26,7 @@ def game() -> JournalGame:
 def test_a_story_appears(game, count):
     game.hear(story(1, *NAMES[:count]))
     assert game.stories_shown == {"Story 1": ("The text of 1, 1|0", NAMES[:min(count, 8)])} # The main person is at the top
-    assert not game.quests[0].is_active and game.notices[0] == "Started: Story 1" and game.notices[-1] == f"Talk to {IDOLAF}"
+    assert not game.quests[0].is_active and game.notices[0] == "Started: Story 1" and game.notices[-1] == line(IDOLAF)
     assert len(game.notices) == 1 + min(count, 8) and game.quests[0].starts == 1
 
 
@@ -62,7 +62,7 @@ def test_the_next_step(game):
     game.notices.clear()
     game.hear(story(1, IDOLAF, HULDA, step="2|a"))
     assert game.stories_shown == {"Story 1": ("The text of 1, 2|a", [IDOLAF, HULDA])}
-    assert game.quest(1).is_active and game.notices == [f"Talk to {HULDA}", f"Talk to {IDOLAF}"] and game.quest(1).starts == 1
+    assert game.quest(1).is_active and game.notices == [line(HULDA), line(IDOLAF)] and game.quest(1).starts == 1
 
 
 def test_a_story_that_is_not_selected_stays_so(game):
@@ -132,7 +132,7 @@ def test_somebody_is_found_later(game):
     game.notices.clear()
     game.add(BRENUIN)
     game.hear(story(1, IDOLAF, BRENUIN, YSOLDA))
-    assert game.people(1) == [IDOLAF, BRENUIN, YSOLDA] and f"Talk to {YSOLDA}" not in game.notices
+    assert game.people(1) == [IDOLAF, BRENUIN, YSOLDA] and line(YSOLDA) not in game.notices
 
 
 @pytest.mark.parametrize("reason, is_shown", [("dead", False), ("disabled", False), ("asleep", True), ("in combat", True)])
@@ -245,7 +245,7 @@ def test_somebody_waits_because_of_a_story(game):
     assert game.people(1) == [IDOLAF, f"{BRENUIN} +", YSOLDA]
     game.end_talk()
     game.hear(story(1, IDOLAF, BRENUIN, YSOLDA))
-    assert game.people(1) == [IDOLAF, f"{BRENUIN} +", YSOLDA] and game.journal == [] and f"Talk to {YSOLDA}" not in game.notices
+    assert game.people(1) == [IDOLAF, f"{BRENUIN} +", YSOLDA] and game.journal == [] and line(YSOLDA) not in game.notices
 
 
 def test_somebody_agrees_on_a_meeting_and_misses_the_player(game):

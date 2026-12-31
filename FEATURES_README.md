@@ -3398,10 +3398,11 @@ Every running story is a quest in your journal, next to your other quests. Its n
 >
 > *Idolaf Battle-Born's lute was gone when he came home last night, and this morning he saw Brenuin with one just like it.*
 >
-> - Talk to Idolaf Battle-Born
-> - Talk to Brenuin
-> - Talk to Ysolda
+> - Talk to Idolaf Battle-Born in Mantella
+> - Talk to Brenuin in Mantella
+> - Talk to Ysolda in Mantella
 
+- **Which quests are stories?** Their lines always end with "in Mantella", so you can tell them from Skyrim's own quests.
 - **Find the people:** select the story like any other quest, and an arrow leads to each of them, wherever they are.
 - **How the step turned out,** you find out by talking to them. Whoever you talked to is ticked off.
 - **Somebody [waits for you](#when-somebody-waits-for-you)?** They stay in the story's quest, and get another line under Miscellaneous that says where to meet them.
