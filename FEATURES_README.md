@@ -1064,7 +1064,7 @@ Lets NPCs talk through [Player2](https://player2.game), an app you install and s
 
 - **The free model works out of the box.** Pick **Player2** in an **LLM Service** list and leave its **Model** at **Picked in the Player2 app**. NPCs then use the model chosen for that feature in the Player2 app: the free model, unless you picked another there.
 - **Or pick a model in Mantella.** The **Model** list also shows Player2's models. Picking one there tells Player2 to use it for that feature, unless you picked another one in the Player2 app. Models marked "(Player2 supporters)" need a Player2 supporter plan. Without one, Player2 uses your default model in the Player2 app instead.
-- **One model per feature.** Conversations, group conversations, summaries, private thoughts, personal reflections, the Game Master, NPC Events, Vision, the Fallback model, Advanced Actions and the Bio Editor each show up in the Player2 app as their own feature, so each can use a different model. A feature that shares another's model in Mantella's settings goes with it: private thoughts and personal reflections use the summary model until you turn off **Use Summary Model for Private Thoughts** (or **for Personal Reflection**), and summaries set exactly like conversations go with conversations.
+- **One model per feature.** Conversations, group conversations, summaries, private thoughts, personal reflections, the Game Master, NPC Events, Vision, the Fallback model, Advanced Actions and the Bio Editor each show up in the Player2 app as their own feature, so each can use a different model. [Proofreading](#proofread-what-you-said), [World Stories](#world-stories) and [World Events](#world-events) are features of their own too, and show up there once Player2 has added them. A feature that shares another's model in Mantella's settings goes with it: private thoughts and personal reflections use the summary model until you turn off **Use Summary Model for Private Thoughts** (or **for Personal Reflection**), and summaries set exactly like conversations go with conversations.
 - **Speech-to-text too.** Player2 can turn what you say into text, through the Player2 app.
 - **Characters can use it.** A character's `llm_service` column takes `Player2` (see [Per-Character LLM and TTS Service](#per-character-llm-and-tts-service)).
 
@@ -1221,7 +1221,7 @@ The **Prompts** tab. It opens on the prompt profiles. The switch in its top righ
 
 Named versions of a prompt, stored in `data/prompt_profiles.json`. Edited on the **Prompts** tab.
 
-They are **per prompt type**. Skyrim Prompt, Multi-NPC, Multi-NPC Director, Radiant, the [Game Master](#game-master-mode) prompts (Game Master, Game Master NPC and the three Decision prompts), the five [NPC Initiative](#npc-initiative) prompts, the [NPC Event](#npc-events) Generator and Wind-Down prompts, the [Talk/Nearby/Random Event](#talk-nearby-and-random-events) Generator prompt, the [Shout](#shout) and [Say To Room](#say-something-to-the-room) prompts (Decision Nearby Criteria, Say To Room Decision Nobody Criteria, the four Spoken To / Part Of Event criteria and the Group Answer Note), Memory, Inner Monologue, Personal Reflection, Resummarize, Vision, the [Advanced Actions](#npc-actions) Prompt, [Speech-to-Text Names](#names-sent-with-every-line), the radiant start/end prompts, and the two [Decensor Bypass](#decensor-bypass) prompts each have their own named set. Fallout 4 conversation prompts have no profiles: those always come from the deprecated Prompts tab. Shared types (memory, thoughts, reflection, vision, radiant start/end, decensor) apply regardless of game.
+They are **per prompt type**. Skyrim Prompt, Multi-NPC, Multi-NPC Director, Radiant, the [Game Master](#game-master-mode) prompts (Game Master, Game Master NPC and the three Decision prompts), the five [NPC Initiative](#npc-initiative) prompts, the [NPC Event](#npc-events) Generator and Wind-Down prompts, the [Talk/Nearby/Random Event](#talk-nearby-and-random-events) Generator prompt, the [Shout](#shout) and [Say To Room](#say-something-to-the-room) prompts (Decision Nearby Criteria, Say To Room Decision Nobody Criteria, the four Spoken To / Part Of Event criteria and the Group Answer Note), Memory, Inner Monologue, Personal Reflection, Resummarize, Vision, the [Advanced Actions](#npc-actions) Prompt, [Speech-to-Text Names](#names-sent-with-every-line), the [Proofreading](#proofread-what-you-said) Prompt, the [World Stories](#world-stories) and [World Events](#world-events) prompts and their answer formats, the radiant start/end prompts, and the two [Decensor Bypass](#decensor-bypass) prompts each have their own named set. Fallout 4 conversation prompts have no profiles: those always come from the deprecated Prompts tab. Shared types (memory, thoughts, reflection, vision, radiant start/end, decensor) apply regardless of game.
 
 Profiles can also reuse blocks of text through [shared sections](#shared-sections).
 
@@ -1347,6 +1347,11 @@ Only the text for the situation at hand is sent. In Shout, the LLM reads the fir
 | Skyrim Prompt, Skyrim Multi-NPC Prompt, Skyrim NPC Initiative Prompt | `audio_tags`, `moods`, `directions`, `word_styles`, `turn_thoughts` |
 | Skyrim Multi-NPC Director Prompt | `audio_tags`, `moods`, `directions`, `word_styles`, `turn_thoughts`, `director` (always true here) |
 | Skyrim Radiant Conversation Prompt (deprecated) | `audio_tags`, `moods`, `directions`, `word_styles`, `turn_thoughts`, `radiant` (always true here) |
+| Proofreading Prompt | `spoken`, `director` |
+| World Stories: New Story Prompt, World Events: New Event Prompt | `player_idea`, `people_selected`, `only_selected_people` |
+| World Stories: Judge Prompt and its answer format | `new_story`, `player_idea` |
+| World Stories: Who Waits for You Prompt and its answer format | `story_is_over` |
+| World Stories: New Story Answer Format, World Events: New Event Answer Format, World Events: Judge Prompt and its answer format | `player_idea` |
 
 The first six used to be 18 separate prompts: the Director, Shout, Say To Room and NPC Event versions of the Game Master and Game Master NPC prompts, the Conversation, Nearby and Random Event Generator prompts (now the Talk/Nearby/Random Event Generator Prompt, not to be confused with the NPC Event Generator Prompt, which writes the scenes of NPC Events), the Decision Event Instructions and Event Player Criteria, and the Shout and NPC Event Decision Nearby Criteria. The built-in text of each situation is exactly what the old prompt said.
 
@@ -1369,6 +1374,12 @@ The first six used to be 18 separate prompts: the Director, Shout, Say To Room a
 | **Turn Thoughts** is on (**Large Language Model** tab → **Thoughts and Reflections**) | `turn_thoughts` (the prompts NPCs reply with) |
 | Two NPCs talk among themselves, without you (a radiant conversation) | `radiant` (the prompts NPCs reply with; only ever true in the Radiant Conversation Prompt) |
 | The Multi-NPC Director Prompt is used: you direct a group conversation with Game Master Mode off | `director` (also true there) |
+| You said the line into the microphone. When you typed it, it's false | `spoken` (Proofreading Prompt) |
+| A story is just beginning | `new_story` (World Stories: Judge Prompt and its answer format) |
+| The last step of a story has just happened | `story_is_over` (World Stories: Who Waits for You Prompt and its answer format) |
+| A story or an event begins with something you wrote under **Your Idea** | `player_idea` (World Stories and World Events) |
+| You selected somebody under **Other People** | `people_selected` (New Story Prompt, New Event Prompt) |
+| You selected somebody under **Other People** and no tag, so nobody else can take part | `only_selected_people` (New Story Prompt, New Event Prompt) |
 
 - `shout`, `say_to_room` and `npc_event` are never true at the same time. Saying something to the room is never also `shout`.
 - Once someone answers what you said to the room, it is `shout`. Once you join an NPC Event, it is `shout` too.
@@ -2468,6 +2479,8 @@ Clicking in the window or selecting text in it doesn't stop Mantella: it keeps a
 | Game Master | What the Game Master decided (who speaks next, who walks up to you, who joins, which event starts) and how it went | The whole question asked to the Game Master and its whole answer | Short |
 | Actions | Each action an NPC takes, and actions that were refused | Why an action was refused, and its full details | Short |
 | Memories | Summaries, private thoughts and personal reflections being saved | The whole request, with the conversation they were written from, and the LLM's reply as it came back | Prompt and replies |
+| World Stories | Who a new story is about, each request that is sent, which story began or got a step, and what went wrong | What happens in each story, what the Judge liked and fixed, why a version was left out, and the whole requests and answers | Short |
+| World Events | Who a new event is about, each request that is sent, which event happened, and what went wrong | What happens in each event, what the Judge liked and fixed, why a version was left out, and the whole requests and answers | Short |
 | Quest tags | A quest outcome changing (like who holds Whiterun), and whether NPCs were told | Quest conditions the game couldn't check, and other details | Short |
 | In-game events | What NPCs are told happened each turn, like combat starting, an item picked up or a new location | Repeated events that were merged or left out | Short |
 | Vanilla Dialogues | How many of Skyrim's own lines NPCs heard, how many reached the conversation, and lines forgotten after loading an older save | Each line heard, which setting left a line out, and lines that couldn't be read | Short |
@@ -3379,7 +3392,7 @@ Who takes part depends on what you select:
 
 - **Main person and other people:** exactly these people. With a tag, the AI can add more.
 - **Only a main person:** the AI picks the others.
-- **Nobody:** Mantella picks everybody, as for every story that begins by itself. An idea needs a main person.
+- **Nobody:** Mantella picks everybody, as for every story that begins by itself. With a tag, the main person is somebody who has it. An idea needs a main person.
 
 Good to know:
 
@@ -3403,6 +3416,7 @@ Every running story is a quest in your journal, next to your other quests. Its n
 > - Talk to Ysolda in Mantella
 
 - **Which quests are stories?** Their lines always end with "in Mantella", so you can tell them from Skyrim's own quests.
+- **Who is in the list:** the main person, and everybody who took part in the newest step or heard of it, up to eight people.
 - **Find the people:** select the story like any other quest, and an arrow leads to each of them, wherever they are.
 - **How the step turned out,** you find out by talking to them. Whoever you talked to is ticked off.
 - **Somebody [waits for you](#when-somebody-waits-for-you)?** They stay in the story's quest, and get another line under Miscellaneous that says where to meet them.
@@ -3415,7 +3429,7 @@ Every running story is a quest in your journal, next to your other quests. Its n
 After each step, the AI decides whether somebody in the story has a reason to talk to you. Most of the time, nobody does: people only come to you if something they know or remember about you gives them a reason. You are never part of a step yourself, and stories don't make up what you say or do.
 
 - **In the game:** "Jon Battle-Born wants to talk to you." appears every ten seconds until you have talked, but not during a conversation or a fight. Turn it off with **Show Story Messages**. People come all the same.
-- **They come to you** when you arrive in the town, city or village where they live, also from the other end of it or from inside a building. They know why they came and bring it up first. You can also go to them.
+- **They come to you** when you arrive in the town, city or village where they live, or while you are there already. They also come from the other end of it or from inside a building. They know why they came and bring it up first. You can also go to them.
 - **Nobody comes** while you are in a dungeon or in the wilderness, fighting, sneaking or talking to somebody. One person comes at each arrival, and each one at most once a day. This doesn't depend on [NPC Initiative](#npc-initiative) or **NPCs Walk Over to Talk**.
 - **The story doesn't wait.** If you haven't talked before the next step, the story goes on, and the AI knows that they couldn't find you. After the last step, they want to talk to you until you have.
 - **On the World tab,** a story shows who wants to talk to you and why.
@@ -3425,7 +3439,7 @@ After each step, the AI decides whether somebody in the story has a reason to ta
 
 Jon wants to confront Idolaf, and you tell him: "When you face him, I want to be there." Before the next step, the AI notices that you agreed to be there. So Jon waits for you at the Bannered Mare, and nothing happens in the story until then. People also wait if what comes next can't happen without you, or if a story ends with something for you, such as a birthday party.
 
-- **In the game:** "Jon Battle-Born is waiting for you at The Bannered Mare." appears every ten seconds. Your journal gets a line too, under Miscellaneous, with an arrow to the place.
+- **In the game:** "Jon Battle-Born is waiting for you at The Bannered Mare." appears every ten seconds. If you agreed on a day, you get one message on that day instead: "Jon Battle-Born will meet you at The Bannered Mare today at 8 PM." Your journal gets a line too, under Miscellaneous, with an arrow to the place.
 - **How long they wait** depends on what you agreed on:
   - "Tomorrow at eight in the evening": 3 hours from then.
   - "Tomorrow": that whole day, until midnight.
@@ -3433,7 +3447,7 @@ Jon wants to confront Idolaf, and you tell him: "When you face him, I want to be
 - **If the day is still to come,** the story waits for it, but no longer than the **Longest Time Between Steps** after the day on which its next step was due. That's 5 days at first. If the meeting is later than that, the story goes on in the meantime.
 - **At the place,** they stand near the door when you come in, and know what they are waiting for. Walk up to one of them and talk. If several people wait, one conversation is enough. When you leave, they go back to where they were before.
 - **The story goes on a few days later,** and follows from what you said. If you agreed to something new, they may wait for you again.
-- **If you don't come in time,** the story goes on without you, and whoever waited remembers that you didn't show up. To let people without an agreed day wait longer than 24 hours, raise **Days a Story Waits for You** on the **World** tab. With 0, they wait until you come. If you have used World Stories before, you may still have 3.
+- **If you don't come in time,** the story goes on without you, and whoever waited remembers that you didn't show up. If you had agreed on a day, a message tells you: "Jon Battle-Born waited for you at The Bannered Mare." To let people without an agreed day wait longer than 24 hours, raise **Days a Story Waits for You** on the **World** tab. With 0, they wait until you come.
 - **Don't want to go?** Click the story on the **World** tab and press **Go On Without Me**. There you also see who waits, where, why and until when.
 - **Does the person travel with you?** Then they don't wait anywhere. The message says that they want to talk to you, and you can do that at any time.
 - **Did you agree on a meeting yourself,** with the action [MeetAt](#npc-actions)? If the person is in a story, it doesn't go on before the meeting, unless the meeting is too far away, as above. If they were already waiting for you somewhere, the new meeting counts instead.
@@ -3441,7 +3455,7 @@ Jon wants to confront Idolaf, and you tell him: "When you face him, I want to be
 
 ### Reading and changing stories
 
-The list on the **World** tab shows who is in each story, what drives the main person, and the tag that brought the people together. Click a story, and you see what it is about, every step, and what everybody remembers of it. Click any text to change it. The change counts from the next step on.
+The list on the **World** tab shows who is in each story, what drives the main person, and the tag that brought the people together. Click a story, and you see what it is about, every step, and what everybody remembers of it. Click any text to change it. You can also add somebody to a step, or remove them from it. Your changes count from the next step on.
 
 - **Start a Story** begins one right away, also if the number in **Stories at the Same Time** is reached. With the fields above it, you decide [who takes part and how it begins](#start-a-story-with-your-idea).
 - **Write the Next Step** doesn't wait for the day. The step happens today.
@@ -3453,7 +3467,7 @@ The list on the **World** tab shows who is in each story, what drives the main p
 
 ### Settings worth knowing
 
-- **Shortest Time Between Steps** and **Longest Time Between Steps** are 1 and 5 days at first. If you have used World Stories before, you may still have 2 as the longest time. Raise it to give the AI more days to pick from.
+- **Shortest Time Between Steps** and **Longest Time Between Steps** are 1 and 5 days at first. The AI picks a day between them, also when two people in the story agree to meet.
 - **To spend less:** lower **Stories at the Same Time** or **Most Steps per Story**, raise the two times between steps, or pick cheaper models.
 - **You often skip many days?** Set **Pause Between Checks (Real Minutes)**, so you don't pay for every skipped day.
 - **Drives: Why Somebody Acts** is the list of what can drive a main person, such as Money, Envy or Loyalty. Untick what you don't want in your stories, or add your own.
@@ -3466,9 +3480,10 @@ On the **Prompts** tab, each prompt of World Stories and World Events is followe
 
 - **Change the explanations** as you like. For example, ask for longer memories in the field `memories`.
 - **Keep the names of the fields**, such as `memories`, with their quotation marks. Mantella looks for them in the answer. If one is missing, Mantella tells you which one and doesn't accept the text.
-- **The field `pros_and_cons` can be deleted.** The AI only uses it to compare the three versions.
+- **Two fields can be deleted:** `pros_and_cons` in the Judges' answer formats, which the AI only uses to compare the three versions, and `how_the_day_was_counted` in the Who Waits for You Answer Format, which only helps it count the days until a meeting.
 - **Your own fields do no harm.** Mantella ignores them.
 - **`{if new_story}`** works in the Judge Prompt and its answer format. It is true when a story is just beginning, and not for later steps.
+- **`{if story_is_over}`** works in the Who Waits for You Prompt and its answer format. It is true once the last step of the story has happened.
 - **For your idea,** the New Story Prompt and the New Event Prompt know `{if player_idea}`, `{if people_selected}` and `{if only_selected_people}`. Their answer formats, the two Judge Prompts and the Judges' answer formats know `{if player_idea}`.
 
 ### Good to know
@@ -3477,7 +3492,8 @@ On the **Prompts** tab, each prompt of World Stories and World Events is followe
 - **If the AI service doesn't answer**, Mantella tries again on the next day in the game. To try again sooner, load a save from the same day, or press **Start a Story**.
 - **Empty answers?** The World Stories models need room for three versions and their thinking, about 32,000 tokens. A profile with a lower **max_tokens** cuts them off. Raise it there, or turn off **Apply Profile for World Stories Writer** and **Apply Profile for World Stories Judge** on the **Model Profiles** tab.
 - **Stories go on while you talk to somebody.** Only a story with somebody from your conversation waits until you're done, so what you tell them counts in its next step.
-- When you turn World Stories off, nothing is written by itself. The buttons still work, and people still remember what has happened.
+- **If the main person dies,** is no longer in the game or goes on your **People to Leave Out** list, the story ends at once. While they travel with you, the story pauses.
+- When you turn World Stories off, nothing is written by itself, nobody comes to you or waits for you, and the stories disappear from your journal until you turn it on again. The buttons still work, and people still remember what has happened.
 - A story can contradict the game. Somebody who fell out with the innkeeper in a story may still sit in the inn every evening.
 - Short Mantella conversations (fewer than five messages) aren't saved as a memory, so stories don't notice them. Somebody who wanted to talk to you or waited for you still does afterwards.
 - Skyrim only.
