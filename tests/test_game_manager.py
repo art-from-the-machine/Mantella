@@ -1,10 +1,17 @@
 from src.game_manager import GameStateManager
 import pytest
 import jsonschema
+import time
+from types import SimpleNamespace
 from src.http import models
 from src.http.communication_constants import communication_constants as comm_consts
 from src.conversation import conversation as conv_module
 from src.character_manager import Character
+from src.config.config_loader import ConfigLoader
+from src.games.skyrim import Skyrim
+from src.llm.client_base import ClientBase
+from src.llm.llm_client import LLMClient
+from src.output_manager import ChatManager
 from src.llm.sentence import Sentence
 from src.llm.sentence_content import SentenceContent, SentenceTypeEnum
 
@@ -168,3 +175,101 @@ def test_sentence_to_json_with_empty_actions(default_game_manager: GameStateMana
     
     assert comm_consts.KEY_ACTOR_ACTIONS in result
     assert result[comm_consts.KEY_ACTOR_ACTIONS] == []
+
+
+@pytest.fixture
+def llm_calls(monkeypatch) -> list[tuple[str, bool]]:
+    """Records the model and vision state of each response request instead of contacting an LLM"""
+    calls = []
+
+    async def fake_streaming_call(self, messages=None, is_multi_npc=False, tools=None):
+        calls.append((self.model_name, self._enable_vision_next_call))
+        yield ("content", "Hello there.")
+
+    monkeypatch.setattr(ClientBase, "streaming_call", fake_streaming_call)
+    monkeypatch.setattr("src.utils.get_audio_duration", lambda audio_file: 0)
+    return calls
+
+
+@pytest.fixture
+def random_llm_config(default_config: ConfigLoader) -> ConfigLoader:
+    # Local URLs do not require an API key
+    default_config.llm_api = "http://127.0.0.1:1/v1"
+    default_config.llm = "usual-model"
+    default_config.random_llm_enabled = True
+    default_config.random_llm_pool = [{"service": "http://127.0.0.1:2/v1", "model": "random-model"}]
+    default_config.automatic_greeting = True
+    default_config.conversation_summary_enabled = False
+    return default_config
+
+
+@pytest.fixture
+def random_llm_game_manager(random_llm_config: ConfigLoader, skyrim: Skyrim, piper, english_language_info: dict, llm_calls) -> GameStateManager:
+    client = LLMClient(random_llm_config)
+    chat_manager = ChatManager(random_llm_config, piper, client)
+    return GameStateManager(skyrim, chat_manager, random_llm_config, english_language_info, client)
+
+
+def wait_for_llm_calls(calls: list, count: int):
+    deadline = time.time() + 5
+    while len(calls) < count and time.time() < deadline:
+        time.sleep(0.01)
+    assert len(calls) == count
+
+
+def test_random_llm_generates_responses(
+        random_llm_game_manager: GameStateManager,
+        example_start_conversation_request: models.StartConversationRequest,
+        example_player_input_textbox_request: models.PlayerInputRequest,
+        llm_calls: list
+    ):
+    '''Test that the randomly selected LLM is the one responses are requested from'''
+    random_llm_game_manager.start_conversation(example_start_conversation_request.model_dump(by_alias=True, exclude_none=True))
+    wait_for_llm_calls(llm_calls, 1)
+    random_llm_game_manager.player_input(example_player_input_textbox_request.model_dump(by_alias=True, exclude_none=True))
+    wait_for_llm_calls(llm_calls, 2)
+    random_llm_game_manager.end_conversation({})
+
+    assert [model for model, _ in llm_calls] == ["random-model", "random-model"]
+
+
+def test_default_llm_used_after_random_llm_disabled(
+        random_llm_game_manager: GameStateManager,
+        random_llm_config: ConfigLoader,
+        example_start_conversation_request: models.StartConversationRequest,
+        llm_calls: list
+    ):
+    '''Test that a random LLM does not carry over into later conversations'''
+    start_request = example_start_conversation_request.model_dump(by_alias=True, exclude_none=True)
+    random_llm_game_manager.start_conversation(start_request)
+    wait_for_llm_calls(llm_calls, 1)
+    random_llm_game_manager.end_conversation({})
+
+    random_llm_config.random_llm_enabled = False
+    random_llm_game_manager.start_conversation(start_request)
+    wait_for_llm_calls(llm_calls, 2)
+    random_llm_game_manager.end_conversation({})
+
+    assert [model for model, _ in llm_calls] == ["random-model", "usual-model"]
+
+
+def test_vision_keyword_applies_to_random_llm(
+        random_llm_game_manager: GameStateManager,
+        random_llm_config: ConfigLoader,
+        example_start_conversation_request: models.StartConversationRequest,
+        example_player_input_textbox_request: models.PlayerInputRequest,
+        llm_calls: list
+    ):
+    '''Test that triggering vision via its keyword enables vision on the LLM that is generating responses'''
+    random_llm_game_manager.start_conversation(example_start_conversation_request.model_dump(by_alias=True, exclude_none=True))
+    wait_for_llm_calls(llm_calls, 1)
+    random_llm_config.actions = [SimpleNamespace(keyword="Look", identifier="mantella_npc_vision")]
+    player_request = example_player_input_textbox_request.model_dump(by_alias=True, exclude_none=True)
+    player_request[comm_consts.KEY_REQUESTTYPE_PLAYERINPUT] = "Look."
+    random_llm_game_manager.player_input(player_request)
+    wait_for_llm_calls(llm_calls, 2)
+    random_llm_game_manager.player_input(example_player_input_textbox_request.model_dump(by_alias=True, exclude_none=True))
+    wait_for_llm_calls(llm_calls, 3)
+    random_llm_game_manager.end_conversation({})
+
+    assert llm_calls[-1] == ("random-model", True)

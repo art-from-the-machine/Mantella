@@ -108,6 +108,10 @@ class ChatManager:
     def clear_discarded_character_name(self) -> None:
         self.__discarded_character_name = None
 
+    def set_client(self, client: AIClient) -> None:
+        """Set the default LLM client used to generate responses (eg when a random LLM is selected on conversation start)."""
+        self.__client = client
+
     def clear_per_character_client_cache(self) -> None:
         """Clear the per-character client cache (eg on conversation start)."""
         self.__per_character_clients.clear()
