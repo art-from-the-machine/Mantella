@@ -3347,13 +3347,15 @@ NPC Event: Mikael, Uthgerd the Unbroken: Mikael is boasting ...
 
 ### What it does
 
-People in Skyrim live through their own stories, without you. Somebody wants something, somebody else is in the way, and every few days in the game something happens. A story has up to 6 steps at first, the last one is always the ending, and then a new story begins.
+People in Skyrim live through their own stories—built directly from their bios, personalities, and desires, whether they are vanilla or modded NPCs. Somebody wants something that fits who they are, somebody else is in the way, and every few days in the game the conflict moves forward. Stories run up to 6 steps at first, reach a real ending, and leave behind emotional fallout—grudges, favors, shifting feelings—that can spark new stories later.
 
-You find out by talking to people. Everybody in a story remembers their own part of it, and only that: one person knows the whole plan, another only overheard a sentence. What you tell them in a Mantella conversation can change how the story goes on, because every step is written from what its people remember.
+Instead of only making small talk, you have something substantial to talk to people about. Whether you stumble into someone in town or follow a lead from your journal, there is actually something going on in their lives—and because each person only knows their own side of the conflict, talking to multiple people reveals the full picture.
 
-Sometimes somebody has a reason to come to you: to ask you for help, for example, or to tell you what they have found out. A message in the game says who wants to talk to you, and when you are in their town, they walk up to you. And if you promise somebody to be there for something, they wait for you at a place, and their story waits too.
+Your roleplay steers the story, with no fixed choices or rails. Because every step is written from what the people involved remember, whatever you do in a Mantella conversation—help someone out so they owe you a favor, take a side, talk someone down, mislead them, or set someone up—can redirect what happens next or settle the story altogether.
 
-Every running story is a quest in your journal, so you can find its people. And if you want something special to happen, write down how a story begins: [Your Idea](#start-a-story-with-your-idea).
+NPCs can also come looking for you when they have a reason to involve you: a message tells you who wants to talk, and they walk up to you when you are in their town. If you agree to be there for something—or a moment needs you—they gather and wait at an agreed place and time, and the story pauses until you meet (or remembers if you don't show up).
+
+Every running story appears as a trackable quest in your journal, so you can jump in whenever you want—or turn journal tracking off to discover everything on your own. And whenever you want a specific drama to unfold, pick the cast and pitch your own opening hook with [Your Idea](#start-a-story-with-your-idea).
 
 - **Everything else is text.** Nobody walks anywhere else because of a story, and nothing in the game world changes. NPCs know about it and talk about it.
 - **Stories begin in the hold where you are**, with people who live there. NPCs from mods take part too, if they have a bio and a tag that says where they live.
