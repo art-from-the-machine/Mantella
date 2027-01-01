@@ -3,6 +3,9 @@ from src.llm.client_base import ClientBase
 from unittest.mock import patch
 import json
 import os
+import httpx
+import openai
+from types import SimpleNamespace
 
 
 def test_service_key_found_in_mod_secret_json(tmp_path, monkeypatch):
@@ -133,3 +136,34 @@ def test_nanogpt_success():
     result = ClientBase.get_model_list("NanoGPT")
     assert result.default_model == "mistral-small-31-24b-instruct"
     assert result.allows_manual_model_input is False
+
+
+def _client_that_raises(monkeypatch, error):
+    def create(**kwargs):
+        raise error
+    sync_client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)), close=lambda: None)
+    client = ClientBase("http://127.0.0.1:5001/v1", "test-model", None, 4096)
+    monkeypatch.setattr(client, "generate_sync_client", lambda: sync_client)
+    return client
+
+
+@pytest.mark.parametrize("error_class, status", [
+    (openai.BadRequestError, 400),
+    (openai.AuthenticationError, 401),
+    (openai.PermissionDeniedError, 403),
+    (openai.NotFoundError, 404),
+])
+def test_request_call_gives_up_on_refused_requests(monkeypatch, error_class, status):
+    """Summaries are retried for as long as request_call raises, so a request that can never succeed must not raise."""
+    response = httpx.Response(status, request=httpx.Request("POST", "http://127.0.0.1:5001/v1/chat/completions"))
+    client = _client_that_raises(monkeypatch, error_class("refused", response=response, body=None))
+
+    assert client.request_call(SimpleNamespace(get_openai_messages=lambda: [{"role": "user", "content": "Hi"}])) is None
+
+
+def test_request_call_still_raises_connection_errors(monkeypatch):
+    """The service may come back, so the caller can try again."""
+    client = _client_that_raises(monkeypatch, openai.APIConnectionError(request=httpx.Request("POST", "http://127.0.0.1:5001/v1")))
+
+    with pytest.raises(openai.APIConnectionError):
+        client.request_call(SimpleNamespace(get_openai_messages=lambda: [{"role": "user", "content": "Hi"}]))

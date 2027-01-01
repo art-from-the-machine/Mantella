@@ -360,6 +360,11 @@ class Summaries(Remembering):
                     time.sleep(5)
                     continue
 
+            if not long_conversation_summary:
+                # An empty file would become the latest summary, and the NPC would forget everything
+                logger.error(f'Could not condense the conversation summaries of {npc_name}. Keeping the existing summaries.')
+                return
+
             # Split the file path and increment the number by 1
             base_directory, filename = os.path.split(conversation_summary_file)
             file_prefix, old_number = filename.rsplit('_', 1)
