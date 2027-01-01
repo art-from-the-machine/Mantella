@@ -193,7 +193,7 @@ def use_meetings(record: Record, meetings: list[Meeting], days_until_next: Calla
             if missed:
                 has_missed = True
                 was_just_missed |= any(record.is_meeting_of(waiter.person, meeting) for waiter in missed for meeting in before)
-                record.note_missed_meeting(story, missed, place)
+                record.note_meeting(story, missed, place, NOT_COME)
                 log.info(f"{names_text([waiter.person.name for waiter in missed])} waited for {record.player_name} at {place}, as agreed. This counts for {story.title}")
         had_meeting = any(record.is_meeting_of(person, meeting) for meeting in before if not meeting.was_missed for person in members)
         if (had_meeting and not has_missed and not story.is_over() and story.next_step_day <= today

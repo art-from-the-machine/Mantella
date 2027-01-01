@@ -30,6 +30,13 @@ class EventEditor:
         with self.__world_events.store(world_id).reading() as record:
             return record.last_message
 
+    def today(self, world_id: str) -> int | None:
+        """The day in the game. None if the game has not said it yet"""
+        if not self.__world_events.has_file(world_id):
+            return None
+        with self.__world_events.store(world_id).reading() as record:
+            return record.current_day
+
     def event(self, world_id: str, number: int) -> Event | None:
         """A copy of an event. What people remember is read from their memories, as the player may have changed it in the Bio Editor"""
         event = next((event for event in self.events(world_id) if event.number == number), None)

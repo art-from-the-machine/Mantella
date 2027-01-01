@@ -144,7 +144,7 @@ def test_replies_in_between_is_capped_at_the_reply_limit_minus_1(between, reply_
     assert rules.free_picks(reply_limit) == expected
 
 
-# Who must speak before your turn: which boxes go together
+# Who must speak: which boxes go together
 
 ALL_BOXES = [EVERYONE, YOU, NPC, NOBODY]
 ALLOWED = [{EVERYONE}, {YOU}, {NPC}, {NOBODY}, {YOU, NPC}, {EVERYONE, NPC}]
@@ -213,7 +213,7 @@ ALL_NPCS = "every NPC in the conversation who hasn't said anything yet"
 ])
 def test_the_page_says_who_still_speaks_with_the_boxes_ticked_now(must, at_limit, expected):
     """Who "everyone" is right now: matches who the Game Master keeps on at the limit (the tests above and in test_answer_rules_flow.py)"""
-    assert who_still_speaks_now(GROUP, must, at_limit) == f"Right now, with the boxes ticked above: {expected}."
+    assert who_still_speaks_now(GROUP, must, at_limit) == f"Right now: {expected}."
     assert who_still_speaks_now(GROUP, must, NOBODY_NOW) == "" # "Nobody, it's your turn now" says it itself
 
 

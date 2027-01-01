@@ -11,7 +11,7 @@ from src.config.definitions.conversation_definitions import (AT_REPLY_LIMIT, DEF
 @dataclass(frozen=True)
 class TurnRules:
     situation: str # The kind of conversation the turn belongs to: group_conversation, shout, director, an event kind, or npc_event
-    settings_from: str # Whose talk settings apply: the kind itself (its "Use its own settings" switch is on), or SHARED (the All Conversations section)
+    settings_from: str # Whose talk settings apply: the kind itself (its "Use its own settings" switch is on), or SHARED (the Global Settings section)
     must_speak: frozenset[WhoMustSpeakEnum] # Who must speak before the player's turn
     after_you: WhoAnswersFirstEnum # Who answers first when the player (or an event or direction) talks to someone
     after_npc: WhoAnswersFirstEnum # Who answers first when an NPC talks to someone

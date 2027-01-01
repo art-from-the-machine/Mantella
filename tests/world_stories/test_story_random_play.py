@@ -39,6 +39,7 @@ class RandomPlayer:
         self.waiting_ones: list[str] = [] # Who can wait the next time Mantella asks
         self.meetings: list[Meeting] = [] # Agreed on with MeetAt
         self.done: list[str] = [] # For the message of a test that fails
+        self.are_summaries_on = seed % 2 == 0 # Enable Conversation Summaries
         world.judge.waiting.good_answer = self.who_waits # type: ignore[method-assign]
         world.judge.change = lambda data: data.update(days_until_next_step=self.rng.choice([0, 1, 1, 2, 3, "2", 99, -1, "", None]))
         world.config.world_stories_days_waits = self.rng.choice([0, 1, 2, 3])
@@ -155,12 +156,16 @@ class RandomPlayer:
             self.tell()
 
     def end_talk(self) -> None:
-        """Whoever was told about and remembers it has talked to the player. Everybody else still wants to"""
+        """Whoever was told about and was in it for long enough has talked to the player, with and without a summary. Everybody else still wants to"""
         if self.talking:
             talking, self.talking = self.talking, []
             before, waited = wishes_now(self.world), waitings_now(self.world)
             remembered = talking if self.rng.random() < 0.7 else []
-            self.world.save_talk(*remembered)
+            if self.are_summaries_on:
+                self.world.save_talk(*remembered)
+            else:
+                for feature in self.world.features:
+                    feature.conversation_ended([self.world.in_game(name).name for name in remembered])
             have_talked = {(name, text) for name, text in self.told if name in remembered}
             # One of them is enough for all who wait at the same place and time
             met = [waiting for waiting in waited if any(name in remembered and waiting[:2] == (story, text) and name in waiting[2] for name, story, text in self.told_waiting)]

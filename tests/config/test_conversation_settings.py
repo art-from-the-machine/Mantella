@@ -6,7 +6,7 @@ import re
 import pytest
 
 from src.config.config_loader import ConfigLoader
-from src.config.definitions.conversation_definitions import (AT_REPLY_LIMIT, CONVERSATION_EVENT, CONVERSATION_PAGE, EVENT_KINDS, EXTRA_ROUNDS, GROUP,
+from src.config.definitions.conversation_definitions import (AT_REPLY_LIMIT, CONVERSATION_EVENT, CONVERSATION_PAGE, DIRECTOR, EVENT_KINDS, EXTRA_ROUNDS, GROUP,
                                                              NEARBY_EVENT, NPC_EVENT, RANDOM_EVENT, REPLIES_IN_BETWEEN, SHARED, SHOUT, TALK_KINDS,
                                                              TALK_SETTINGS, WHEN_NPC_TALKS, WHEN_YOU_TALK, WHO_MUST_SPEAK, AtReplyLimitEnum,
                                                              WhoAnswersFirstEnum, WhoMustSpeakEnum, max_npc_turns_identifier, most_replies_identifier,
@@ -16,7 +16,7 @@ from src.config.types.config_value_multi_selection import ConfigValueMultiSelect
 from src.config.types.config_value_selection import ConfigValueSelection
 
 M, F, A = WhoMustSpeakEnum, WhoAnswersFirstEnum, AtReplyLimitEnum
-SECTION_OF = {"": "All Conversations", "group_conversation": "Group Conversation", "shout": "Shout", "director": "Director Mode",
+SECTION_OF = {"": "Global Settings", "group_conversation": "Group Conversation", "shout": "Shout", "director": "Director Mode",
               "conversation_event": "Conversation Event", "nearby_event": "Nearby Event", "random_event": "Random Event", "npc_event": "Watched NPC Event"}
 
 
@@ -82,15 +82,28 @@ def test_the_labels_are_the_designs(config: ConfigLoader):
     """The Text in the UI table, for Group Conversation and Shout"""
     label = lambda setting: config.definitions.get_config_value_definition(talk_key("shout", setting)).name
     assert [label(setting) for setting in TALK_SETTINGS] == [
-        "Who must speak before your turn", "When you talk to someone", "When an NPC talks to someone",
-        "When the NPCs reach Max NPC Turns per Player Turn, who still speaks", "Replies in between", "Extra rounds"]
+        "Who must speak", "When you talk to someone", "When an NPC talks to someone", "Who still speaks", "Extra rounds", "Replies in between"]
     assert [option.display_name for option in M] == ["Everyone in the conversation", "Anyone you talk to", "Anyone an NPC talks to", "Nobody in particular"]
     assert [option.display_name for option in F] == ["They answer next", "Each answers in turn", "The Game Master decides"]
     assert [option.display_name for option in A] == ["Only people who haven't answered you yet", "Everyone who still has to speak", "Nobody, it's your turn now"]
-    director = config.definitions.get_config_value_definition(talk_key("director", AT_REPLY_LIMIT)).name
-    assert director == "When the NPCs reach Max NPC Turns per Direction, who still speaks"
-    event = config.definitions.get_config_value_definition(talk_key("nearby_event", WHO_MUST_SPEAK)).name
-    assert event == "Who must speak before your turn" # Each event has its own section, so its name isn't needed in front
+
+
+@pytest.mark.parametrize("kind, before, after", [
+    (SHARED, "Before Your Turn", "After Max NPC Turns per Player Turn"),
+    (SHOUT, "Before Your Turn", "After Max NPC Turns per Player Turn"),
+    (NEARBY_EVENT, "Before Your Turn", "After Max NPC Turns per Player Turn"),
+    (DIRECTOR, "Before You Direct Again", "After Max NPC Turns per Direction"),
+    (NPC_EVENT, "Before the Scene Ends", "After Max Lines Without Player"),
+])
+def test_the_talk_settings_stand_under_headings_that_fit_the_kind_of_conversation(config: ConfigLoader, kind, before, after):
+    group = next(group for group in config.definitions.base_groups if group.page == CONVERSATION_PAGE and group.name == SECTION_OF[kind])
+    headed_lines = group.headed_lines[use_own_key(kind) if kind else ""]
+    under = {lines.name: [setting.identifier for setting in lines.settings] for lines in headed_lines}
+    expected = {before: [WHO_MUST_SPEAK], "Who Answers First": [WHEN_YOU_TALK, WHEN_NPC_TALKS], after: [AT_REPLY_LIMIT, EXTRA_ROUNDS, REPLIES_IN_BETWEEN]}
+    expected = {name: [talk_key(kind, setting) for setting in settings if setting in settings_of(kind)] for name, settings in expected.items()}
+    if kind == SHARED: # Last, and only here: they always apply
+        expected["Game Master"] = ["game_master_addressed_threshold", "game_master_history_message_count"]
+    assert under == expected and list(under) == list(expected)
 
 
 DOC_ONLY_WORDS = [r"\blist\b", r"\bx\b", r"max resets", r"owed to an npc", r"\b2\.1\b", r"\b2\.2\b", r"\bsection 1\b", r"\bsection 3\b"]
@@ -117,9 +130,9 @@ def test_every_choice_is_explained(config: ConfigLoader, kind):
     for setting in (WHEN_YOU_TALK, WHEN_NPC_TALKS, AT_REPLY_LIMIT):
         if setting in settings_of(kind):
             selection = config.definitions.get_config_value_definition(talk_key(kind, setting))
-            assert set(selection.option_descriptions) == set(selection.options)
-            for line in selection.option_descriptions.values():
-                assert line and line[0].isupper()
+            for option in selection.options:
+                shown = selection.option_labels.get(option, option)
+                assert f"- {shown}: " in selection.description, f"{shown} is not explained for {kind or 'the shared set'}"
 
 
 def test_the_wording_fits_each_kind_of_conversation(config: ConfigLoader):
@@ -188,7 +201,7 @@ MOVED_FROM_LLM_TAB = ["game_master_addressed_threshold", "multi_npc_game_master_
 
 def test_the_conversation_page_holds_its_settings_in_order_and_the_llm_tab_no_longer_does(config: ConfigLoader):
     groups = [group for group in config.definitions.base_groups if group.page == CONVERSATION_PAGE]
-    assert [group.name for group in groups] == ["All Conversations", "Group Conversation", "Shout", "Director Mode", "NPC Initiative", "Conversation Event", "Nearby Event", "Random Event", "Watched NPC Event", "Vanilla Dialogues", "Actions"]
+    assert [group.name for group in groups] == ["Global Settings", "Group Conversation", "Shout", "Director Mode", "NPC Initiative", "Conversation Event", "Nearby Event", "Random Event", "Watched NPC Event", "Vanilla Dialogues", "Actions"]
     on_page = [value.identifier for group in groups for value in group.value]
     for identifier in MOVED_FROM_LLM_TAB + ["shout_max_people", "shout_max_answering", "shout_newcomers_remember", "group_conversation_max_answering"]:
         assert identifier in on_page
@@ -208,7 +221,7 @@ def test_each_kind_of_conversation_has_its_own_max_npc_turns(config: ConfigLoade
     values = {value.identifier: value for value in section_values(config, section)}
     assert values[max_npc_turns_identifier(kind)].name == "Max NPC Turns per Player Turn"
     assert getattr(config, max_npc_turns_identifier(kind)) == 3
-    assert "multi_npc_game_master_max_npc_turns" not in {value.identifier for value in section_values(config, "All Conversations")}
+    assert "multi_npc_game_master_max_npc_turns" not in {value.identifier for value in section_values(config, "Global Settings")}
 
 
 def test_a_kinds_own_max_npc_turns_is_read_from_config_ini(tmp_path):

@@ -3409,7 +3409,8 @@ After each step, the AI decides whether somebody in the story has a reason to ta
 - **Nobody comes** while you are in a dungeon or in the wilderness, fighting, sneaking or talking to somebody. One person comes at each arrival, and each one at most once a day. This doesn't depend on [NPC Initiative](#npc-initiative) or **NPCs Walk Over to Talk**.
 - **The story doesn't wait.** If you haven't talked before the next step, the story goes on, and the AI knows that they couldn't find you. After the last step, they want to talk to you until you have.
 - **On the World tab,** **For You** lists everybody who wants to talk to you. Click the story to read why.
-- **It needs** **Enable Conversation Summaries**, because people have to remember what you tell them, and the newest Mantella add-on in your game. The **World** tab says if your add-on is too old.
+- **Keep Enable Conversation Summaries on,** so people remember what you tell them. With it off, they still come to you and wait for you, and the story knows that you talked, but not what you said.
+- **It needs** the newest Mantella add-on in your game. The **World** tab says if yours is too old.
 
 ### When somebody waits for you
 

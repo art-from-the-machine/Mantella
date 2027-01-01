@@ -6,7 +6,6 @@ from src.config.config_value_constraint import ConfigValueConstraint, ConfigValu
 
 class ConfigValueTag(StrEnum):
     advanced = "advanced"
-    basic = "basic"
     share_row = "share_row"
     tick_boxes = "tick_boxes" # A multi-selection shown as tick boxes instead of a dropdown
     radio_buttons = "radio_buttons" # A selection shown as radio buttons instead of a dropdown, so every choice shows at once
@@ -29,7 +28,7 @@ class ConfigValue(ABC, Generic[T]):
         # When this setting shows (same section): "identifier" while that switch is on, "identifier=Value" while that selection is Value,
         # or a tuple of these, which must all hold
         self.shown_when: str | tuple[str, ...] | None = None
-        self.shown_in: str | None = None # The name of a folded part of its page this setting shows in (before the advanced and basic tags). Only the page changes: config.ini keeps it in its section
+        self.shown_in: str | None = None # The name of a folded part of its page this setting shows in (before the advanced tag). Only the page changes: config.ini keeps it in its section
         # Saved in config.ini only once the player changes it: until then it follows the built-in value, so a newer one reaches them
         self.follows_built_in: bool = False
         # The player's own text from config.ini that this setting refused (e.g. a variable the prompt doesn't take any more). The built-in

@@ -1,10 +1,11 @@
-"""What the World tab shows about events: the rows of its tables and its short texts. Nothing here knows about Gradio"""
-from src.ui.world_stories_rows import NO_TAG, drive_name, drive_text
+"""What the World tab shows about events: the rows of its list and its short texts. Nothing here knows about Gradio"""
+from src.ui import world_reading as reading
+from src.ui.world_editing import Action, Editable
 from src.world_events.event import Event
-from src.world_stories.story import GONE, OtherPerson
+from src.world_stories.story import OtherPerson
 from src.world_stories.story_people import HOLD_NAMES
 
-EVENT_HEADERS = ["Event", "Day", "Main person", "Other people", "Drive", "Tag", "Where", "Status"]
+EVENT_HEADERS = ["Event", "Main person", "Hold", "Day"] # The rest is in the open event
 FORM_LABELS = {
     "title": "Title", "just_happened": "What has just happened", "goal": "Goal", "reason": "Reason", "loses_if_fails": "What they lose if they fail",
     "obstacle": "What makes it hard", "why_no_easy_way_out": "Why there is no easy way out",
@@ -12,24 +13,22 @@ FORM_LABELS = {
 OTHER_LABELS = {"wants": "What {name} wants", "part_in_story": "The part of {name}"}
 
 
-def status_text(event: Event) -> str:
-    return "Has not happened yet" if event.is_waiting else "Has happened"
+def event_rows(events: list[Event], today: int | None) -> list[list[str]]:
+    """today: the day in the game. None if it isn't known"""
+    return [[event.title, event.main.name, HOLD_NAMES.get(event.hold, reading.NOT_KNOWN), reading.happens_text(event.day, today, event.is_waiting)] for event in events]
 
 
-def tag_text(event: Event) -> str:
-    """The tag by which the suggested people were picked: one they share with the main person, or else that of the whole hold"""
-    if not event.may_others_join:
-        return NO_TAG
-    return "Not known" if event.tag is None else event.tag or f"{event.hold} (whole hold)"
+def event_header(event: Event, today: int | None, editable: Editable) -> str:
+    """The top of the open event (HTML)"""
+    begins_with = "the same idea" if event.idea else "the same drives"
+    actions = [Action(("again",), "Write Again", f"Write a different event with {event.main.name} and {begins_with}? It replaces this one, also in everybody's memories.", "Write Again", is_written=True),
+               Action(("delete",), "Delete", "Delete this event, and everybody's memories of it? It can't be brought back.", "Delete")]
+    return reading.header_panel(event, editable.title(event.title, actions), "Day", reading.happens_text(event.day, today, event.is_waiting))
 
 
-def others_text(event: Event) -> str:
-    return ", ".join(person.name for person in event.people()[1:]) or "Nobody"
-
-
-def event_rows(events: list[Event]) -> list[list[str]]:
-    return [[event.title, f"Day {event.day}", event.main.name, others_text(event), drive_name(event), tag_text(event), HOLD_NAMES.get(event.hold, "Not known"), status_text(event)]
-            for event in events]
+def event_text(event: Event, editable: Editable) -> str:
+    """The whole event to read (HTML)"""
+    return reading.passage(editable, 1, "", "", event.what_happens, event.memories, remove="Remove From This Event")
 
 
 def text_keys(event: Event) -> list[tuple[str, str]]:
@@ -47,15 +46,3 @@ def text_of(event: Event, field: str, key: str) -> tuple[str, str]:
     if other:
         return OTHER_LABELS[field].format(name=other.person.name), getattr(other, field)
     return FORM_LABELS[field], getattr(event, field)
-
-
-def text_rows(event: Event) -> list[list[str]]:
-    return [list(text_of(event, field, key)) for field, key in text_keys(event)]
-
-
-def memory_rows(event: Event) -> list[list[str]]:
-    return [[entry.person.name + (" (no longer in their memories)" if entry.state == GONE else ""), entry.text] for entry in event.memories]
-
-
-def event_header(event: Event) -> str:
-    return f"### {event.title}\n**Day {event.day}: {status_text(event)}**\n\n**Main person:** {event.main.name} · **Others:** {others_text(event)} · {drive_text(event)}"

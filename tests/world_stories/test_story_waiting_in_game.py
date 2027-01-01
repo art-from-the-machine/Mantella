@@ -4,6 +4,7 @@ import pytest
 
 from src.http.communication_constants import communication_constants as comm_consts
 from src.world_stories import game_messages
+from src.world_stories.story_texts import steps_text
 from tests.world_stories.story_world import MARE, PLAYER, WORLD_ID, World, section, since_last_step
 from tests.world_stories.test_story_meetings import INN, JORRVASKR, Game, Person
 
@@ -289,6 +290,28 @@ def test_the_player_keeps_the_agreed_day(agreed: BothSides):
     assert len(agreed.world.story.steps) == 2 and lines == [] and list(new_memories) == [ANNA] and "did not show up" not in agreed.world.memories(ANNA)
 
 
+def test_the_player_keeps_the_agreed_day_without_a_summary(agreed: BothSides):
+    """A chat before the hour doesn't count. Afterwards, the next step and the question before it know that they have met"""
+    met = f"{ANNA} waited for {PLAYER} at The Bannered Mare, and they met and talked on Day 12."
+    agree_on(agreed, 12, 20)
+    agreed.day(11)
+    agreed.day(12)
+    assert agreed.game.talk(agreed.people[ANNA]) == []
+    agreed.exchange()
+    agreed.world.talk_without_summary(ANNA)
+    agreed.game.end_talk()
+    assert len(agreed.game.journal) == 1 and met not in steps_text(agreed.world.story.steps, PLAYER)
+    agreed.game.wait(20.5)
+    agreed.game.go(INN)
+    assert "meet here now" in agreed.game.talk(agreed.people[ANNA])[0]
+    agreed.exchange()
+    agreed.world.talk_without_summary(ANNA)
+    agreed.game.end_talk()
+    agreed.world.judge.waiting.waits.clear()
+    agreed.day(agreed.world.story.next_step_day)
+    assert len(agreed.world.story.steps) == 2 and all(met in prompt for prompt in (agreed.world.questions[-1], agreed.world.writer.prompts[-1]))
+
+
 @pytest.mark.parametrize("hour, over", [(20, 23), (None, 24), (24, 27)])
 def test_the_player_misses_the_agreed_day(agreed: BothSides, hour, over):
     agree_on(agreed, 12, hour)
@@ -398,8 +421,7 @@ def turn_off(both: BothSides, setting: str) -> None:
     lambda both: both.world.stories.delete_story(WORLD_ID, 1),
     lambda both: both.world.stories.write_step_again(WORLD_ID, 1, 1),
     lambda both: both.world.stories.write_next_step(WORLD_ID, 1),
-    lambda both: turn_off(both, "world_stories_enabled"),
-    lambda both: turn_off(both, "world_stories_talks_are_remembered")], ids=["deleted", "written again", "next step", "turned off", "no summaries"])
+    lambda both: turn_off(both, "world_stories_enabled")], ids=["deleted", "written again", "next step", "turned off"])
 def test_the_agreed_meeting_is_called_off_with_its_story(agreed: BothSides, change):
     """The line in the journal disappears, and nobody waits because of the old step any more"""
     meeting_tonight(agreed)

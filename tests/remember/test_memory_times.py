@@ -1,5 +1,5 @@
 """When memories happened in the game: the day stamp is always saved with a summary, and Enable In-Game Date in Memory,
-Include Day Count and Latest Memory Only decide what is sent"""
+Include Day Count and Date on Latest Memory Only decide what is sent"""
 import os
 from types import SimpleNamespace
 from unittest.mock import MagicMock

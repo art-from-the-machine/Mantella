@@ -145,13 +145,15 @@ def test_a_reply_without_news(both: BothSides):
 
 
 def test_summaries_are_off(both: BothSides):
+    """Nothing changes: she still wants to talk to the player"""
     both.world.judge.wants = {ANNA: "She needs help"}
     both.begin()
     shown = both.game.stories_shown
     assert both.game.listener._storyMessages
-    both.world.config.world_stories_talks_are_remembered = False
+    both.world.config.conversation_summary_enabled = False
+    both.world.stories.settings_changed()
     both.exchange()
-    assert both.game.stories_shown == shown and not both.game.listener._storyMessages
+    assert both.game.stories_shown == shown and both.game.listener._storyMessages
 
 
 def test_world_stories_is_turned_off_and_on(both: BothSides):

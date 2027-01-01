@@ -327,7 +327,7 @@ def test_a_conversation_that_is_saved_in_several_parts(hulda_wants: GameStateMan
         game.say(text)
     talk = hulda_wants.active_conversation
     talk.save_summary_only()
-    assert talk.remembered_by == {"Hulda"}
+    assert talk.talked_with == {"Hulda"}
     assert [person.name for person in news_of(hulda_wants).can_come] == ["Hulda"] # The conversation is still running
     end(game)
     assert is_nobody_expected(news_of(hulda_wants))
@@ -379,6 +379,21 @@ def test_a_whole_conversation_at_the_place(hulda_waits: GameStateManager, model:
     assert is_nobody_expected(news_of(hulda_waits))
 
 
+@pytest.mark.parametrize("lines", [("Here I am",), ("Here I am", "Tell me more.", "I will help you.")], ids=["too short", "long enough"])
+def test_a_conversation_at_the_place_with_summaries_off(hulda_waits: GameStateManager, model: FakeModel, default_config, monkeypatch, lines):  # noqa: F811
+    """The setting only decides whether a summary is written. She waits all the same, and no longer once they have talked"""
+    default_config.conversation_summary_enabled = False
+    game = FakeGame(hulda_waits)
+    monkeypatch.setattr(FakeGame, "context", staticmethod(lambda: {comm_consts.KEY_CONTEXT_LOCATION: "The Bannered Mare", comm_consts.KEY_CONTEXT_TIME: 12,
+                                                                   comm_consts.KEY_CONTEXT_INGAMEEVENTS: [], comm_consts.KEY_CONTEXT_STORYPLACE: MARE}))
+    game.start(HULDA)
+    for text in lines:
+        game.say(text)
+    assert WAITS in model.npc_requests[0]
+    end(game)
+    assert is_nobody_expected(news_of(hulda_waits)) == (len(lines) > 1)
+
+
 def test_a_conversation_somewhere_else(hulda_waits: GameStateManager, model: FakeModel):  # noqa: F811
     game = FakeGame(hulda_waits)
     game.start(HULDA)
@@ -399,9 +414,7 @@ def test_the_places_are_only_asked_for_if_they_are_needed(manager: GameStateMana
     assert manager.world_stories_day({**day_message(), **CAN_COME})[asks] is False # World Stories is off
     turn_on(default_config)
     assert manager.world_stories_day(day_message())[asks] is False # An older add-on
-    default_config.world_stories_talks_are_remembered = False
-    assert manager.world_stories_day({**day_message(), **CAN_COME})[asks] is False
-    default_config.world_stories_talks_are_remembered = True
+    default_config.conversation_summary_enabled = False # Makes no difference
     assert manager.world_stories_day({**day_message(), **CAN_COME})[asks] is True
 
 
@@ -546,8 +559,6 @@ def test_every_change_is_heard_at_once(route, models, default_config):  # noqa: 
             news = await asyncio.wait_for(request, 5)
             assert time.time() - started_at < 3
             return news
-        assert MESSAGES not in await hears(change_setting, "conversation_summary_enabled", False)
-        assert (await hears(change_setting, "conversation_summary_enabled", True))[NAMES] == [name]
         assert MESSAGES not in await hears(change_setting, "world_stories_leave_out", name)
         assert (await hears(change_setting, "world_stories_leave_out", ""))[NAMES] == [name]
         over = await hears(change_setting, "world_stories_enabled", False)

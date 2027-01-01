@@ -183,12 +183,13 @@ def test_the_same_after_mantella_was_closed(world: World):
 
 # --- When it is sent ---
 
-def test_without_summaries_nobody_comes_but_the_journal_has_the_story(world: World):
+def test_nobody_can_come_but_the_journal_has_the_story(world: World):
     world.judge.wants = {ANNA: "She needs help"}
     world.with_story()
     assert world.shown
     shown = only(world)
-    world.config.world_stories_talks_are_remembered = False
+    world.is_add_on_new = False
+    world.day(10)
     assert is_nobody_expected(world.stories.news(WORLD_ID)) and only(world) == shown
 
 

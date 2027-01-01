@@ -1,4 +1,5 @@
 """Main Person, Other People, Your Idea and Tag on the World tab, for stories and for events, driven the way the page would"""
+from html import escape
 from types import SimpleNamespace
 from typing import Any
 
@@ -7,7 +8,7 @@ import pandas as pd
 import pytest
 
 from src.config.definitions.game_definitions import GameEnum
-from src.ui import settings_ui_constructor, world_events_page, world_events_rows, world_stories_page, world_stories_rows
+from src.ui import settings_ui_constructor, world_events_page, world_stories_page
 from src.ui.npc_labels import build_labels_and_map, people_by_label, tags_in_use
 from src.ui.world_events_page import EventsSection, build_world_events_page
 from src.ui.world_start_fields import HINT_FOR_IDEA, NO_TAG, NOBODY_SELECTED, StartFields
@@ -30,15 +31,13 @@ class Page:
         self.world = world
         self.is_event = isinstance(world, EventWorld)
         self.section: Any = (EventsSection if self.is_event else StoriesSection)(world.config)
-        self.rows: Any = world_events_rows if self.is_event else world_stories_rows
         self.find = world_events_page.find_world_events if self.is_event else world_stories_page.find_world_stories
         self.fields = StartFields("event" if self.is_event else "story", self.find)
         self.build = build_world_events_page if self.is_event else build_world_stories_page
-        self.header = 8 if self.is_event else 9
-        self.table = 1
+        self.header, self.about = (7, 10) if self.is_event else (8, 14) # Where they are in what show() returns
 
     def start(self, *fields: Any) -> list[list[Any]]:
-        return list(self.section.start_event(0, *fields) if self.is_event else self.section.start(0, 0, *fields))
+        return list(self.section.start_event(0, *fields) if self.is_event else self.section.start(0, *fields))
 
     def show(self, number: int) -> list[Any]:
         return self.section.show(number)
@@ -113,24 +112,24 @@ def test_the_lists_while_mantella_is_loading(page: Page, monkeypatch):
 def test_the_fields_are_on_the_page(page: Page):
     with gr.Blocks() as blocks:
         with gr.Tab("World") as tab:
-            page.build(page.world.config, tab)
+            page.build(page.world.config, lambda draw: draw(), tab)
     found = {block.label: block for block in blocks.blocks.values() if isinstance(block, (gr.Dropdown, gr.Text))}
     assert {"Main Person", "Other People", "Your Idea", "Tag (optional)"} <= set(found)
     assert found["Other People"].multiselect and not found["Main Person"].multiselect and found["Your Idea"].placeholder == HINT_FOR_IDEA
     for block_fn in blocks.fns: # Every handler returns as many values as it has outputs, and gets as many as it takes
-        if block_fn.fn and block_fn.fn.__name__ == "refresh":
+        if block_fn.fn and block_fn.fn.__name__ == "refresh" and len(block_fn.inputs) == 1: # The list of stories or events also has one
             assert len(block_fn.fn(None)) == len(block_fn.outputs) == 4
         if block_fn.fn and block_fn.fn.__name__ == "empty":
             assert len(block_fn.fn(None, None, None, "", None)) == len(block_fn.outputs) == 4 and len(block_fn.inputs) == 5
         if block_fn.fn and block_fn.fn.__name__ in ("start", "start_event"):
-            assert len(list(block_fn.fn(0) if page.is_event else block_fn.fn(0, 0))[-1]) == len(block_fn.outputs) and len(block_fn.inputs) == (5 if page.is_event else 6)
+            assert len(list(block_fn.fn(0))[-1]) == len(block_fn.outputs) and len(block_fn.inputs) == 6
 
 
 def test_fallout_has_no_fields(page: Page):
     page.world.config.game = GameEnum.FALLOUT4
     with gr.Blocks() as blocks:
         with gr.Tab("World") as tab:
-            page.build(page.world.config, tab)
+            page.build(page.world.config, lambda draw: draw(), tab)
     assert not [block for block in blocks.blocks.values() if isinstance(block, gr.Dropdown)]
 
 
@@ -141,17 +140,16 @@ def test_starting_with_all_four_fields(page: Page):
     assert all(values[-1] is None for values in pages[:-1]) and pages[-1][-1] == (ANNA, (DAGNY,), f"  {IDEA}\n", "bannered_mare")
     [item] = page.world.all
     assert (item.main.name, item.idea, item.tag, [person.name for person in item.selected], item.may_others_join) == ("Anna Longhair", IDEA, "bannered_mare", ["Dagny Bluecloak"], True)
-    assert f"**Your Idea:** {IDEA}" in page.show(1)[page.header] and "Drive:" not in page.show(1)[page.header]
-    [row] = page.show(1)[page.table]["value"].to_dict("records")
-    assert row["Drive"] == "Your Idea" and row["Tag"] == "bannered_mare"
+    about = page.show(1)[page.about]
+    assert f"<dt>Your Idea</dt><dd><p>{IDEA}</p></dd>" in about and "<dt>Drive</dt>" not in about and "<dt>Tag</dt><dd><p>bannered_mare</p></dd>" in about
 
 
 def test_exactly_the_selected_people(page: Page):
     page.start(ANNA, [BJORN, CARLA], "", "")
     [item] = page.world.all
-    [row] = page.show(1)[page.table]["value"].to_dict("records")
-    assert row["Drive"] == item.drive.name != "" and row["Tag"] == "None" and row["Other people"] == "Bjorn Oakhand, Carla Swift"
-    assert f"**Drive:** {item.drive.name}: {item.drive.sentence}" in page.show(1)[page.header]
+    header, about = page.show(1)[page.header], page.show(1)[page.about]
+    assert '<span class="world-name">Bjorn Oakhand</span><span class="world-name">Carla Swift</span>' in header and "<dt>Tag</dt><dd><p>None</p></dd>" in about
+    assert item.drive.name and f"<dt>Drive</dt><dd><p>{escape(f'{item.drive.name}: {item.drive.sentence}')}</p></dd>" in about
 
 
 @pytest.mark.parametrize("fields", [(), (None, [], "", None), ("", None, None, "")])
@@ -182,7 +180,7 @@ def test_the_fields_are_emptied_after_it_was_written(page: Page):
         assert all(update == gr.update() for update in page.fields.empty(used, *changed))
 
 
-def test_a_long_idea_stays_on_one_line_of_the_header(page: Page):
+def test_a_long_idea_is_shown_as_it_was_typed(page: Page):
     page.start(ANNA, [BJORN], "First this.\n\n# Then that.", None)
-    assert "**Your Idea:** First this. # Then that." in page.show(1)[page.header]
+    assert "<dt>Your Idea</dt><dd><p>First this.</p><p># Then that.</p></dd>" in page.show(1)[page.about]
     assert page.world.all[0].idea == "First this.\n\n# Then that."

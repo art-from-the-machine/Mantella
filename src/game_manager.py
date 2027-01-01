@@ -319,7 +319,7 @@ class GameStateManager:
         can_people_come = game_messages.can_people_come(input_json)
         replies = self.__with_world_features(lambda feature: feature.on_day(world_id, player_name, day, hold_id, is_without_conversation, can_people_come))
         # MeetAt needs the places, also while World Stories and World Events are off. So does the question who in a story waits for the player
-        can_people_wait = can_people_come and self.__config.world_stories_enabled and self.__config.world_stories_talks_are_remembered
+        can_people_wait = can_people_come and self.__config.world_stories_enabled
         needs_places = not self.__game.places.are_known and ((game_messages.can_meet(input_json) and is_meet_at_used(self.__config)) or can_people_wait)
         if needs_places:
             self.__game.places.asked()
@@ -354,9 +354,9 @@ class GameStateManager:
 
     def __conversation_is_over(self) -> None:
         """After its memories were saved"""
-        remembered_by = self.__talk.remembered_by if self.__talk else set()
+        talked_with = self.__talk.talked_with if self.__talk else set()
         self.__talk = self.__talk_left_behind = None
-        self.__with_world_features(lambda feature: feature.conversation_ended(remembered_by))
+        self.__with_world_features(lambda feature: feature.conversation_ended(talked_with))
 
     def world_stories_news_request(self, input_json: dict[str, Any]) -> None:
         """The game's request for news has arrived. Once for each, before looking for news"""

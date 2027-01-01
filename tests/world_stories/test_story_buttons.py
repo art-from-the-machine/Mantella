@@ -13,6 +13,17 @@ ANNA = "Anna Longhair"
 
 # --- Start a Story ---
 
+def test_a_double_click_starts_one_story(world: World):
+    world.config.world_stories_at_once = 0
+    world.day(10)
+    start = world.stories.start_story
+    first, again = start(WORLD_ID, world.person(ANNA), idea="An idea"), start(WORLD_ID, world.person(ANNA), idea=" An idea")
+    assert not first.is_done and again.has_failed and again.message.startswith("A story that begins with exactly this is being written already")
+    other = start(WORLD_ID, world.person("Kari Hook")) # Something else waits for its turn
+    world.press(other)
+    assert first.is_done and not first.has_failed and not other.has_failed and len(world.all) == 2
+
+
 def test_start_a_story_in_the_hold_of_the_player(world: World):
     world.config.world_stories_at_once = 0
     world.day(10, "the_rift")
@@ -252,11 +263,11 @@ def test_starting_a_story_where_nobody_can_be_in_one(world: World):
 
 
 def test_the_same_button_twice(world: World):
-    """The second one waits for its turn, and then finds that the person is taken"""
+    """The second one begins with something else, so it waits for its turn, and then finds that the person is taken"""
     world.config.world_stories_at_once = 0
     world.day(10)
     first = world.stories.start_story(WORLD_ID, world.person(ANNA))
-    second = world.stories.start_story(WORLD_ID, world.person(ANNA))
+    second = world.stories.start_story(WORLD_ID, world.person(ANNA), idea="An idea")
     world.work()
     assert not first.has_failed and second.has_failed and "already in a story" in second.message
     assert len(world.all) == 1

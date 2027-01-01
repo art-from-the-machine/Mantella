@@ -20,7 +20,7 @@ TALKED = "talked"
 NOT_COME = "not come" # The days are over
 SKIPPED = "skipped" # Go On Without Me, or a button that writes the next step
 PERSON_GONE = "person gone"
-NOT_POSSIBLE = "not possible" # Conversation summaries were turned off, or the add-on in the game is an older one now
+NOT_POSSIBLE = "not possible" # The add-on in the game is an older one now
 MEETING_INSTEAD = "meeting instead" # One of them has agreed on a meeting with the action MeetAt since then
 TRAVELS = "travels with the player" # The days are over, or a button was pressed, and everybody who waited is with the player anyway
 MISSED = (NOT_COME, SKIPPED)
@@ -151,11 +151,12 @@ class Waiter:
     reason: str = "" # '' if the answer gave none
     is_missing: bool = False # The game can't bring them to the place
     was_with_player: bool = False # They traveled with the player when the waiting began or ended, so they did not wait in vain
+    has_talked: bool = False # They have talked to the player, which ended the waiting for everybody
 
     @staticmethod
     def from_dict(data: dict[str, Any]) -> "Waiter":
         return Waiter(PersonRef.from_dict(data.get("person", {})), str(data.get("reason", "")), bool(data.get("is_missing", False)),
-                      bool(data.get("was_with_player", False)))
+                      bool(data.get("was_with_player", False)), bool(data.get("has_talked", False)))
 
 
 @dataclass

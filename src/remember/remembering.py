@@ -72,6 +72,10 @@ class Remembering(ABC):
         """
         pass
 
+    def who_talked_long_enough(self, messages: message_thread, npcs_in_conversation: Characters) -> set[str]:
+        """The names of the NPCs for whom the conversation is long enough for a summary, whether or not one is written"""
+        return set()
+
     def share_conversation(self, messages: message_thread, npcs_in_conversation: Characters, world_id: str, pending_shares: list[tuple[str, str, str]],
                            saved_summaries: dict[str, str], conversation_start_ts: int | None = None, was_directed: bool = False,
                            day_stamp: str | None = None):

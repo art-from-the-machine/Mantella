@@ -132,8 +132,9 @@ def test_a_failed_start_says_why(quiet: EventWorld):
 
 
 def test_the_same_button_twice(quiet: EventWorld):
-    """The second one waits for its turn, and then finds that the person is taken"""
-    first, second = (quiet.world_events.start_event(WORLD_ID, quiet.person(ANNA)) for _ in range(2))
+    """A double click is refused at once. One that begins with something else waits for its turn, and then finds that the person is taken"""
+    first, again, second = (quiet.world_events.start_event(WORLD_ID, quiet.person(ANNA), idea=idea) for idea in ("", "", "An idea"))
+    assert again.has_failed and again.message.startswith("An event that begins with exactly this is being written already") and not second.is_done
     quiet.work()
     assert not first.has_failed and second.has_failed and "already in an event on this day" in second.message
     assert len(quiet.all) == 1

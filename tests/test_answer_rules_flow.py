@@ -78,7 +78,7 @@ NOT_ANSWERED_YOU, EVERYONE_LEFT, NOBODY_LEFT = AtReplyLimitEnum.NOT_ANSWERED_YOU
 
 
 def talk(config: ConfigLoader, kind: str, must=(MUST_YOU,), after_you=NEXT, after_npc=NEXT, at_limit=NOT_ANSWERED_YOU, between=1, rounds=1):
-    """Sets the talk settings of a kind and turns its "Use its own settings" on. Kind "" sets the shared set (All Conversations)"""
+    """Sets the talk settings of a kind and turns its "Use its own settings" on. Kind "" sets the shared set (Global Settings)"""
     if kind:
         setattr(config, use_own_key(kind), True)
     setattr(config, talk_key(kind, WHO_MUST_SPEAK), frozenset(must))
@@ -404,7 +404,7 @@ def test_nearby_and_random_events_use_their_own_settings(game: FakeGame, model: 
 
 
 def test_an_event_during_a_shout_with_its_own_settings_uses_the_shared_set(game: FakeGame, model: FakeModel, default_config: ConfigLoader):
-    """The event's switch is off, so it follows All Conversations, not the Shout's own settings"""
+    """The event's switch is off, so it follows Global Settings, not the Shout's own settings"""
     old_option(default_config, "shout", GAME_MASTER_PICKS)
     old_option(default_config, "", OTHERS_CAN_RESPOND)
     start(game, "shout", HULDA, MIKAEL, SAADIA)

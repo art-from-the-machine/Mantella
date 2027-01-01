@@ -379,8 +379,18 @@ class World:
         for feature in self.features:
             feature.conversation_ended([self.in_game(name).name for name in names])
 
+    def talk_without_summary(self, *names: str, at: str = "") -> list[str]:
+        """A conversation that is long enough, with conversation summaries turned off. Returns what it was told about the people in it"""
+        self.talk_to(*names)
+        events = self.tell(*names, at=at)
+        self.time += 1000 # The game says just before it, or during it, that a meeting was kept
+        for feature in self.features:
+            feature.conversation_ended([self.in_game(name).name for name in names])
+        self.work()
+        return events
+
     def short_talk(self, *names: str, at: str = "") -> list[str]:
-        """A conversation that is too short to be remembered. Returns what it was told about the people in it"""
+        """A conversation that is too short to count. Returns what it was told about the people in it"""
         self.talk_to(*names)
         events = self.tell(*names, at=at)
         for feature in self.features:

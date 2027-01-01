@@ -172,10 +172,10 @@ You need a strong graphics card, because Skyrim and the AI share its memory. Wit
 
 1. Install a program that runs AI models on your PC, and start it with a model loaded. Start it before Skyrim each time.
 2. When you load the model, set its context size (how much text it reads at once) to at least 8192. Mantella's requests are long: the NPC's bio, what they remember and the conversation so far.
-3. On the settings page, open the **Large Language Model** tab. Set **Single NPC LLM Service**, **Multi-NPC & Radiant LLM Service** and **Summary LLM Service** to your program, as in the table below. Summaries are what NPCs remember after a talk.
-4. In each of their **Model** boxes, pick the model you loaded. LM Studio, Ollama and llama.cpp list their models once you've added them (see below). KoboldCpp and textgenwebui don't: type the model's name as your program shows it.
-5. The Game Master, which picks who speaks in group conversations, Shout, NPC Events and NPC Initiative, uses OpenRouter out of the box. To run it on your PC too, turn off **Use Decision Model for Game Master**, set **Game Master LLM Service** to your program and type your model in **Game Master Model**.
-6. Open **Advanced** at the bottom of the tab. Set **Single NPC Custom Token Count**, **Multi-NPC & Radiant Custom Token Count**, **Summary Custom Token Count** and **Game Master Custom Token Count** to the context size you loaded, for example 8192. Mantella can't tell a local model's size and uses 64000 otherwise, far more than a model on your PC can read, so long conversations go wrong or fail.
+3. On the settings page, open the **Large Language Model** tab. Under **Basic**, set the **LLM Service** of **Single NPC**, **Multi-NPC & Radiant** and **Summary** to your program, as in the table below. Summaries are what NPCs remember after a talk.
+4. In the **Model** box next to each, pick the model you loaded. LM Studio, Ollama and llama.cpp list their models once you've added them (see below). KoboldCpp and textgenwebui don't: type the model's name as your program shows it.
+5. The Game Master, which picks who speaks in group conversations, Shout, NPC Events and NPC Initiative, uses OpenRouter out of the box. To run it on your PC too, turn off **Use Decision Model for Game Master**, then set the **LLM Service** and the **Model** of **Game Master** the same way.
+6. Click **⚙** at the end of the **Single NPC**, **Multi-NPC & Radiant**, **Summary** and **Game Master** lines, and set each one's **Custom Token Count** to the context size you loaded, for example 8192. Mantella can't tell a local model's size and uses 64000 otherwise, far more than a model on your PC can read, so long conversations go wrong or fail.
 
 | Program | What to put in the LLM Service box |
 | --- | --- |
@@ -201,9 +201,9 @@ The service has to say "OpenAI-compatible" in its guide. From its site you need 
 Then, on the settings page:
 
 1. **Save the service.** **Game** tab → **Your LLM services**. Type a **Name** (for example `DeepSeek`), the **Address** and the **Key**, then press **Add service**. Mantella asks the service which models it has and says what it answered. "Refused the key" or "Nothing answered" means the key or the address is wrong.
-2. **Pick it.** On the **Large Language Model** tab, every box named **… LLM Service** now lists it by name. Pick it in each one you want to switch. Switch as many as you like: the rest keep using OpenRouter.
-3. **Pick the model.** The **Model** box under each one you switched lists the service's models. If the service doesn't list them, type the model's name exactly as the service's guide writes it. Mantella keeps it under **Your models**, so it's listed next time.
-4. **Say how much the model can read.** Open **Advanced** at the bottom of the tab. For each one you switched, set its **Custom Token Count** to the "context length" in the service's guide. Mantella uses 64000 otherwise: if the model reads less, long conversations fail.
+2. **Pick it.** On the **Large Language Model** tab, every **LLM Service** box now lists it by name. Pick it in each one you want to switch. Switch as many as you like: the rest keep using OpenRouter.
+3. **Pick the model.** The **Model** box next to each one you switched lists the service's models. If the service doesn't list them, type the model's name exactly as the service's guide writes it. Mantella keeps it under **Your models**, so it's listed next time.
+4. **Say how much the model can read.** For each one you switched, click **⚙** at the end of its line and set its **Custom Token Count** to the "context length" in the service's guide. Mantella uses 64000 otherwise: if the model reads less, long conversations fail.
 
 **Example:** NPCs talk with DeepSeek, and summaries stay on OpenRouter's free models.
 
@@ -798,7 +798,7 @@ After each talk, the AI writes a short summary, and the NPC keeps it as a memory
 - [Personal Reflection](https://github.com/dreaminalife/Mantella/blob/main/FEATURES_README.md#personal-reflection): how they see you, from your first meeting to today, so a relationship can grow.
 - [Turn Thoughts](https://github.com/dreaminalife/Mantella/blob/main/FEATURES_README.md#turn-thoughts): a silent thought after every line, so NPCs follow through on their plans instead of only reacting.
 - [Save Summary Now](https://github.com/dreaminalife/Mantella/blob/main/FEATURES_README.md#save-summary-now): save the memory now, without ending the talk.
-- [Send Only Bios](https://github.com/dreaminalife/Mantella/blob/main/FEATURES_README.md#send-only-bios): talk without old memories, for testing.
+- [Don't Send Memories](https://github.com/dreaminalife/Mantella/blob/main/FEATURES_README.md#dont-send-memories): talk without old memories, for testing.
 
 ## The instructions sent to the AI
 

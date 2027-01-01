@@ -2,7 +2,7 @@
 import re
 from typing import Any
 
-from src.world_stories.story import DriveText, Story, StoryStep
+from src.world_stories.story import TALKED, DriveText, PersonRef, Story, StoryStep, is_among
 
 NOTHING_YET = "Nothing yet. This is a new story."
 ENDING_SENTENCE = "Nothing is decided in advance. This is the ending, and it must follow from what has happened."
@@ -62,14 +62,38 @@ def step_result_text(number: int, step: StoryStep) -> str:
 
 def steps_text(steps: list[StoryStep], player_name: str) -> str:
     """Everything that has happened. If somebody waited for the player in vain after a step, this follows it. Otherwise the old promise would still
-    be in people's memories, and they would wait again and again. After the last one, since_last_step_text says it"""
+    be in people's memories, and they would wait again and again. After the last one, since_last_step_text says it. Whoever has met the player or
+    talked to them as expected follows every step"""
     texts: list[str] = []
     for number, step in enumerate(steps, start=1):
         text = f"Step {number}, Day {step.day}\nHow it turned out: {step_result_text(number, step)}\nWhat happened: {step.what_happens}"
-        if number < len(steps) and step.missed_waitings:
-            text += f"\nAfterwards: {' '.join(waited_in_vain_text(waiting.names, waiting.where, player_name) for waiting in step.missed_waitings)}"
+        afterwards = [waited_in_vain_text(waiting.names, waiting.where, player_name) for waiting in step.missed_waitings] if number < len(steps) else []
+        afterwards += have_talked_texts(step, player_name)
+        if afterwards:
+            text += f"\nAfterwards: {' '.join(afterwards)}"
         texts.append(text)
     return "\n\n".join(texts)
+
+
+def have_talked_texts(step: StoryStep, player_name: str) -> list[str]:
+    """Who has met the player after waiting for them, and who has talked to them after wanting to. Not what was said: that is in people's memories"""
+    texts: list[str] = []
+    met: list[PersonRef] = []
+    for waiting in step.waitings:
+        if waiting.end is None or waiting.how_it_ended != TALKED:
+            continue
+        there = [waiter.person for waiter in waiting.people if waiter.has_talked] or [waiter.person for waiter in waiting.people] # Not in an older file
+        met += there
+        waited = f"{names_text(waiting.names)} waited for {player_name}{f' {waiting.where}' if waiting.where else ''}"
+        if any(name not in [person.name for person in there] for name in waiting.names): # One of them is enough
+            texts.append(f"{waited}. {names_text([*(person.name for person in there), player_name])} met and talked on Day {waiting.end.day}.")
+        else:
+            texts.append(f"{waited}, and they met and talked on Day {waiting.end.day}.")
+    talked: dict[int, list[str]] = {}
+    for wants in step.wants_to_talk:
+        if wants.talked_day is not None and not is_among(wants.person, met):
+            talked.setdefault(wants.talked_day, []).append(wants.person.name)
+    return texts + [f"{names_text(names)} wanted to talk to {player_name}, and they talked on Day {day}." for day, names in talked.items()]
 
 
 def names_text(names: list[str], most: int | None = None) -> str:

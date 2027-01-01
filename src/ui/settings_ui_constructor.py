@@ -1,3 +1,4 @@
+import itertools
 import json
 import typing
 import gradio as gr
@@ -20,6 +21,7 @@ from src.config.config_value_constraint import ConfigValueConstraintResult
 from src.config.types.config_value import ConfigValue, ConfigValueTag, condition_holds, shown_when_conditions
 from src.config.types.config_value_group import ConfigValueGroup
 from src.config.types.config_value_int import ConfigValueInt
+from src.config.types.model_job import HeadedLines, ModelJob, ModelPart, SettingsLine
 from src.config.types.config_value_visitor import ConfigValueVisitor
 from src.config.definitions.conversation_definitions import (AT_REPLY_LIMIT, EXTRA_ROUNDS, REPLIES_IN_BETWEEN, SHARED, TALK_KINDS, WHO_MUST_SPEAK,
                                                              greyed_choices, talk_key, who_still_speaks_now)
@@ -101,6 +103,13 @@ STRETCHABLE_LISTS = {"heard_lines_menu_only", "heard_lines_ignored_npcs", "heard
                      "world_events_want", "world_events_leave_out"}
 STRETCHABLE_LIST_LINES = 4
 
+# The LLM page, above the lines of a part: what each column is (style.css hides it in a narrow window)
+MODEL_LINES_HEAD = """
+<div class="model-lines-head"><span class="model-line-name"></span><span class="model-line-service">LLM Service</span><span class="model-line-model">Model</span></div>
+"""
+LONGEST_CHOICE_IN_A_SMALL_LIST = 12 # letters. A list on a line with a longer choice gets a wider box
+WHO_STILL_SPEAKS_KEYS = {talk_key(kind, AT_REPLY_LIMIT) for kind in [SHARED] + TALK_KINDS}
+
 # The preview under a prompt (Prompts tab and Prompt Profiles editor): the text sent in a situation, to a model
 PREVIEW_TITLE = "See what the AI gets"
 PREVIEW_SITUATION_LABEL = "Situation"
@@ -150,10 +159,13 @@ class SettingsUIConstructor(ConfigValueVisitor):
         self.__config_loader = config_loader
         self.__prompt_profile_manager: PromptProfileManager | None = None
         self.__page_settings: IPageSettings | None = PageSettings(config_loader) if config_loader is not None else None
-        self.__picked_option_description_ui: dict[str, gr.Markdown] = {} # By identifier: the line under a setting's choices
+        self.__right_now_lines: dict[str, gr.Markdown] = {} # By identifier: the "Right now" line under each "Who still speaks"
         self.__inside_setting: dict[str, Callable[[], None]] = {} # By identifier: draws more inside that setting's box, under its controls
         self.__action_list_defaults: dict[str, Any] = {} # By identifier: the Default button of each Actions list, wired by __link_action_lists
         self.__second_in_row = False # The setting drawn now is the right one of two side by side: its help opens to the left
+        self.__on_a_line = False # The setting drawn now is part of a line (ModelJob): only its control is drawn
+        # The lines' notes, by condition: connected once every setting is drawn (setup_model_dependencies), as their switch can come after them
+        self.__line_notes: dict[tuple[str, ...], list[Any]] = {}
         self.__llm_service_lists = LLMServiceLists() # every LLM Service list: they all offer Your LLM services
         self.__llm_services_ui: LLMServicesUI | None = None # Your LLM services, on the Game page
 
@@ -278,6 +290,8 @@ class SettingsUIConstructor(ConfigValueVisitor):
             }
         }
         
+        self.__show_columns_with_their_switch(self.__line_notes)
+
         for identifier in SERVICE_SETTINGS: # the LLM page's LLM Service lists
             selection = self.__identifier_to_config_value.get(identifier)
             if isinstance(selection, ConfigValueSelection):
@@ -605,9 +619,6 @@ class SettingsUIConstructor(ConfigValueVisitor):
         """Under a dropdown: what the picked option does, updated when another option is picked"""
         descriptions = config_value.option_descriptions
         description_ui = gr.Markdown(descriptions.get(config_value.value, ""), elem_classes="picked-option-description")
-        self.__picked_option_description_ui[config_value.identifier] = description_ui
-        if config_value.identifier in {talk_key(kind, AT_REPLY_LIMIT) for kind in [SHARED] + TALK_KINDS}:
-            return # Also depends on the ticked boxes, so __grey_out_talk_settings updates it
         if hasattr(input_ui, "_id"):
             # Looked up in the browser: no trip to Mantella, so the text doesn't fade or jump while it changes
             input_ui.change(None, input_ui, description_ui, js=f"(picked) => ({json.dumps(descriptions)})[picked] || ''")
@@ -705,6 +716,10 @@ class SettingsUIConstructor(ConfigValueVisitor):
             update_on_change, update_on_submit, update_on_blur,
             additional_buttons
         )
+
+        if self.__on_a_line:
+            self.__create_control_on_a_line(current_setting)
+            return
 
         # Handle row grouping
         if config_value.row_group is not None:
@@ -1746,8 +1761,14 @@ class SettingsUIConstructor(ConfigValueVisitor):
             else:
                 self.__render_group_settings(config_value)
 
-    def __render_group_settings(self, config_value: ConfigValueGroup):
-        if config_value.description:
+    def render_around(self, group: ConfigValueGroup, draw_content: Callable[[], None]) -> None:
+        """A page with its switch at the very top, its description folded below it, and something of its own before its other folded parts:
+        World Stories, with the list of stories"""
+        if not group.is_hidden:
+            self.__render_group_settings(group, draw_content)
+
+    def __render_group_settings(self, config_value: ConfigValueGroup, draw_content: Callable[[], None] | None = None):
+        if config_value.description and draw_content is None:
             gr.Markdown(config_value.description)
         if config_value.identifier == "Game" and self.__config_loader is not None: # Your keys, at the top of the Game page
             render_chat_keys(self.__config_loader)
@@ -1755,40 +1776,26 @@ class SettingsUIConstructor(ConfigValueVisitor):
             self.__llm_services_ui.render()
 
         has_advanced_values = False
-        has_basic_values = False
         regular_settings = []
-        basic_settings = []
         advanced_settings = []
         folded_parts: dict[str, list[ConfigValue]] = {} # e.g. XTTS: its settings, in the order they were added
+        on_lines = {setting.identifier for part in itertools.chain(config_value.model_parts, *config_value.headed_lines.values()) for setting in part.settings}
         for cf in config_value.value:
-            if not cf.is_hidden:
+            if not cf.is_hidden and cf.identifier not in on_lines:
                 if cf.shown_in:
                     folded_parts.setdefault(cf.shown_in, []).append(cf)
                 elif ConfigValueTag.advanced in cf.tags:
                     advanced_settings.append(cf)
                     has_advanced_values = True
-                elif ConfigValueTag.basic in cf.tags:
-                    basic_settings.append(cf)
-                    has_basic_values = True
                 else:
                     regular_settings.append(cf)
 
-        # Render basic settings in an accordion
-        if has_basic_values:
-            with gr.Accordion(label="Basic Settings", open=False):
-                for cf in basic_settings:
-                    cf.accept_visitor(self)
-                
-                # Render any pending row group in basic section
-                if self.__last_row_group is not None:
-                    self.__render_row_group(self.__last_row_group)
-                    self.__last_row_group = None
-                
-                # Render any remaining row groups in basic section
-                for group_id in list(self.__row_groups.keys()):
-                    self.__render_row_group(group_id)
+        for part in config_value.model_parts:
+            if not part.below_settings:
+                self.__render_model_part(part)
 
-        columns_by_switch = self.__render_settings_in_columns(regular_settings)
+        self.__render_headed_lines(config_value.headed_lines.get("", []))
+        columns_by_switch = self.__render_settings_in_columns(regular_settings, config_value.headed_lines)
         if config_value.page and self.__pending_shared_setting is not None:
             # A section of a page (e.g. the Conversation page): its last setting stays in it, instead of sharing a row with the next section's first
             self.__create_single_setting(self.__pending_shared_setting)
@@ -1804,16 +1811,179 @@ class SettingsUIConstructor(ConfigValueVisitor):
         # Render any remaining row groups (shouldn't happen but just in case)
         for group_id in list(self.__row_groups.keys()):
             self.__render_row_group(group_id)
-        
+
+        if draw_content is not None:
+            self.__finish_rows()
+            if config_value.description:
+                with gr.Accordion("What it does", open=False, elem_classes="help-fold"):
+                    gr.Markdown(config_value.description)
+            draw_content()
+        for part in config_value.model_parts:
+            if part.below_settings:
+                self.__finish_rows() # a setting from above doesn't share a row with this part's first
+                self.__render_model_part(part)
         for name, settings in folded_parts.items():
             self.__render_folded_part(name, settings, config_value.folded_part_intros.get(name))
         self.__link_action_lists(config_value)
         if has_advanced_values:
             self.__render_folded_part("Advanced", advanced_settings)
 
-    def __render_settings_in_columns(self, settings: list[ConfigValue]) -> dict[tuple[str, ...], list[gr.Column]]:
+    def __render_model_part(self, part: ModelPart) -> None:
+        """A part of the LLM page that starts folded: a line for each job, then lines of other settings"""
+        with gr.Accordion(label=part.name, open=False):
+            with gr.Column(elem_classes="model-lines"):
+                if part.jobs:
+                    gr.HTML(MODEL_LINES_HEAD)
+                for job in part.jobs:
+                    self.__render_model_job(job)
+                for line in part.lines:
+                    self.__render_settings_line(line)
+
+    def __render_headed_lines(self, groups: list[HeadedLines]) -> None:
+        """Lines under small headings, never folded: the talk settings on the Conversation page"""
+        for group in groups:
+            with gr.Column(elem_classes=["model-lines", "headed-lines"]):
+                gr.HTML(f'<h4 class="headed-lines-title">{group.name}</h4>')
+                for line in group.lines:
+                    self.__render_settings_line(line)
+
+    def __render_settings_line(self, line: SettingsLine) -> None:
+        """One line: its name with its switch, then its boxes. While the switch is off, only the name and the switch show. A first box without a
+        label is the one the line's name is about, so the ? behind the name explains it"""
+        first_label, first = line.boxes[0]
+        if line.switch is None and not first_label and not isinstance(first, ConfigValueBool):
+            heading = f'<div class="model-line-heading"><span>{line.name}</span>{self.__box_help(first)}</div>'
+        else:
+            heading = self.__line_heading(line.name, line.switch)
+        with gr.Row(elem_classes="model-line"):
+            with gr.Column(elem_classes="model-line-name", min_width=0):
+                gr.HTML(heading)
+                if line.switch is not None:
+                    self.__draw_on_a_line(line.switch)
+            conditions = (line.switch.identifier,) if line.switch is not None else ()
+            with gr.Column(elem_classes="model-line-right", min_width=0, visible=all(self.__condition_holds_now(c) for c in conditions)) as right:
+                self.__render_small_boxes(line.boxes, line.stacked)
+            if conditions:
+                self.__show_columns_with_their_switch({conditions: [right]})
+
+    def __render_small_boxes(self, boxes: tuple[tuple[str, ConfigValue], ...], stacked: bool = False) -> None:
+        """Settings on a line, each with its label and its own ? in front of a box no wider than it needs. A tick box without a
+        label shows its own name, and has the ? behind it. Another box without a label has them in the line's name (__render_settings_line). A text
+        (an LLM Pool) takes the whole width, under its label"""
+        with gr.Row(elem_classes=["model-line-small", "model-line-stacked"] if stacked else "model-line-small"):
+            for label, setting in boxes:
+                is_tick = isinstance(setting, ConfigValueBool)
+                kind = self.__box_kind(setting)
+                with gr.Column(elem_classes=["model-line-box", f"model-line-{kind}"], min_width=0):
+                    if is_tick:
+                        self.__draw_on_a_line(setting)
+                        if label:
+                            self.__config_value_to_ui_element[setting].label = label
+                        gr.HTML(self.__box_help(setting))
+                    else:
+                        if label:
+                            gr.HTML(f'<div class="model-line-label"><span>{label}</span>{self.__box_help(setting)}</div>')
+                        self.__draw_on_a_line(setting)
+
+    def __box_help(self, setting: ConfigValue) -> str:
+        """The ? of one setting on a line. It says the default, as there is no Default button"""
+        default = setting.default_value
+        if isinstance(setting, ConfigValueBool):
+            default = "On" if default else "Off"
+        elif isinstance(setting, ConfigValueMultiSelection):
+            default = ", ".join(default)
+        elif isinstance(setting, ConfigValueSelection):
+            default = setting.option_labels.get(default, default)
+        return self.__line_help(setting.name, [(setting.name, f"{setting.description}\nDefault: {'empty' if default == '' else default}")])
+
+    @staticmethod
+    def __box_kind(setting: ConfigValue) -> str:
+        """How wide style.css makes the setting's box on a line"""
+        if isinstance(setting, ConfigValueBool):
+            return "tick"
+        if ConfigValueTag.tick_boxes in setting.tags or ConfigValueTag.radio_buttons in setting.tags:
+            return "choices"
+        if isinstance(setting, ConfigValueSelection):
+            return "list" if max(map(len, setting.options)) <= LONGEST_CHOICE_IN_A_SMALL_LIST else "wide-list"
+        return "text" if isinstance(setting, ConfigValueString) else "number"
+
+    def __render_model_job(self, job: ModelJob) -> None:
+        """One line: the job's name with its switch, then its service and its model side by side. The gear button opens its parameters and
+        token count under them. While the switch says the job has no model of its own, these are hidden. Its small boxes always show"""
+        with gr.Row(elem_classes="model-line"):
+            with gr.Column(elem_classes="model-line-name", min_width=0):
+                gr.HTML(self.__line_heading(job.name, job.switch, job.service, job.model))
+                if job.switch is not None:
+                    self.__draw_on_a_line(job.switch)
+                if job.note_when is not None:
+                    note = gr.Markdown(job.note, visible=self.__condition_holds_now(job.note_when), elem_classes="model-line-note")
+                    self.__line_notes.setdefault((job.note_when,), []).append(note)
+            conditions = shown_when_conditions(job.shown_when)
+            with gr.Column(elem_classes="model-line-right", min_width=0):
+                with gr.Column(elem_classes="model-line-boxes", min_width=0, visible=all(self.__condition_holds_now(c) for c in conditions)) as boxes:
+                    with gr.Row(elem_classes="model-line-controls"):
+                        with gr.Column(elem_classes="model-line-service", min_width=0):
+                            self.__draw_on_a_line(job.service)
+                        with gr.Column(elem_classes="model-line-model", min_width=0):
+                            self.__draw_on_a_line(job.model) # after its service: the list of models depends on it
+                        details_button = gr.Button("⚙", size="sm", elem_classes="model-line-gear") if job.details else None
+                    if details_button is not None:
+                        details_open = gr.State(False)
+                        with gr.Column(visible=False) as details:
+                            self.__render_settings(list(job.details))
+                        details_button.click(open_or_close, details_open, [details_open, details], show_progress="hidden")
+                if job.boxes:
+                    self.__render_small_boxes(job.boxes)
+            if conditions:
+                self.__show_columns_with_their_switch({conditions: [boxes]})
+
+    def __line_heading(self, name: str, *settings: ConfigValue | None) -> str:
+        """The line's name with one ? that explains these settings: its switch, its service and its model. No ? when there are none"""
+        explained = [(setting.name, setting.description) for setting in settings if setting is not None]
+        return f'<div class="model-line-heading"><span>{name}</span>{self.__line_help(name, explained) if explained else ""}</div>'
+
+    @staticmethod
+    def __line_help(name: str, explained: list[tuple[str, str]]) -> str:
+        """A ? on a line. *explained*: (name, description) of each setting it is for"""
+        help_text = "".join(f"<p><b>{setting}</b><br>{(description or '').strip().replace(chr(10), '<br>')}</p>" for setting, description in explained)
+        return f"""
+        <div class="tooltip-container" role="tooltip" aria-label="{name} help">
+            <span class="tooltip-icon" tabindex="0">?</span>
+            <div class="tooltip-content-left">{help_text}</div>
+        </div>
+        """
+
+    def __draw_on_a_line(self, config_value: ConfigValue) -> None:
+        """Draws only the setting's control, without its box, name and help: the line it is on has those"""
+        self.__on_a_line = True
+        try:
+            config_value.accept_visitor(self)
+        finally:
+            self.__on_a_line = False
+
+    def __create_control_on_a_line(self, setting: SettingConfig) -> None:
+        """The control and its own buttons (Update). No Default button"""
+        config_value = setting.config_value
+        with gr.Row(equal_height=True, elem_classes="setting-controls"):
+            input_ui = setting.create_input(config_value)
+            if setting.additional_buttons:
+                input_ui.scale = 999
+                self.__create_buttons(config_value, setting.create_input, input_ui, gr.Markdown(None), setting.additional_buttons)
+        if config_value.identifier in WHO_STILL_SPEAKS_KEYS: # filled in by __grey_out_talk_settings, as it also depends on the ticked boxes
+            self.__right_now_lines[config_value.identifier] = gr.Markdown("", elem_classes="right-now-line")
+        error_message = self.__construct_initial_error_message(config_value)
+        self.__setup_event_handlers(config_value, input_ui, error_message, setting.update_on_change, setting.update_on_submit, setting.update_on_blur)
+        self.__identifier_to_config_value[config_value.identifier] = config_value
+        self.__config_value_to_ui_element[config_value] = input_ui
+
+    def __condition_holds_now(self, condition: str) -> bool:
+        return condition_holds(condition, self.__current_value(condition))
+
+    def __render_settings_in_columns(self, settings: list[ConfigValue],
+                                     headed_lines: dict[str, list[HeadedLines]] | None = None) -> dict[tuple[str, ...], list[gr.Column]]:
         """Settings drawn in order. Those that only show while a switch is on or a list has a choice picked (shown_when) are kept in a column
         of their own, which those settings show and hide. Settings in a row with the same conditions share the column, so two can share a row.
+        A switch's headed lines come right under it, in a column of their own too.
         Returns the columns, for __show_columns_with_their_switch once every setting is drawn"""
         columns_by_switch: dict[tuple[str, ...], list[gr.Column]] = {}
         open_column: gr.Column | None = None
@@ -1829,6 +1999,10 @@ class SettingsUIConstructor(ConfigValueVisitor):
                     columns_by_switch.setdefault(shown_when, []).append(open_column)
             cf.accept_visitor(self)
             self.__embed_after_setting(cf)
+            if headed_lines and cf.identifier in headed_lines:
+                with gr.Column(visible=self.__condition_holds_now(cf.identifier)) as lines_column:
+                    self.__render_headed_lines(headed_lines[cf.identifier])
+                columns_by_switch.setdefault((cf.identifier,), []).append(lines_column)
         self.__close_shown_when_column(open_column)
         return columns_by_switch
 
@@ -1978,37 +2152,36 @@ class SettingsUIConstructor(ConfigValueVisitor):
 
     def __render_settings(self, settings: list[ConfigValue]):
         """Settings drawn where the page is now. A setting waiting to share a row, and row groups, stay here.
-        A setting that only shows while another has a value (shown_when) gets a column of its own, as in a section"""
+        Settings that only show while another has a value (shown_when) get a column of their own, as in a section. Those with the same
+        conditions share it, so they can share a row"""
         columns_by_switch: dict[tuple[str, ...], list[gr.Column]] = {}
-        for cf in settings:
-            conditions = shown_when_conditions(cf.shown_when)
+        for conditions, together in itertools.groupby(settings, key=lambda cf: shown_when_conditions(cf.shown_when)):
             column = None
             if conditions:
-                if self.__pending_shared_setting is not None:
-                    self.__create_single_setting(self.__pending_shared_setting)
-                    self.__pending_shared_setting = None
-                column = gr.Column(visible=all(condition_holds(c, self.__current_value(c)) for c in conditions))
+                self.__finish_rows() # the settings above don't belong in the column
+                column = gr.Column(visible=all(self.__condition_holds_now(c) for c in conditions))
                 column.__enter__()
                 columns_by_switch.setdefault(conditions, []).append(column)
-            cf.accept_visitor(self)
+            for cf in together:
+                cf.accept_visitor(self)
             self.__close_shown_when_column(column)
+        self.__finish_rows()
+        self.__show_columns_with_their_switch(columns_by_switch)
+
+    def __finish_rows(self) -> None:
+        """Draws the settings that still wait for others to share their row with, where the page is now"""
         if self.__pending_shared_setting is not None:
             self.__create_single_setting(self.__pending_shared_setting)
             self.__pending_shared_setting = None
-        self.__show_columns_with_their_switch(columns_by_switch)
-        if self.__last_row_group is not None:
-            self.__render_row_group(self.__last_row_group)
-            self.__last_row_group = None
+        self.__last_row_group = None
         for group_id in list(self.__row_groups.keys()):
             self.__render_row_group(group_id)
 
     def __close_shown_when_column(self, column: gr.Column | None):
-        """Ends a column of settings that only show while a switch is on. Its last setting stays in it"""
+        """Ends a column of settings that only show while a switch is on. Its last settings stay in it"""
         if column is None:
             return
-        if self.__pending_shared_setting is not None:
-            self.__create_single_setting(self.__pending_shared_setting)
-            self.__pending_shared_setting = None
+        self.__finish_rows()
         column.__exit__(None, None, None)
 
     def __embed_after_setting(self, config_value: ConfigValue) -> None:
@@ -2041,7 +2214,7 @@ class SettingsUIConstructor(ConfigValueVisitor):
                 setting = None
         return setting
 
-    def __show_columns_with_their_switch(self, columns_by_switch: dict[tuple[str, ...], list[gr.Column]]):
+    def __show_columns_with_their_switch(self, columns_by_switch: dict[tuple[str, ...], list[Any]]):
         """Shows the settings that depend on switches and lists while every condition holds, and hides them otherwise"""
         for conditions, columns in columns_by_switch.items():
             components = []
@@ -2117,12 +2290,11 @@ class SettingsUIConstructor(ConfigValueVisitor):
             root = gr.context.Context.root_block
             if root is not None:
                 root.load(talk_greying, [must_speak_ui, at_limit_ui, rounds_ui], outputs, show_progress="hidden")
-            # The line under "who still speaks": what the picked choice does, and who that is with the boxes ticked now
-            line_ui = self.__picked_option_description_ui.get(keys[1])
-            at_limit_value = self.__identifier_to_config_value.get(keys[1])
-            if line_ui is not None and isinstance(at_limit_value, ConfigValueSelection):
-                def describe(must_speak: list[str] | None, picked: str | None, kind=kind, descriptions=at_limit_value.option_descriptions) -> str:
-                    return picked_choice_line(kind, descriptions, must_speak, picked)
+            # The line under "who still speaks": who that is with the boxes ticked now
+            line_ui = self.__right_now_lines.get(keys[1])
+            if line_ui is not None:
+                def describe(must_speak: list[str] | None, picked: str | None, kind=kind) -> str:
+                    return who_still_speaks_now(kind, list(must_speak or []), picked or "")
                 for trigger in (must_speak_ui.change, at_limit_ui.change) + ((root.load,) if root is not None else ()):
                     trigger(describe, [must_speak_ui, at_limit_ui], line_ui, show_progress="hidden")
 
@@ -2221,7 +2393,7 @@ class SettingsUIConstructor(ConfigValueVisitor):
                     value=config_value.value,
                     show_label=False,
                     container=False,
-                    lines=8,  # Start with 8 lines for JSON pool input
+                    lines=6 if self.__on_a_line else 8,  # the example below takes 6
                     max_lines=15,  # Allow up to 15 lines
                     elem_classes="multiline-textbox",
                     placeholder=f"Enter JSON array for {pool_kind}{pool_type} LLM pool...\nExample:\n[\n  {{\"service\": \"OpenRouter\", \"model\": \"deepseek/deepseek-chat\"}},\n  {{\"service\": \"OpenAI\", \"model\": \"gpt-4o-mini\"}}\n]"
@@ -2688,10 +2860,9 @@ class SettingsUIConstructor(ConfigValueVisitor):
 
 
 
-def picked_choice_line(kind: str, descriptions: dict[str, str], must_speak: list[str] | None, picked: str | None) -> str:
-    """The line under "who still speaks": what the picked choice does, then who still gets a turn with the boxes ticked now"""
-    right_now = who_still_speaks_now(kind, list(must_speak or []), picked or "")
-    return "\n\n".join(part for part in (descriptions.get(picked or "", ""), right_now) if part)
+def open_or_close(is_open: bool) -> tuple[bool, Any]:
+    """The gear button of a line on the LLM page: opens its parameters and token count, or closes them again"""
+    return not is_open, gr.update(visible=not is_open)
 
 
 def talk_greying(must_speak: list[str] | None, at_reply_limit: str | None, extra_rounds: float | None) -> list[Any]:

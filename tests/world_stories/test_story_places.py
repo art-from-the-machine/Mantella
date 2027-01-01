@@ -182,12 +182,11 @@ def test_a_list_that_cannot_be_read_ends_the_waiting():
     assert not places.are_known
 
 
-@pytest.mark.parametrize("why", ["", "World Stories is off", "nobody would remember a talk", "an older add-on"])
+@pytest.mark.parametrize("why", ["", "World Stories is off", "an older add-on"])
 def test_the_list_is_also_asked_for_because_of_stories(manager: GameStateManager, default_config, models, why):  # noqa: F811
     """MeetAt isn't ticked anywhere"""
     if why != "World Stories is off":
         turn_on(default_config)
-    default_config.world_stories_talks_are_remembered = why != "nobody would remember a talk"
     message = day_message(**{} if why == "an older add-on" else {**CAN_MEET, comm_consts.KEY_WORLDSTORIES_CANCOMEANDWAIT: True})
     assert manager.world_stories_day(message)[comm_consts.KEY_WORLDSTORIES_ASKPLACES] is (not why)
 

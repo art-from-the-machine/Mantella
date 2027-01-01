@@ -10,7 +10,7 @@ from typing import Callable, Iterable
 from src.logs.log_topic import LogTopic
 from src.logs.topic_logger import get_topic_logger
 from src.world_stories.current_conversation import is_person_in_game
-from src.world_stories.story import MISSED, TALKED, TRAVELS, MemoryEntry, PersonRef, Story, StoryStep, Waiter, WaitsForPlayer, clean_name
+from src.world_stories.story import MISSED, TALKED, TRAVELS, Meeting, MemoryEntry, PersonRef, Story, StoryStep, Waiter, WaitsForPlayer, clean_name
 from src.world_stories.story_context import StoryContext
 from src.world_stories.story_keeper import StoryKeeper
 from src.world_stories.story_people import Problem, StoryPeople
@@ -20,6 +20,7 @@ from src.world_stories.story_texts import names_text
 log = get_topic_logger(LogTopic.WORLD_STORIES)
 
 NOT_THERE = (Problem.DEAD, Problem.NOT_IN_GAME)
+LONGEST_START = 120 # Seconds in real time from the end of a meeting in the game until Mantella hears of the conversation. It can wait for a summary
 
 
 def is_still_there(person: PersonRef, people: StoryPeople) -> bool:
@@ -137,7 +138,7 @@ def memory_event(name: str, memory: str) -> str:
 
 @dataclass(frozen=True)
 class Told:
-    """What the running conversation was told about somebody in it, and what is over if they remember the conversation"""
+    """What the running conversation was told about somebody in it, and what is over once they have really talked"""
     store: StoryStore
     name: str # What the game calls them, for comparing
     person: PersonRef
@@ -158,11 +159,27 @@ class PlayerTalks:
         self.__lock = threading.Lock()
         self.__told: list[Told] = []
         self.__looked_at: set[PersonRef] = set() # Their stories stay as they are during the conversation, so looking once is enough
+        self.__kept: list[tuple[Meeting, float]] = [] # Meetings that have ended in the game without the player missing them, and when, in real time
 
     def forget(self) -> None:
-        """Another conversation begins, or the one before is not part of the loaded save"""
+        """Another conversation begins. The game says that a meeting was kept while it gets the start of the conversation ready, so mostly just before
+        Mantella hears of it. What ended longer ago has nothing to do with this conversation"""
         with self.__lock:
             self.__told, self.__looked_at = [], set()
+            now = self.__get_context().clock()
+            self.__kept = [(meeting, at) for meeting, at in self.__kept if now - at <= LONGEST_START]
+
+    def save_was_loaded(self) -> None:
+        """No meeting has been kept yet in this save. A conversation from before it can still be open here, and ends when the next one starts"""
+        with self.__lock:
+            self.__kept = []
+
+    def meetings_changed(self, before: list[Meeting], now: list[Meeting]) -> None:
+        """The game ends a meeting as soon as the two talk at the place and time they have agreed on. An ordinary talk before that doesn't end it"""
+        with self.__lock:
+            at = self.__get_context().clock()
+            self.__kept += [(meeting, at) for meeting in before if not meeting.was_missed
+                            and not any(other.person == meeting.person for other in now)] # Otherwise, they missed it, or have agreed on another one instead
 
     def tell(self, store: StoryStore, in_conversation: Iterable[PersonRef], place_here: str = "") -> list[str]:
         """What the conversation has to know about the people in it. Each of them is only told about once
@@ -233,18 +250,39 @@ class PlayerTalks:
 
     # --- Afterwards ---
 
-    def conversation_ended(self, remembered_by: Iterable[str]) -> None:
-        """Whoever remembers the conversation has talked to the player. After one that was too short to be remembered, nothing has changed
+    def conversation_ended(self, store: StoryStore | None, talked_with: Iterable[str]) -> None:
+        """Whoever wanted to talk to the player or waited for them has done so, whether or not a summary was saved. After a conversation that was too
+        short for one, nothing has changed
 
         Args:
-            remembered_by: for whom a summary of it was saved, as the game names them
+            store: of the playthrough. None if there is none yet
+            talked_with: who was in it for long enough, as the game names them
         """
-        names = {clean_name(name) for name in remembered_by}
+        names = {clean_name(name) for name in talked_with}
         with self.__lock:
             all_told, self.__told = self.__told, []
+            kept = [meeting for meeting, _ in self.__kept if clean_name(meeting.person.name) in names]
+            self.__kept = [(meeting, at) for meeting, at in self.__kept if meeting not in kept] # The others can be about a conversation that is just starting
         for told in all_told:
             if told.name in names:
                 self.__have_talked(told)
+        if store and kept:
+            self.__have_met(store, kept)
+
+    def __have_met(self, store: StoryStore, kept: list[Meeting]) -> None:
+        """At the place and time they had agreed on. The game takes care of these meetings, so nobody waits here any more"""
+        with store.changing() as record:
+            # One for a later day was called off. Only asked now, as the game says what day it is a few minutes after midnight
+            kept = [meeting for meeting in kept if meeting.day is None or meeting.day <= (record.current_day or 0)]
+            for story in list(record.stories):
+                if story not in record.stories or story.is_over(): # Deleted with an earlier one, or nothing is written about it any more
+                    continue
+                for place in dict.fromkeys(meeting.place for meeting in kept):
+                    met = [Waiter(person, meeting.reason) for meeting in kept if meeting.place == place for person in story.people() if record.is_meeting_of(person, meeting)]
+                    if met:
+                        self.__keeper.has_talked(record, story)
+                        record.note_meeting(story, met, place, TALKED)
+                        log.info(f"{names_text([waiter.person.name for waiter in met])} met {record.player_name} at {place}, as agreed. This counts for {story.title}")
 
     def __have_talked(self, told: Told) -> None:
         context = self.__get_context()
@@ -253,6 +291,7 @@ class PlayerTalks:
             step = story.steps[told.step - 1] if story and len(story.steps) >= told.step else None
             if story is None or step is None or step.is_waiting or step.what_happens != told.what_happened:
                 return # It was deleted or written again meanwhile, or an older save was loaded in which it hasn't happened yet
+            self.__keeper.has_talked(record, story)
             if told.ends_wish:
                 self.__end_wish(record, story, step, told.person)
             newest = story.step_about_player()
@@ -260,6 +299,11 @@ class PlayerTalks:
             for waiting in ended:
                 # On the day of the next step, Mantella asks again: they may have agreed on something else
                 record.end_waiting(story, waiting, TALKED, context.dice.days_until_next(context.settings.shortest, context.settings.longest))
+            if told.ends_waiting: # The first one in the conversation has ended it for everybody
+                for waiting in step.waitings:
+                    if waiting.end and waiting.how_it_ended == TALKED and waiting.end.day == record.current_day:
+                        for waiter in waiting.people:
+                            waiter.has_talked = waiter.has_talked or waiter.person.is_same(told.person)
 
     @staticmethod
     def __end_wish(record: Record, story: Story, step: StoryStep, person: PersonRef) -> None:

@@ -18,7 +18,7 @@ from src.logs.topic_logger import get_topic_logger
 from src.quest_tags.history import write_json
 from src.world_stories.current_conversation import is_person_in_game
 from src.world_stories.names_in_game import NamesInGame
-from src.world_stories.story import (NOT_COME, WRITTEN, Meeting, MemoryEntry, PersonRef, Story, StoryStep, Waiter, WaitingEnd, WaitsForPlayer,
+from src.world_stories.story import (TALKED, WRITTEN, Meeting, MemoryEntry, PersonRef, Story, StoryStep, Waiter, WaitingEnd, WaitsForPlayer,
                                      is_among)
 from src.world_stories.story_mark import MARK_RE
 from src.world_stories.story_people import Answer
@@ -225,18 +225,24 @@ class Record(WorldRecord):
         waiting.end = None
         number = step.memory_number()
         waiting.end = WaitingEnd(self.current_day or 0, how, number=number)
+        for waiter in waiting.people:
+            waiter.has_talked = waiting.is_meeting and how == TALKED # Otherwise, PlayerTalks notes it for each of them
         if waiting.was_missed:
             waiting.end.memories = [MemoryEntry(waiter.person, waited_in_vain_text([waiter.person.name], waiting.where, self.player_name))
                                     for waiter in waiting.people if waiter.person.name in waiting.names]
 
-    def note_missed_meeting(self, story: Story, waiters: list[Waiter], place: str) -> None:
-        """Some of the people in a story have waited for the player in vain, as agreed on with MeetAt"""
+    def note_meeting(self, story: Story, waiters: list[Waiter], place: str, how: str) -> None:
+        """A meeting of the player with some of the people in a story is over, which the game took care of
+
+        Args:
+            how: TALKED, or NOT_COME if they have waited in vain
+        """
         newest = story.step_about_player()
         if newest is None:
             return
         step = newest[1]
         waiting = WaitsForPlayer(waiters, self.current_day or 0, place, is_meeting=True, round=max(1, step.last_round))
-        self.__end(step, waiting, NOT_COME)
+        self.__end(step, waiting, how)
         step.waitings.append(waiting)
         story.version += 1
 

@@ -27,7 +27,7 @@ def test_the_conversation_tab_shows_the_live_editor_and_the_settings_below_it(de
     blocks = ui.create_main_block()
     tabs = [component.label for component in blocks.blocks.values() if isinstance(component, gr.Tab)]
     assert "Conversation" in tabs and "Live Conversation" not in tabs
-    assert not {"All Conversations", "Group Conversation", "Shout", "Director Mode", "NPC Initiative", "Conversation Event", "Nearby Event", "Random Event", "Watched NPC Event"} & set(tabs)
+    assert not {"Global Settings", "Group Conversation", "Shout", "Director Mode", "NPC Initiative", "Conversation Event", "Nearby Event", "Random Event", "Watched NPC Event"} & set(tabs)
 
     shown = ui._StartUI__constructor._SettingsUIConstructor__config_value_to_ui_element
     tab_by_identifier = {config_value.identifier: tab_of(component) for config_value, component in shown.items()}
@@ -58,7 +58,7 @@ def test_each_conversation_section_is_foldable(default_config: ConfigLoader):
     shown = ui._StartUI__constructor._SettingsUIConstructor__config_value_to_ui_element
     accordions_by_identifier = {config_value.identifier: accordions_of(component) for config_value, component in shown.items()}
     sections = [group for group in default_config.definitions.base_groups if group.page == CONVERSATION_PAGE]
-    assert [group.name for group in sections] == ["All Conversations", "Group Conversation", "Shout", "Director Mode", "NPC Initiative", "Conversation Event", "Nearby Event", "Random Event", "Watched NPC Event", "Actions"]
+    assert [group.name for group in sections] == ["Global Settings", "Group Conversation", "Shout", "Director Mode", "NPC Initiative", "Conversation Event", "Nearby Event", "Random Event", "Watched NPC Event", "Vanilla Dialogues", "Actions"]
     for group in sections:
         for value in group.value:
             # Directly in its section's fold, not in an Advanced one. Actions is the last section, under its heading, not folded,
@@ -105,6 +105,32 @@ def test_the_talk_settings_are_tick_boxes_dropdowns_and_radio_buttons(default_co
     assert isinstance(shown["when_you_talk_to_someone"][1], gr.Dropdown)
     radio = shown["director_who_still_speaks_at_reply_limit"][1]
     assert ("Nobody, you can direct again now", "Nobody, it's your turn now") in radio.choices # Shown in Director Mode's words, saved as everywhere
+
+
+def html_around(component, elem_class: str) -> str:
+    """The texts and help on the line (or in the group of lines) a component is on"""
+    parent = component.parent
+    while elem_class not in (getattr(parent, "elem_classes", None) or []):
+        parent = parent.parent
+    def texts(block) -> list[str]:
+        own = [block.value] if isinstance(block, gr.HTML) else []
+        return own + [text for child in getattr(block, "children", []) for text in texts(child)]
+    return "\n".join(texts(parent))
+
+
+def test_the_talk_settings_are_lines_with_their_help_and_no_default_button(default_config: ConfigLoader):
+    blocks, shown = built_page(default_config)
+    for prefix in ("", "director_", "npc_event_"):
+        for setting in ("who_must_speak", "when_an_npc_talks_to_someone", "who_still_speaks_at_reply_limit", "extra_rounds", "replies_in_between"):
+            value, component = shown[prefix + setting]
+            line = html_around(component, "model-line")
+            assert f"<span>{value.name}</span>" in line and "Default: " in line, value.identifier
+            assert not [handler for handler in blocks.fns if any(target[1] == "click" for target in handler.targets) and component in handler.outputs]
+    assert "Default: Anyone you talk to" in html_around(shown["who_must_speak"][1], "model-line") # Not as a Python list
+    assert "Default: Only people who haven't spoken yet" in html_around(shown["npc_event_who_still_speaks_at_reply_limit"][1], "model-line") # In the scene's words
+    assert ">Who Answers First</h4>" in html_around(shown["when_you_talk_to_someone"][1], "headed-lines")
+    game_master = html_around(shown["game_master_history_message_count"][1], "headed-lines")
+    assert ">Game Master</h4>" in game_master and "<span>Spoken To Threshold</span>" in game_master and "<span>Message Limit</span>" in game_master
 
 
 def test_a_kinds_own_settings_show_only_while_its_switch_is_on(default_config: ConfigLoader):
@@ -190,8 +216,7 @@ def test_the_line_under_who_still_speaks_says_who_that_is_with_the_boxes_ticked_
                                                 "Everyone who still has to speak"], state=SessionState(blocks), request=None))
         line = result["data"][0]
         line = line["value"] if isinstance(line, dict) else line
-        assert line.startswith("Nobody is dropped") # What the choice does
-        assert line.endswith("Right now, with the boxes ticked above: everyone you spoke to who hasn't answered you yet, "
-                             "and everyone an NPC spoke to who hasn't answered that NPC yet.")
-    # Only from Mantella: a lookup in the browser would overwrite the "Right now" part
+        assert line == ("Right now: everyone you spoke to who hasn't answered you yet, "
+                        "and everyone an NPC spoke to who hasn't answered that NPC yet.")
+    # Only from Mantella: a lookup in the browser would overwrite it
     assert not [handler for handler in handlers_of(blocks, radios, "change") if handler.fn is None]

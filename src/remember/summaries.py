@@ -96,7 +96,7 @@ def shape_day_stamps(
 
 
 def day_stamp_switches(config) -> Dict[str, bool]:
-    """Enable In-Game Date in Memory, Include Day Count and Latest Memory Only, as the arguments of shape_day_stamps"""
+    """Enable In-Game Date in Memory, Include Day Count and Date on Latest Memory Only, as the arguments of shape_day_stamps"""
     return {
         "show": getattr(config, "memory_times", False) is True,
         "count_days": getattr(config, "memory_times_count_days", True) is not False,
@@ -357,6 +357,9 @@ def format_character_bios_for_memory(characters, player_name: str, config, *, co
         filtered = apply_bio_section_filter(resolved, character.name, config, enabled=enabled)
         parts.append(f"{character.name}: {filtered}")
     return "\n\n==========\n\n".join(parts)
+
+
+FEWEST_MESSAGES = 5 # A shorter conversation gets no summary
 
 
 class CharacterSummaryParameters:
@@ -712,7 +715,7 @@ class Summaries(Remembering):
                     reflection_summaries = {}
                     for npc_name, npc in characters.items():
                         params = npc_message_threads.get(npc_name)
-                        if params is None or len(params.messages) < 5:
+                        if params is None or len(params.messages) < FEWEST_MESSAGES:
                             log.info(f"Personal reflection not saved for {npc_name}. Not enough dialogue spoken.")
                             continue
                         reflection_characters[npc_name] = npc
@@ -729,6 +732,11 @@ class Summaries(Remembering):
                 log.error(f"Failed to save personal reflections: {e}", exc_info=True)
 
         return saved_summaries
+
+    def who_talked_long_enough(self, messages: message_thread, npcs_in_conversation: Characters) -> set[str]:
+        self.may_add_missing_join_leave_messages(messages, npcs_in_conversation)
+        threads = self.get_threads_for_summarization(messages, self.get_character_lookup_dict(messages, npcs_in_conversation))
+        return {name for name, params in threads.items() if len(params.messages) >= FEWEST_MESSAGES}
 
     @utils.time_it
     def share_conversation(self, messages: message_thread, npcs_in_conversation: Characters, world_id: str, pending_shares: list[tuple[str, str, str]],
@@ -1012,7 +1020,7 @@ class Summaries(Remembering):
         prompt = label_prompt(prompt, self.__config.prompt_profile_manager, "memory_prompt", {"director"} if was_directed else set(), names)
         while True:
             try:
-                if len(npcInfo.messages) >= 5:
+                if len(npcInfo.messages) >= FEWEST_MESSAGES:
                     return self.summarize_conversation(npcInfo.messages.transform_to_dict_representation(npcInfo.messages.get_talk_only()), prompt)
                 else:
                     log.info(f"Conversation summary not saved. Not enough dialogue spoken.")

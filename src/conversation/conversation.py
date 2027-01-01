@@ -133,7 +133,7 @@ class Conversation:
         self.__is_event_picked: bool = False # An event was picked on the Conversation Wheel and its request has not arrived yet. See stop_waiting_for_player
         self.__speech_wait_lock: Lock = Lock() # Keeps the two flags above together, as the event is picked from the thread of another request
         self.__shown_picture: VisionCapture | None = None # Show: taken when the player pressed Show, sent with their next line
-        self.__remembered_by: set[str] = set() # For whom a summary of the conversation, or of a part of it, was saved
+        self.__talked_with: set[str] = set() # For whom the conversation, or a part of it, was long enough for a summary, whether or not one was saved
 
     def update_summary_client(self, summary_client: ClientBase | None, fallback_client: LLMClient, thoughts_client: ClientBase | None, reflection_client: ClientBase | None) -> None:
         """Update the summary, thoughts and reflection LLM clients on the active rememberer, if it supports it."""
@@ -155,9 +155,10 @@ class Conversation:
         return self.__conversation_start_ts
 
     @property
-    def remembered_by(self) -> set[str]:
-        """The names of the NPCs who will remember the conversation: a summary was saved for them. Nobody after one that was too short"""
-        return set(self.__remembered_by)
+    def talked_with(self) -> set[str]:
+        """The names of the NPCs who were in the conversation for long enough for a summary, whether or not one was saved. Nobody after one that was
+        too short"""
+        return set(self.__talked_with)
 
     @property
     def ended_unanswered(self) -> bool:
@@ -1739,10 +1740,10 @@ class Conversation:
         for npc in characters_to_save_for:
             if not npc.is_player_character:
                 characters_object.add_or_update_character(npc)
-        
-        
-       
-        
+
+        talked_with = self.__rememberer.who_talked_long_enough(messages_to_summarize, characters_object)
+        self.__talked_with |= talked_with if isinstance(talked_with, set) else set()
+
         # Only save conversation state (which triggers summary generation) if summaries are enabled,
         # unless explicitly forced (e.g., manual button).
         if force or self.__context.config.conversation_summary_enabled:
@@ -1763,9 +1764,7 @@ class Conversation:
             # Save the log
             if save_log:
                 self.__save_conversation_log_for_characters(characters_to_save_for)
-            saved_summaries = saved_summaries if isinstance(saved_summaries, dict) else {}
-            self.__remembered_by |= {name for name, summary in saved_summaries.items() if summary and summary.strip()}
-            return saved_summaries
+            return saved_summaries if isinstance(saved_summaries, dict) else {}
         return {}
 
     @utils.time_it

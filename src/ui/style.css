@@ -64,6 +64,12 @@
 /* Remove padding from dropdown input */
 .setting-controls .svelte-1sk0pyu input[role="listbox"] {
     padding: 0 !important;
+    text-overflow: ellipsis !important;
+}
+
+/* A long choice (a model with its prices) ends before the arrow, which lies over the box, instead of running under it */
+.setting-controls .wrap-inner:has(input[role="listbox"]):has(.icon-wrap) {
+    padding-right: 44px !important;
 }
 
 [class^="setting-bool-container"] {
@@ -268,9 +274,406 @@
     scrollbar-color: var(--border-color-primary) transparent;
 }
 
-/* World tab, the lists of stories and events: a long tag has no spaces, so it may break anywhere instead of being cut off */
-.mantella-stories-table td {
-    overflow-wrap: anywhere;
+/* World tab: no arrows for sorting. They only sort what the browser shows, so a click on a row would be about the one that was there before */
+.world-page .mantella-quiet-table .sort-button {
+    display: none !important;
+}
+
+/* World tab: the list of stories or events is as high as its rows, and scrolls from the height on that LIST_HEIGHT says
+   (world_stories_page.py). Gradio measures the rows itself, but only guesses while the tab is hidden: the list was too high
+   when the tab was opened for the first time, and then shrank */
+.world-list .table-wrap {
+    height: auto !important;
+}
+.world-list .table-wrap > svelte-virtual-table-viewport > table,
+.world-list .table-wrap table.table {
+    height: auto !important;
+    max-height: 380px;
+}
+
+/* World tab: who needs the player now. With many stories, it scrolls instead of pushing the list of stories down.
+   No display here: Gradio hides it while nobody does */
+.world-for-you {
+    max-height: 220px;
+    overflow-y: auto !important;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-color-primary) transparent;
+}
+.world-small-button { /* As wide as its text, also below something wide */
+    align-self: flex-start;
+    width: auto !important;
+    flex-grow: 0 !important;
+}
+
+/* The buttons that start a story or an event in the Bio Editor and the Tag Editor: next to each other. What they say comes below them,
+   and takes no space until there is something to say */
+.start-buttons {
+    gap: 8px !important;
+    justify-content: flex-start;
+}
+.start-buttons > button { /* As wide as its text, on one line */
+    flex: 0 0 auto !important;
+    padding: 5px 16px;
+    white-space: nowrap;
+}
+.start-message:not(:has(p)) {
+    display: none;
+}
+.start-below-field { /* Close to the field they belong to, and beginning where it begins */
+    padding-left: 12px !important;
+}
+.start-buttons.start-below-field {
+    margin-top: -10px;
+}
+.start-below-field .start-below-field { /* Gradio also gives the class to the text in the block */
+    padding-left: 0 !important;
+}
+
+/* The state at the top: a panel with its fields next to each other, and a strip for anything that needs attention */
+.world-status {
+    display: flex;
+    flex-wrap: wrap;
+    border: 1px solid var(--border-color-primary);
+    border-radius: 8px;
+    background: var(--background-fill-secondary);
+}
+.world-status-field {
+    flex: 0 1 auto;
+    padding: 12px 24px 12px 16px;
+}
+.world-status-field:last-child {
+    flex: 1 1 320px;
+}
+.world-status-field + .world-status-field {
+    border-left: 1px solid var(--border-color-primary);
+}
+.world-status-name {
+    font-size: var(--text-sm);
+    color: var(--body-text-color-subdued);
+}
+.world-status-value {
+    margin: 2px 0;
+    font-size: 1.1em;
+    font-weight: 600;
+}
+.world-status-news { /* A sentence, not a name or a number */
+    margin: 2px 0;
+}
+.world-notice {
+    margin-top: 10px;
+    padding: 10px 14px;
+    border-left: 4px solid var(--color-accent);
+    border-radius: 4px;
+    background: var(--background-fill-secondary);
+}
+.world-notice-warning {
+    border-left-color: #f59e0b;
+    background: rgba(245, 158, 11, 0.12);
+}
+
+/* An open story or event: lines of a readable length. Everything in it is as wide as this, and the text in every panel begins 21px
+   from the edge, so nothing in it sets a width or a side margin of its own */
+.world-open {
+    max-width: 1140px;
+}
+.world-about {
+    padding: 14px 21px !important;
+}
+.world-about > .label-wrap span:first-child { /* Like the heading of a step */
+    font-size: 1.1em;
+    font-weight: 600;
+}
+
+/* The top of an open story or event: a panel with a green edge and the title, then its fields next to each other. The names stand on
+   labels of their own, and so does where it stands. Below, on green strips, is what somebody in it wants from the player */
+.world-header {
+    border: 1px solid var(--border-color-primary);
+    border-left: 4px solid var(--color-accent);
+    border-radius: 8px;
+    padding-top: 12px; /* Not a margin of the title: Gradio takes that away from the first thing in a block */
+    background: var(--block-background-fill);
+}
+.world-header > .world-top {
+    margin: 0 10px 12px 17px;
+}
+.world-header .world-edit {
+    font-size: 1.6em;
+}
+.world-header > .world-ask,
+.world-header > .world-edit-note {
+    margin: 0 17px 12px;
+}
+.world-header-fields {
+    display: flex;
+    flex-wrap: wrap;
+    border-top: 1px solid var(--border-color-primary);
+}
+.world-header-fields .world-status-field {
+    flex: 0 1 auto;
+    padding: 12px 24px 14px 17px;
+}
+.world-header-fields .world-status-value {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 6px;
+    font-size: 1em !important;
+    font-weight: 500 !important;
+}
+.world-name,
+.world-stands {
+    padding: 1px 10px;
+    border-radius: 999px;
+    background: rgba(128, 128, 128, 0.2);
+}
+.world-stands {
+    background: rgba(34, 197, 94, 0.16);
+    color: var(--primary-700) !important;
+}
+.dark .world-stands {
+    color: var(--primary-300) !important;
+}
+.world-call {
+    border-left-color: var(--color-accent);
+    background: rgba(34, 197, 94, 0.1);
+    line-height: 1.6;
+}
+
+.world-list-top {
+    align-items: center !important;
+}
+.world-list-top > :not(button) {
+    flex: 1 1 300px !important;
+}
+
+/* A heading of an open story or event with its buttons at the right. They are grey words until the mouse is on them, so they don't
+   compete with the story. A button asks below its heading before it does anything (EDIT_JS in world_editing.py) */
+.world-top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px 16px;
+}
+.world-do-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-left: auto;
+}
+.world-editing + .world-do-row { /* While the title is in its box */
+    display: none;
+}
+.world-do {
+    padding: 3px 10px;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background: none;
+    color: var(--body-text-color-subdued);
+    font-size: var(--text-sm);
+    line-height: 1.5;
+    cursor: pointer;
+}
+.world-do:hover,
+.world-do:focus-visible,
+.world-do-open {
+    border-color: var(--border-color-primary);
+    background: rgba(128, 128, 128, 0.14);
+    color: var(--body-text-color);
+    outline: none;
+}
+.world-do-add {
+    margin-left: -10px;
+}
+.world-ask,
+.world-new-person {
+    margin: 8px 0 12px;
+    padding: 10px 14px 6px;
+    border: 1px solid var(--border-color-primary);
+    border-radius: 6px;
+    background: rgba(128, 128, 128, 0.1);
+}
+.world-ask {
+    border-left: 4px solid #f59e0b;
+}
+.world-new-person .world-edit-box {
+    margin-bottom: 8px;
+    border-color: var(--border-color-primary);
+}
+.world-new-person input.world-edit-box {
+    max-width: 360px;
+}
+
+/* The steps: a text to read, one below the other, each on a panel of its own. In dark mode, the panel is grey and the text a softer
+   white, as white on black is hard on the eyes */
+.world-passage,
+.world-texts {
+    font-size: 1.02em;
+    line-height: 1.65;
+}
+.dark .world-header,
+.dark .world-call,
+.dark .world-passage,
+.dark .world-texts {
+    --body-text-color: var(--neutral-300);
+    color: var(--body-text-color);
+}
+.world-passage {
+    margin-bottom: 14px;
+    padding: 16px 20px;
+    border: 1px solid var(--border-color-primary);
+    border-radius: 8px;
+    background: var(--block-background-fill);
+}
+.world-passage > .world-top {
+    margin-bottom: 8px;
+}
+.world-passage h4 {
+    margin: 0 !important;
+    font-size: 1.1em;
+    font-weight: 600;
+}
+.world-passage h4 span {
+    margin-left: 8px;
+    font-size: 0.85em;
+    font-weight: 400;
+    color: var(--body-text-color-subdued);
+}
+.world-passage p,
+.world-texts p {
+    margin: 0 0 10px;
+}
+.world-memories summary {
+    width: fit-content;
+    cursor: pointer;
+    color: var(--body-text-color-subdued);
+}
+.world-memories[open] summary {
+    margin-bottom: 8px;
+}
+.world-memories-inside {
+    padding-left: 14px;
+    border-left: 2px solid var(--border-color-primary);
+}
+.world-texts {
+    margin: 0;
+}
+.world-texts dt { /* Green and below a line, so the headings are found at a glance */
+    font-weight: 700;
+    color: var(--primary-700) !important;
+}
+.dark .world-texts dt {
+    color: var(--primary-300) !important;
+}
+.world-texts dt:not(:first-of-type) {
+    padding-top: 14px;
+    border-top: 1px solid var(--border-color-primary);
+}
+.world-texts dd {
+    margin: 0 0 14px;
+}
+.world-texts dd:not(:has(.world-edit)) { /* As far from its heading as a text that can be changed */
+    padding: 4px 0;
+}
+
+/* A text of an open story or event that can be changed where it is read (EDIT_JS in world_editing.py). Under the mouse it gets a
+   background, a little wider than the text, so the text itself doesn't move */
+.world-edit {
+    margin: 0 -10px;
+    padding: 4px 10px;
+    border-radius: 6px;
+    cursor: text;
+}
+.world-edit:not(.world-editing):hover,
+.world-edit:not(.world-editing):focus-visible {
+    background: rgba(128, 128, 128, 0.14); /* On a panel and on the page, in both modes */
+    box-shadow: 0 0 0 1px var(--border-color-primary);
+    outline: none;
+}
+.world-edit p:last-child {
+    margin-bottom: 0;
+}
+.world-edit:empty::before { /* A text that an older save doesn't have. Without this, there is nothing to click */
+    content: "Nothing yet";
+    color: var(--body-text-color-subdued);
+}
+h2.world-edit {
+    width: fit-content;
+    margin-top: 0 !important;
+    margin-bottom: 0 !important;
+}
+h2.world-editing {
+    flex: 1 1 100%;
+    width: auto;
+}
+.world-editable { /* Otherwise the background is cut off at the sides */
+    overflow: visible !important;
+    padding: 0 !important;
+}
+.world-editing { /* The box has the space instead, so the text stays where it is */
+    padding: 0;
+}
+.world-edit-box {
+    display: block;
+    field-sizing: content;
+    width: 100%;
+    margin: 0;
+    padding: 3px 9px;
+    border: 1px solid var(--color-accent);
+    border-radius: 6px;
+    background: var(--input-background-fill);
+    color: var(--body-text-color);
+    font: inherit;
+    line-height: inherit;
+    resize: none;
+    overflow: hidden;
+}
+.world-edit-box:focus {
+    outline: none;
+    box-shadow: 0 0 0 1px var(--color-accent);
+}
+.world-edit-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin: 8px 0 6px;
+    font-size: var(--text-sm);
+    font-weight: 400;
+    line-height: 1.4;
+}
+.world-edit-button {
+    padding: 5px 14px;
+    border: 1px solid var(--border-color-primary);
+    border-radius: 6px;
+    background: var(--button-secondary-background-fill);
+    color: var(--button-secondary-text-color);
+    cursor: pointer;
+}
+.world-edit-button:hover {
+    border-color: var(--color-accent);
+}
+.world-edit-save {
+    border-color: transparent;
+    background: var(--button-primary-background-fill);
+    color: var(--button-primary-text-color);
+}
+.world-edit-remove {
+    margin-left: auto;
+}
+.world-edit-hint,
+.world-edit-note,
+.world-edit-intro,
+.world-edit-intro p {
+    color: var(--body-text-color-subdued) !important;
+    font-size: var(--text-sm) !important;
+}
+.world-edit-note {
+    margin-bottom: 10px;
+}
+.world-edit-failed {
+    color: #f59e0b !important;
+    font-weight: 600;
 }
 
 /* Tag Editor: small grey notes under fields (where a value comes from, hints), so they don't compete with the fields */
@@ -423,8 +826,9 @@
     align-self: flex-end !important;
 }
 
-/* Prompt preview (Prompts tab and Prompt Profiles editor): the box names (Show as, Model, the text box) as bold white text, not green badges,
-   so they stand out from the grey help lines without pulling the eye from the text. Gradio draws the badges from these theme values */
+/* Prompt preview (Prompts tab and Prompt Profiles editor) and World tab: the box names (Show as, Model, the text box) as bold white text, not
+   green badges, so they stand out from the grey help lines without pulling the eye from the text. Gradio draws the badges from these theme values */
+.world-page,
 .mantella-prompt-preview {
     --block-title-background-fill: transparent !important;
     --block-title-border-width: 0px !important;
@@ -489,14 +893,17 @@
     line-height: 1.35 !important;
 }
 
-/* Tag Editor: while an event runs (picking a tag, Save, Create, Reload files...), Gradio greys out every text block it
-   will update (opacity 0.2) and stretches each one, even an empty one, to 96px tall, whatever show_progress says.
-   The form updates ~20 of them at once, so the whole page faded and jumped apart until the answer came. Keep them as they are */
-.tag-editor-page div.pending {
+/* Tag Editor and World tab: while an event runs (picking a tag, Save, Create, Reload files, opening the World tab...), Gradio
+   greys out every text block it will update (opacity 0.2) and stretches each one, even an empty one, to 96px tall, whatever
+   show_progress says. These pages update many of them at once, so the whole page faded and jumped apart until the answer came.
+   Keep them as they are */
+.tag-editor-page div.pending,
+.world-page div.pending {
     opacity: 1 !important;
 }
 
-.tag-editor-page .prose.min {
+.tag-editor-page .prose.min,
+.world-page .prose.min {
     min-height: 0 !important;
 }
 
@@ -754,4 +1161,216 @@
 /* Speech-to-Text page: the line under a Key box, empty until Save key is pressed, takes no room */
 .stt-page .stt-key-status:not(:has(p)) {
     display: none !important;
+}
+
+/* Large Language Model page: one line for each job a model does. Its name (with its switch and note) on the left, its service and model
+   beside it, the gear at the end. The column titles (model-lines-head) use the same widths, so they stand above their boxes.
+   No display here for the parts Gradio hides: it would show them again */
+.model-lines {
+    gap: 0 !important;
+}
+.model-line {
+    flex-wrap: nowrap !important;
+    align-items: flex-start !important;
+    gap: 12px !important;
+    padding: 8px 0 !important;
+    border-top: 1px solid var(--border-color-primary) !important;
+}
+.model-line-name {
+    flex: 0 0 290px !important;
+    gap: 2px !important;
+}
+.model-line-heading {
+    display: flex;
+    align-items: center;
+    min-height: 32px;
+    font-size: 1.05rem;
+    font-weight: 600;
+}
+.model-line-name .setting-controls label span {
+    font-size: var(--text-sm) !important;
+    white-space: normal !important;
+}
+.model-line-note,
+.model-line-note p {
+    font-size: var(--text-sm) !important;
+    color: var(--body-text-color-subdued) !important;
+}
+.model-line-right {
+    flex: 1 1 0 !important;
+    gap: 8px !important;
+}
+.model-line-boxes {
+    gap: 8px !important;
+}
+.model-line-controls {
+    flex-wrap: nowrap !important;
+    align-items: flex-start !important;
+    gap: 8px !important;
+}
+/* As high as the Update button, so a box without one stands level with a box that has it */
+.model-line-right .setting-controls {
+    min-height: 32px !important;
+}
+/* Small boxes: a label with a box no wider than it needs. Two halves of the line, so the second box stands at the same place on every line.
+   Or one below the other (stacked) */
+.model-line-small {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: center !important;
+    gap: 4px 24px !important;
+}
+.model-line-small > .model-line-box:only-child,
+.model-line-small > .model-line-text {
+    grid-column: 1 / -1;
+}
+.model-line-stacked {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: flex-start !important;
+}
+.model-line-box {
+    flex: 0 0 auto !important;
+    flex-direction: row !important;
+    align-items: center !important;
+    gap: 8px !important;
+    width: auto !important;
+}
+.model-line-box > * {
+    flex-grow: 0 !important; /* the ? and the box stay next to the label */
+    width: auto !important;
+    min-width: 0 !important;
+}
+.model-line-number .setting-controls {
+    width: 90px !important;
+}
+.model-line-list .setting-controls {
+    width: 140px !important;
+}
+.model-line-wide-list .setting-controls {
+    width: 270px !important;
+}
+/* A text of several lines (an LLM Pool): under its label, as wide as the line */
+.model-line-text {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    width: 100% !important;
+    gap: 4px !important;
+}
+/* World tab: the two lists of names stand side by side */
+.world-page .model-line-text {
+    flex: 1 1 320px !important;
+    width: auto !important;
+}
+.model-line-tick .setting-controls {
+    width: auto !important;
+}
+.model-line-label {
+    display: flex;
+    align-items: center;
+    white-space: nowrap;
+}
+.model-line-tick {
+    gap: 0 !important; /* the ? has its own space in front */
+}
+.model-line-service {
+    flex: 1 1 0 !important;
+}
+.model-line-model {
+    flex: 3 1 0 !important;
+}
+.model-line-gear {
+    flex: 0 0 36px !important;
+    min-width: 36px !important;
+    height: 32px !important;
+    padding: 0 !important;
+    font-size: 16px !important;
+}
+/* A line without a gear keeps its place free, so the boxes line up with the other lines */
+.model-line-controls:not(:has(.model-line-gear)) {
+    padding-right: 44px !important;
+}
+.model-lines-head {
+    display: flex;
+    gap: 8px;
+    padding: 0 44px 4px 0;
+    font-size: var(--text-sm);
+    color: var(--body-text-color-subdued);
+}
+.model-lines-head .model-line-name {
+    margin-right: 4px;
+}
+/* The ? of a line's name explains its switch, its service and its model, so its text is longer than a single setting's */
+.model-line-heading .tooltip-content-left {
+    width: 560px;
+    max-width: min(560px, calc(100vw - 48px));
+    font-weight: 400;
+}
+/* The help of a box in the right half opens to the left, so it stays on the page */
+@media (min-width: 901px) {
+    .model-line-small:not(.model-line-stacked) > .model-line-box:nth-child(even) .tooltip-content-left {
+        left: auto;
+        right: 0;
+    }
+    .model-line-small:not(.model-line-stacked) > .model-line-box:nth-child(even) .tooltip-content-left::after {
+        left: auto;
+        right: 4px;
+    }
+}
+/* Conversation page: the talk settings, in lines under small headings */
+.headed-lines {
+    margin-bottom: 16px !important;
+}
+.headed-lines-title {
+    margin: 0 0 6px !important;
+    font-size: 1.15rem;
+    font-weight: 700;
+}
+/* Tick boxes in two columns, radio buttons in one. Those in a column are equally wide. :has(> label) leaves out Gradio's loading layer,
+   which is a .wrap too */
+.model-line-choices {
+    flex-direction: column !important;
+    align-items: flex-start !important;
+    width: 100% !important;
+    gap: 6px !important;
+}
+.model-line-choices .wrap:has(> label) {
+    display: grid !important; /* Gradio's own rules for these are stronger */
+    grid-template-columns: repeat(2, max-content);
+    gap: 6px 8px !important;
+}
+.model-line-choices .wrap:has(> label > input[type="radio"]) {
+    grid-template-columns: max-content;
+}
+/* The "Right now" line under "Who still speaks". It takes no room while it is empty */
+.right-now-line p {
+    font-size: var(--text-sm) !important;
+    color: var(--body-text-color-subdued) !important;
+}
+.right-now-line:not(:has(p)) {
+    display: none !important;
+}
+/* Greyed out while it can't change anything: dimmed, so it's clear at a glance */
+.headed-lines .setting-controls:has(input:disabled) {
+    opacity: 0.45;
+}
+/* A narrow window: the boxes go under the name, one below the other */
+@media (max-width: 900px) {
+    .model-line-small {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .model-line-choices .wrap:has(> label) {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .model-lines-head {
+        display: none;
+    }
+    .model-line {
+        flex-wrap: wrap !important;
+        gap: 4px !important;
+    }
+    .model-line-name,
+    .model-line-right {
+        flex: 1 1 100% !important;
+    }
 }

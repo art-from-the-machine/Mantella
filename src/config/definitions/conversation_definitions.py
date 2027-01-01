@@ -5,6 +5,7 @@ from src.config.types.config_value_bool import ConfigValueBool
 from src.config.types.config_value_int import ConfigValueInt
 from src.config.types.config_value_multi_selection import ConfigValueMultiSelection
 from src.config.types.config_value_selection import ConfigValueSelection
+from src.config.types.model_job import HeadedLines, SettingsLine
 
 
 class WhoMustSpeakEnum(Enum):
@@ -81,7 +82,7 @@ RANDOM_EVENT = "random_event"
 NPC_EVENT = "npc_event"
 EVENT_KINDS = {"conversation": CONVERSATION_EVENT, "nearby": NEARBY_EVENT, "random": RANDOM_EVENT}
 TALK_KINDS = [GROUP, SHOUT, DIRECTOR, CONVERSATION_EVENT, NEARBY_EVENT, RANDOM_EVENT, NPC_EVENT] # Each has a "Use its own settings" switch
-SHARED = "" # The shared set of talk settings, in the All Conversations section. Used by every kind whose switch is off
+SHARED = "" # The shared set of talk settings, in the Global Settings section. Used by every kind whose switch is off
 
 # The talk settings of one set. A kind's own set has the kind in front, e.g. shout_who_must_speak
 WHO_MUST_SPEAK = "who_must_speak"
@@ -90,7 +91,7 @@ WHEN_NPC_TALKS = "when_an_npc_talks_to_someone"
 AT_REPLY_LIMIT = "who_still_speaks_at_reply_limit"
 REPLIES_IN_BETWEEN = "replies_in_between"
 EXTRA_ROUNDS = "extra_rounds"
-TALK_SETTINGS = [WHO_MUST_SPEAK, WHEN_YOU_TALK, WHEN_NPC_TALKS, AT_REPLY_LIMIT, REPLIES_IN_BETWEEN, EXTRA_ROUNDS]
+TALK_SETTINGS = [WHO_MUST_SPEAK, WHEN_YOU_TALK, WHEN_NPC_TALKS, AT_REPLY_LIMIT, EXTRA_ROUNDS, REPLIES_IN_BETWEEN] # In the page's order
 
 DEFAULT_MOST_REPLIES = 100
 DEFAULT_MAX_ANSWERING = 5
@@ -147,7 +148,7 @@ def must_speak_options(kind: str) -> list[WhoMustSpeakEnum]:
 
 
 def must_speak_problem(ticked: list[WhoMustSpeakEnum]) -> str:
-    """Why a set of ticked boxes for "Who must speak before your turn" can't be saved. Empty if it can"""
+    """Why a set of ticked boxes for "Who must speak" can't be saved. Empty if it can"""
     if not ticked:
         return "Tick at least one box."
     if WhoMustSpeakEnum.NOBODY in ticked and len(ticked) > 1:
@@ -159,7 +160,7 @@ def must_speak_problem(ticked: list[WhoMustSpeakEnum]) -> str:
 
 
 def resolve_ticks(before: list[str], after: list[str]) -> list[str]:
-    """The boxes of "Who must speak before your turn" that stay ticked after a click: a box that can't go with one already ticked unticks it,
+    """The boxes of "Who must speak" that stay ticked after a click: a box that can't go with one already ticked unticks it,
     and the last box can't be unticked. By display name, in the order of the options"""
     names = {option.display_name: option for option in WhoMustSpeakEnum}
     old = [names[name] for name in before if name in names]
@@ -219,11 +220,11 @@ def who_still_speaks_now(kind: str, must_speak: list[str], at_reply_limit: str) 
     if at_reply_limit == AtReplyLimitEnum.NOT_ANSWERED_YOU.display_name:
         ticked = [option for option in ticked if option != WhoMustSpeakEnum.NPC_TALKS_TO] # Only owed to an NPC: dropped at the limit
     who = ", and ".join(by_box[option] for option in ticked) or "nobody"
-    return f"Right now, with the boxes ticked above: {who}."
+    return f"Right now: {who}."
 
 
 class MustSpeakConstraint(ConfigValueConstraint[list[str]]):
-    """The ticked boxes of "Who must speak before your turn" go together"""
+    """The ticked boxes of "Who must speak" go together"""
     def __init__(self) -> None:
         super().__init__(None)
 
@@ -236,23 +237,23 @@ class MustSpeakConstraint(ConfigValueConstraint[list[str]]):
 def _words(kind: str) -> dict[str, str]:
     """How the talk settings of a set are worded for its kind of conversation"""
     if kind == DIRECTOR:
-        return {"turn": "before you direct again", "limit": "Max NPC Turns per Direction", "you": "you talk to",
+        return {"heading": "Before You Direct Again", "turn": "before you direct again", "limit": "Max NPC Turns per Direction", "you": "you talk to",
                 "you_note": " In Director Mode, the people your direction is about count as the people you talk to.", "back": "you can direct again"}
-    if kind in EVENT_KINDS.values():
-        return {"turn": "before your turn", "limit": "Max NPC Turns per Player Turn", "you": "you talk to",
-                "you_note": " After an event, the people the event is about count as the people you talk to.", "back": "it's your turn"}
     if kind == NPC_EVENT:
-        return {"turn": "before the scene ends", "limit": "Max Lines Without Player", "you": "", "you_note": "", "back": "the scene ends"}
-    if kind == SHARED:
-        return {"turn": "before your turn", "limit": "Max NPC Turns per Player Turn", "you": "you talk to",
-                "you_note": " In Director Mode, that is the people your direction is about. After an event, the people the event is about.",
-                "back": "it's your turn"}
-    return {"turn": "before your turn", "limit": "Max NPC Turns per Player Turn", "you": "you talk to", "you_note": "", "back": "it's your turn"}
+        return {"heading": "Before the Scene Ends", "turn": "before the scene ends", "limit": "Max Lines Without Player", "you": "", "you_note": "",
+                "back": "the scene ends"}
+    you_note = ""
+    if kind in EVENT_KINDS.values():
+        you_note = " After an event, the people the event is about count as the people you talk to."
+    elif kind == SHARED:
+        you_note = " In Director Mode, that is the people your direction is about. After an event, the people the event is about."
+    return {"heading": "Before Your Turn", "turn": "before your turn", "limit": "Max NPC Turns per Player Turn", "you": "you talk to",
+            "you_note": you_note, "back": "it's your turn"}
 
 
 SHARED_LIMIT_NOTE = ("Max NPC Turns per Player Turn is the one in the section of each kind of conversation: Group Conversation, Shout, and each event. "
                      "Director Mode uses Max NPC Turns per Direction instead, and a watched NPC Event Max Lines Without Player.")
-EVENT_LIMIT_NOTE = "Max NPC Turns per Player Turn is this event's own, below, also in Director Mode."
+EVENT_LIMIT_NOTE = "Max NPC Turns per Player Turn is this event's own, also in Director Mode."
 
 
 class ConversationDefinitions:
@@ -260,36 +261,40 @@ class ConversationDefinitions:
 
     TALK_LEVEL_DOCS_URL = "https://github.com/dreaminalife/Mantella/blob/main/FEATURES_README.md#talk-level"
     PAGE_DESCRIPTION = f"""### Conversation Settings
-One section for all conversations, then one for each kind of conversation. Click a section's title to open it.
+Global Settings first, then a section for each kind of conversation. Click a section's title to open it.
 How the talk settings work, and what happens when the NPCs reach Max NPC Turns: [Talk Level]({TALK_LEVEL_DOCS_URL})"""
 
-    ALL_CONVERSATIONS_DESCRIPTION = ("Settings that more than one kind of conversation uses. Below Game Master Spoken To Threshold and Game Master Message Limit are the talk settings every kind of conversation "
-                                     "uses, unless its own section has \"Use its own settings\" on.")
+    GLOBAL_SETTINGS_DESCRIPTION = ("Who speaks, and when it's your turn. Every kind of conversation below uses these settings, unless its section has "
+                                   "\"Use its own settings\" on. The two Game Master settings always apply.")
 
     @staticmethod
     def get_use_own_settings_config_value(kind: str) -> ConfigValue:
-        description = """Off: this kind of conversation uses the talk settings in the All Conversations section.
+        description = """Off: this kind of conversation uses the talk settings in the Global Settings section.
 On: it uses its own, which appear below while this is on."""
         return ConfigValueBool(use_own_key(kind), "Use its own settings", description, default_uses_own_settings(kind))
 
     @staticmethod
-    def get_talk_config_values(kind: str) -> list[ConfigValue]:
-        """The talk settings of one set: the shared one (kind SHARED) or a kind's own, worded for it. A watched NPC Event's own set leaves out
-        what is about "you"
+    def get_game_master_lines(spoken_to_threshold: ConfigValue, message_limit: ConfigValue) -> HeadedLines:
+        """The last lines of Global Settings. Their heading says Game Master, so the labels don't"""
+        return HeadedLines("Game Master", (SettingsLine("Spoken To Threshold", (("", spoken_to_threshold), ("Message Limit", message_limit))),))
+
+    @staticmethod
+    def get_talk_lines(kind: str) -> tuple[HeadedLines, ...]:
+        """The talk settings of one set, as the page shows them: the shared one (kind SHARED) or a kind's own, worded for it. A watched NPC
+        Event's own set leaves out what is about "you"
 
         Each set's settings appear only while its kind's "Use its own settings" switch is on (shown_when)"""
         words = _words(kind)
         shown_when = use_own_key(kind) if kind else None
         defaults = default_talk_settings(kind)
         limit_note = "\n" + SHARED_LIMIT_NOTE if kind == SHARED else "\n" + EVENT_LIMIT_NOTE if kind in EVENT_KINDS.values() else ""
-        values: list[ConfigValue] = []
 
         options = must_speak_options(kind)
         option_lines = {
             WhoMustSpeakEnum.EVERYONE: f"every NPC in the conversation says something {words['turn']}.",
             WhoMustSpeakEnum.YOU_TALK_TO: f"everyone {words['you']} answers you {words['turn']}.{words['you_note']}",
             WhoMustSpeakEnum.NPC_TALKS_TO: f"when an NPC talks to someone, that person answers {words['turn']}.",
-            WhoMustSpeakEnum.NOBODY: "nobody is guaranteed to speak. Who answers depends on the two settings below.",
+            WhoMustSpeakEnum.NOBODY: "nobody is guaranteed to speak. Who answers is set by \"Who Answers First\".",
         }
         together = ('"Nobody in particular" can\'t be ticked with the others, and "Everyone in the conversation" can\'t be ticked with "Anyone you talk to": '
                     "ticking one unticks the other.") if kind != NPC_EVENT else '"Nobody in particular" can\'t be ticked with the others: ticking one unticks the other.'
@@ -298,12 +303,11 @@ On: it uses its own, which appear below while this is on."""
                        + f"\n{together}\nMost Replies per Person still wins: someone who has reached it doesn't have to speak.")
         if kind == SHARED:
             description += "\n" + SHARED_LIMIT_NOTE
-        must_speak = ConfigValueMultiSelection(talk_key(kind, WHO_MUST_SPEAK), f"Who must speak {words['turn']}", description,
+        must_speak = ConfigValueMultiSelection(talk_key(kind, WHO_MUST_SPEAK), "Who must speak", description,
                                                [option.display_name for option in defaults[WHO_MUST_SPEAK]], [option.display_name for option in options], # type: ignore
                                                constraints=[MustSpeakConstraint()], tags=[ConfigValueTag.tick_boxes], resolve_ticks=resolve_ticks)
-        must_speak.shown_when = shown_when
-        values.append(must_speak)
 
+        answers_first: list[ConfigValue] = []
         first = "Only the first replies are set this way. After them, the Game Master picks freely, also people who already spoke."
         if kind != NPC_EVENT:
             sentences = {
@@ -313,9 +317,9 @@ On: it uses its own, which appear below while this is on."""
             }
             description = (f"Who replies first after you talk to one or more people.{words['you_note']} {first}\n"
                            + "\n".join(f"- {option.display_name}: {sentence}" for option, sentence in sentences.items())
-                           + f"\nWhether they have to reply {words['turn']} is set by \"Who must speak {words['turn']}\".")
-            values.append(ConversationDefinitions.__answers_first(kind, WHEN_YOU_TALK, "When you talk to someone", description, sentences,
-                                                                  defaults[WHEN_YOU_TALK], shown_when)) # type: ignore
+                           + f"\nWhether they have to reply {words['turn']} is set by \"Who must speak\".")
+            answers_first.append(ConversationDefinitions.__answers_first(kind, WHEN_YOU_TALK, "When you talk to someone", description,
+                                                                         defaults[WHEN_YOU_TALK])) # type: ignore
         sentences = {
             WhoAnswersFirstEnum.ANSWER_NEXT: "one of the people the NPC talked to replies next.",
             WhoAnswersFirstEnum.EACH_IN_TURN: "everyone the NPC talked to replies next, one after another, once each. Anyone still waiting their turn goes first.",
@@ -326,11 +330,10 @@ On: it uses its own, which appear below while this is on."""
         if kind != NPC_EVENT:
             description += ("\nIf people you talked to are still waiting their turn (Each answers in turn), they go first, and an NPC's \"They answer next\" "
                             "is forgotten.")
-        description += f"\nTo make sure the people an NPC talks to answer, tick \"Anyone an NPC talks to\" above."
-        values.append(ConversationDefinitions.__answers_first(kind, WHEN_NPC_TALKS, "When an NPC talks to someone", description, sentences,
-                                                              defaults[WHEN_NPC_TALKS], shown_when)) # type: ignore
+        description += "\nTo make sure the people an NPC talks to answer, tick \"Anyone an NPC talks to\" in \"Who must speak\"."
+        answers_first.append(ConversationDefinitions.__answers_first(kind, WHEN_NPC_TALKS, "When an NPC talks to someone", description,
+                                                                     defaults[WHEN_NPC_TALKS])) # type: ignore
 
-        reached = "When the scene reaches" if kind == NPC_EVENT else "When the NPCs reach"
         labels = {
             AtReplyLimitEnum.NOT_ANSWERED_YOU: "Only people who haven't spoken yet" if kind == NPC_EVENT else AtReplyLimitEnum.NOT_ANSWERED_YOU.display_name,
             AtReplyLimitEnum.EVERYONE_LEFT: AtReplyLimitEnum.EVERYONE_LEFT.display_name,
@@ -347,19 +350,16 @@ On: it uses its own, which appear below while this is on."""
         by_box = still_to_speak_by_box(kind)
         description = (f"Once the NPCs have replied {words['limit']} times in a row, who of the people who still have to speak still gets to.\n"
                        + "\n".join(f"- {labels[option]}: {sentence}" for option, sentence in sentences.items())
-                       + f"\nWho still has to speak depends on the boxes ticked in \"Who must speak {words['turn']}\":\n"
+                       + "\nWho still has to speak depends on the boxes ticked in \"Who must speak\":\n"
                        + "\n".join(f"- {option.display_name}: {by_box[option]}." for option in must_speak_options(kind) if option in by_box)
                        + "\nWith more than one box ticked, it's all of these together. Nobody else, and nobody who has reached Most Replies per Person. "
-                       "The line under the choices says who that is with the boxes ticked now."
+                       "The \"Right now\" line under the choices says who that is with the boxes ticked now."
                        + "\nGreyed out when \"Nobody in particular\" is ticked: nobody is left who has to speak.")
         description += limit_note
-        at_limit = ConfigValueSelection(talk_key(kind, AT_REPLY_LIMIT), f"{reached} {words['limit']}, who still speaks", description,
+        at_limit = ConfigValueSelection(talk_key(kind, AT_REPLY_LIMIT), "Who still speaks", description,
                                         defaults[AT_REPLY_LIMIT].display_name, [option.display_name for option in AtReplyLimitEnum], # type: ignore
                                         corresponding_enums=list(AtReplyLimitEnum), tags=[ConfigValueTag.radio_buttons],
-                                        option_descriptions={option.display_name: sentence[0].upper() + sentence[1:] for option, sentence in sentences.items()},
                                         option_labels={option.display_name: labels[option] for option in AtReplyLimitEnum if labels[option] != option.display_name})
-        at_limit.shown_when = shown_when
-        values.append(at_limit)
 
         description = (f"Once the NPCs reach {words['limit']}, the people who still have to speak get their turn one at a time. "
                        "This is how many other NPCs may reply after each of them, before the next one speaks. "
@@ -367,9 +367,7 @@ On: it uses its own, which appear below while this is on."""
                        f"It is never more than {words['limit']} minus 1, so one round is never longer than {words['limit']}.\n"
                        "Greyed out when it can't change anything: \"Nobody in particular\" is ticked, nobody still speaks, or Extra rounds is 0." + limit_note)
         between = ConfigValueInt(talk_key(kind, REPLIES_IN_BETWEEN), "Replies in between", description, defaults[REPLIES_IN_BETWEEN], # type: ignore
-                                 0, MAX_REPLIES_IN_BETWEEN, tags=[ConfigValueTag.share_row])
-        between.shown_when = shown_when
-        values.append(between)
+                                 0, MAX_REPLIES_IN_BETWEEN)
 
         description = (f"Once the NPCs reach {words['limit']}, the people who still have to speak get extra rounds. In each round, one of them speaks, "
                        "then up to \"Replies in between\" other NPCs reply. If one of those replies comes from someone who still has to speak, that counts as "
@@ -377,20 +375,24 @@ On: it uses its own, which appear below while this is on."""
                        f"0 means no extra rounds: {words['back']} as soon as the NPCs reach {words['limit']}. Each round takes at least one person off, "
                        f"so {MAX_EXTRA_ROUNDS} is the same as no limit.\n"
                        "Greyed out when it can't change anything: \"Nobody in particular\" is ticked, or nobody still speaks." + limit_note)
-        rounds = ConfigValueInt(talk_key(kind, EXTRA_ROUNDS), "Extra rounds", description, defaults[EXTRA_ROUNDS], 0, MAX_EXTRA_ROUNDS, # type: ignore
-                                tags=[ConfigValueTag.share_row])
-        rounds.shown_when = shown_when
-        values.append(rounds)
-        return values
+        rounds = ConfigValueInt(talk_key(kind, EXTRA_ROUNDS), "Extra rounds", description, defaults[EXTRA_ROUNDS], 0, MAX_EXTRA_ROUNDS) # type: ignore
+
+        groups = (
+            HeadedLines(words["heading"], (SettingsLine(must_speak.name, (("", must_speak),)),)),
+            HeadedLines("Who Answers First", tuple(SettingsLine(value.name, (("", value),)) for value in answers_first)),
+            # Extra rounds first: with 0 of them, Replies in between can't change anything
+            HeadedLines(f"After {words['limit']}", (SettingsLine(at_limit.name, (("", at_limit),)),
+                                                    SettingsLine(rounds.name, (("", rounds), (between.name, between))))),
+        )
+        for group in groups:
+            for value in group.settings:
+                value.shown_when = shown_when
+        return groups
 
     @staticmethod
-    def __answers_first(kind: str, setting: str, label: str, description: str, sentences: dict[WhoAnswersFirstEnum, str], default: WhoAnswersFirstEnum,
-                        shown_when: str | None) -> ConfigValue:
-        value = ConfigValueSelection(talk_key(kind, setting), label, description, default.display_name, [option.display_name for option in WhoAnswersFirstEnum],
-                                     corresponding_enums=list(WhoAnswersFirstEnum), tags=[ConfigValueTag.share_row],
-                                     option_descriptions={option.display_name: sentence[0].upper() + sentence[1:] for option, sentence in sentences.items()})
-        value.shown_when = shown_when
-        return value
+    def __answers_first(kind: str, setting: str, label: str, description: str, default: WhoAnswersFirstEnum) -> ConfigValue:
+        return ConfigValueSelection(talk_key(kind, setting), label, description, default.display_name, [option.display_name for option in WhoAnswersFirstEnum],
+                                    corresponding_enums=list(WhoAnswersFirstEnum))
 
     @staticmethod
     def get_max_npc_turns_config_value(kind: str) -> ConfigValue:

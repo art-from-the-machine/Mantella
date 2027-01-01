@@ -106,7 +106,7 @@ class WorldEvents(DailyWork):
                 raise ChangeRefused(self._as_sentence(notes))
             return self._as_sentence(notes)
 
-        return self._start_job(check, work, "Writing this event again. This takes about a minute.")
+        return self._start_job((world_id, number), check, work, "Writing this event again. This takes about a minute.")
 
     def __main_of(self, store: EventStore, number: int) -> tuple[Character, StoryPeople]:
         """The main person of an event that is written again, if they can still be in it, and everybody as they are on its day"""

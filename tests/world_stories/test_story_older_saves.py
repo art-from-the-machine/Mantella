@@ -308,7 +308,7 @@ def test_a_story_that_was_saved_with_one_of_the_old_endings(world: World, status
     write_json(world.store.path, data)
     world.start_again()
     assert world.story.is_over() and world.story.steps[2].status == status
-    assert rows.state_text(world.story, 12) == "Ended on Day 12"
+    assert rows.state_text(world.story, 12) == "Ended on Day 12 (today)"
     assert rows.result_name(3, world.story.steps[2], world.results()) == "The ending"
     requests, memories = world.requests, world.all_memories()
     world.day(20)

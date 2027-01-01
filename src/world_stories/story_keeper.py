@@ -218,6 +218,15 @@ class StoryKeeper(MemoryKeeper):
                 log.info(f"Somebody from {story.title} has had a conversation since the older save was loaded, so its later steps are written anew when they are due")
                 self.change_from(record, story)
 
+    def has_talked(self, record: Record, story: Story) -> None:
+        """Somebody has just talked to the player as the story expected. If an older save was loaded before, the later steps don't know of it. They
+        are written anew at once, as forget_what_changed only notices a conversation with a summary"""
+        hidden = [step for step in story.waiting_steps() if step.hidden_at]
+        hidden += [step for step in story.steps if not step.is_waiting and any(waiting.is_hidden for waiting in step.waitings)]
+        if hidden and story.step_about_player():
+            log.info(f"Somebody has talked to {record.player_name} since the older save was loaded, so the later steps of {story.title} are written anew when they are due")
+            self.change_from(record, story)
+
     def change_from(self, record: Record, story: Story, first: int | None = None) -> None:
         """The story goes on differently from this position on. What begins later with somebody from it may build on an ending that no longer
         happens, so it is deleted"""

@@ -238,13 +238,13 @@ def test_every_setting_of_the_page_reaches_world_events(default_config):
 
 def test_world_events_has_its_own_of_every_setting(default_config):
     """The same ones as World Stories, except for those about steps, and about waiting for the player"""
-    stories = {value.identifier for value in WorldDefinitions.get_config_values()}
-    events = {value.identifier for value in WorldEventsDefinitions.get_config_values()}
+    story_settings, event_settings = ([definitions.get_enabled_config_value(), *definitions.get_settings_part().settings] for definitions in (WorldDefinitions, WorldEventsDefinitions))
+    stories, events = {value.identifier for value in story_settings}, {value.identifier for value in event_settings}
     assert not stories & events
     only_stories = ("world_stories_most_steps", "world_stories_people_step", "world_stories_days_waits")
     renamed = {name.replace("world_stories_", "world_events_").replace("people_new", "people") for name in stories if name not in only_stories}
     assert events == renamed
-    names = [value.name for value in WorldDefinitions.get_config_values() + WorldEventsDefinitions.get_config_values()]
+    names = [value.name for value in story_settings + event_settings]
     assert len(names) == len(set(names)) # Nobody mixes them up in the search or in the log
     before = EventSettings.from_config(default_config)
     turn_on_stories(default_config, at_once=9, want="Hulda", leave_out="Nazeem", pause_minutes=7)

@@ -488,7 +488,6 @@ Summary LLM parameter list must follow the Python dictionary format: https://www
         """World Stories: the World tab, and its two models. Each one is always used for its own task, never the Summary model"""
         definitions = self.__definitions
         self.world_stories_enabled = definitions.get_bool_value("world_stories_enabled")
-        self.world_stories_talks_are_remembered = definitions.get_bool_value("conversation_summary_enabled") # Of its own, so the running conversation keeps the settings it began with
         self.world_stories_at_once = definitions.get_int_value("world_stories_at_once")
         self.world_stories_additional = definitions.get_int_value("world_stories_additional")
         self.world_stories_new_per_day = definitions.get_int_value("world_stories_new_per_day")
@@ -541,7 +540,6 @@ Summary LLM parameter list must follow the Python dictionary format: https://www
         """The settings that decide whether people in stories come to talk to the player or wait for them, right after a change. Nothing else, so a running
         conversation keeps the settings it began with"""
         self.world_stories_enabled = self.__definitions.get_bool_value("world_stories_enabled")
-        self.world_stories_talks_are_remembered = self.__definitions.get_bool_value("conversation_summary_enabled")
         self.world_stories_days_waits = self.__definitions.get_int_value("world_stories_days_waits")
         self.world_stories_leave_out = self.__definitions.get_string_value("world_stories_leave_out")
 

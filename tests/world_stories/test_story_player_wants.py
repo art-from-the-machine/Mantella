@@ -268,21 +268,15 @@ def test_the_button_for_the_next_step(world: World):
 
 # --- Turned off ---
 
-def test_nobody_wants_to_talk_without_conversation_summaries(world: World):
-    """They would not remember what the player says"""
-    world.config.world_stories_talks_are_remembered = False
+def test_conversation_summaries_are_turned_off(world: World):
+    """Everything about who wants to talk works as with them. The next step knows that they have talked"""
+    world.config.conversation_summary_enabled = False
     is_story_with_wish(world)
-    assert saved(world) == [] and "Enable Conversation Summaries" in world.stories.why_nobody_comes(WORLD_ID)
-    world.config.world_stories_talks_are_remembered = True
-    assert world.wanting == [] and world.stories.why_nobody_comes(WORLD_ID) == ""
-
-
-def test_conversation_summaries_are_turned_off_later(world: World):
-    is_story_with_wish(world)
-    world.config.world_stories_talks_are_remembered = False
-    assert world.wanting == [] and world.shown == [] and world.short_talk(ANNA) == []
+    assert world.stories.why_nobody_comes(WORLD_ID) == "" and world.short_talk(ANNA) and world.wanting == [ANNA] and world.shown
+    assert world.talk_without_summary(ANNA) and world.wanting == [] and world.shown == []
     world.day(11)
-    assert "wanted to talk to" not in world.writer.prompts[1]
+    for prompt in (world.writer.prompts[1], world.judge.prompts[1]):
+        assert f"Afterwards: {ANNA} wanted to talk to {PLAYER}, and they talked on Day 10." in prompt and "could not find" not in prompt
 
 
 def test_an_older_add_on(world: World):
@@ -415,7 +409,8 @@ def test_the_next_step_waits_for_the_conversation_and_follows_from_it(world: Wor
     assert len(world.story.steps) == 1
     world.end_talk(ANNA, text="Dova said no.")
     assert len(world.story.steps) == 2
-    assert "Dova said no." in world.writer.prompts[1] and "wanted to talk to" not in world.writer.prompts[1]
+    assert "Dova said no." in world.writer.prompts[1] and "could not find" not in world.writer.prompts[1]
+    assert f"{ANNA} wanted to talk to {PLAYER}, and they talked on Day 11." in world.writer.prompts[1]
 
 
 def test_a_longer_talk_with_somebody_who_died_or_left_the_story(world: World):

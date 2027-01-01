@@ -11,6 +11,7 @@ from src.config.definitions.llm_definitions import LLMDefinitions
 from src.config.definitions.conversation_definitions import (CONVERSATION_EVENT, CONVERSATION_PAGE, DIRECTOR, GROUP, NEARBY_EVENT, NPC_EVENT, RANDOM_EVENT, SHARED,
                                                              SHOUT, ConversationDefinitions)
 from src.config.types.config_value_group import ConfigValueGroup
+from src.config.types.model_job import ModelJob, ModelPart, SettingsLine
 from src.config.types.config_value_path import ConfigValuePath
 from src.config.types.config_value_string import ConfigValueString
 from src.config.definitions.other_definitions import OtherDefinitions
@@ -25,8 +26,14 @@ from src.config.definitions.world_definitions import WORLD_PAGE, WorldDefinition
 from src.config.definitions.model_profile_definitions import ModelProfileDefinitions
 import sys
 
-# Folded parts of the LLM page
+LLM_PAGE_DESCRIPTION = ("Pick an LLM service and a model for each job. **Update** loads the list of models the service has. "
+                        "**⚙** opens the model's parameters and its Custom Token Count.")
+# The parts at the top of the LLM page: a line for each job a model does (ModelPart)
+BASIC_PART = "Basic"
 THOUGHTS_PART = "Thoughts and Reflections"
+WORLD_PART = "World Stories and Events"
+OTHERS_PART = "Others"
+# Folded parts below them
 QUALITY_OF_LIFE_PART = "Quality of Life"
 NARRATIONS_PART = "Narrations"
 FEATURE_TOGGLES_PART = "Feature Toggles"
@@ -168,95 +175,23 @@ class MantellaConfigValueDefinitionsNew:
         ))
         result.add_base_group(hidden_category)
         
-        llm_category = ConfigValueGroup("LLM", "Large Language Model", "Settings for the LLM providers and the LLMs themselves.", on_value_change_callback)
-        llm_category.add_config_value(LLMDefinitions.get_llm_api_config_value())
-        llm_category.add_config_value(LLMDefinitions.get_model_config_value())
-        llm_category.add_config_value(LLMDefinitions.get_multi_npc_llm_api_config_value())
-        llm_category.add_config_value(LLMDefinitions.get_multi_npc_model_config_value())
-        llm_category.add_config_value(LLMDefinitions.get_game_master_llm_api_config_value())
-        llm_category.add_config_value(LLMDefinitions.get_game_master_model_config_value())
-        llm_category.add_config_value(LLMDefinitions.get_game_master_use_decision_model_config_value())
-        llm_category.add_config_value(LLMDefinitions.get_game_master_decision_service_config_value())
-        llm_category.add_config_value(LLMDefinitions.get_game_master_decision_model_config_value())
-        llm_category.add_config_value(LLMDefinitions.get_summary_llm_api_config_value())
-        llm_category.add_config_value(LLMDefinitions.get_summary_model_config_value())
+        llm_category = ConfigValueGroup("LLM", "Large Language Model", LLM_PAGE_DESCRIPTION, on_value_change_callback)
         # (key, label, can use the Summary model instead). The NPC Event Generator and the Fallback always use their own model
         memory_tasks = [("thoughts", "Private Thoughts", True), ("reflection", "Personal Reflection", True), ("npc_event", "NPC Event Generator", False), ("fallback", "Fallback", False),
                         ("advanced_actions", "Advanced Actions", False), (LLMDefinitions.PROOFREAD_KEY, LLMDefinitions.PROOFREAD_LABEL, False),
                         (WorldDefinitions.WRITER_KEY, WorldDefinitions.WRITER_LABEL, False), (WorldDefinitions.JUDGE_KEY, WorldDefinitions.JUDGE_LABEL, False),
                         (WorldEventsDefinitions.WRITER_KEY, WorldEventsDefinitions.WRITER_LABEL, False), (WorldEventsDefinitions.JUDGE_KEY, WorldEventsDefinitions.JUDGE_LABEL, False)]
-        world_definitions = {key: definitions for definitions in (WorldDefinitions, WorldEventsDefinitions) for key in (definitions.WRITER_KEY, definitions.JUDGE_KEY)}
-        for key, label, has_summary_option in memory_tasks:
-            if has_summary_option:
-                llm_category.add_config_value(LLMDefinitions.get_memory_task_use_summary_model_config_value(key, label))
-        llm_category.add_config_value(LLMDefinitions.get_fallback_llm_enabled_config_value())
-        for key, label, has_summary_option in memory_tasks:
-            if key == "advanced_actions": # Its on/off switch sits right above its own service and model
-                llm_category.add_config_value(ActionDefinitions.get_advanced_actions_own_model_config_value())
-            service_note = LLMDefinitions.PROOFREAD_SERVICE_NOTE if key == LLMDefinitions.PROOFREAD_KEY else ""
-            llm_category.add_config_value(LLMDefinitions.get_memory_task_llm_api_config_value(key, label, has_summary_option, service_note))
-            if key == "advanced_actions": # The other tasks' default model can't pick actions
-                llm_category.add_config_value(LLMDefinitions.get_memory_task_model_config_value(key, label, has_summary_option, ADVANCED_ACTIONS_DEFAULT_MODEL))
-            elif key == LLMDefinitions.PROOFREAD_KEY: # A fast one, as the NPCs wait for it
-                llm_category.add_config_value(LLMDefinitions.get_memory_task_model_config_value(key, label, has_summary_option, LLMDefinitions.PROOFREAD_DEFAULT_MODEL, LLMDefinitions.PROOFREAD_MODEL_NOTE))
-            elif key in world_definitions:
-                llm_category.add_config_value(LLMDefinitions.get_memory_task_model_config_value(key, label, has_summary_option, note=world_definitions[key].model_note(key)))
-            else:
-                llm_category.add_config_value(LLMDefinitions.get_memory_task_model_config_value(key, label, has_summary_option))
-        llm_category.add_config_value(LLMDefinitions.get_max_response_sentences_single_config_value())
-        llm_category.add_config_value(LLMDefinitions.get_max_response_sentences_multi_config_value())
-        llm_category.add_config_value(LLMDefinitions.get_llm_params_config_value())
-        llm_category.add_config_value(LLMDefinitions.get_multi_npc_llm_params_config_value())
-        llm_category.add_config_value(LLMDefinitions.get_game_master_llm_params_config_value())
-        llm_category.add_config_value(LLMDefinitions.get_summary_llm_params_config_value())
-        for key, label, has_summary_option in memory_tasks:
-            default_params = LLMDefinitions.PROOFREAD_DEFAULT_PARAMS if key == LLMDefinitions.PROOFREAD_KEY else world_definitions[key].DEFAULT_PARAMS if key in world_definitions else None
-            llm_category.add_config_value(LLMDefinitions.get_memory_task_llm_params_config_value(key, label, has_summary_option, default_params))
-        
-        
+        for part in MantellaConfigValueDefinitionsNew.__model_parts(memory_tasks):
+            llm_category.add_model_part(part)
+
         # llm_category.add_config_value(LLMDefinitions.get_llm_priority_config_value())
- 
+
         # llm_category.add_config_value(LLMDefinitions.get_try_filter_narration())
         llm_category.add_config_value(OtherDefinitions.get_conversation_summary_enabled_config_value())
         llm_category.add_config_value(OtherDefinitions.get_inner_monologue_enabled_config_value())
         llm_category.add_config_value(OtherDefinitions.get_personal_reflection_enabled_config_value())
+        llm_category.add_model_part(MantellaConfigValueDefinitionsNew.__quality_of_life_part())
         # Folded parts of the page, in the order of the loop below. Switches beside switches and boxes beside boxes
-        turn_thought_settings = [ # Only shown while Turn Thoughts is on
-            LLMDefinitions.get_read_thoughts_after_sentence_cap_config_value().in_row("turn_thoughts_switches_row"),
-            LLMDefinitions.get_game_master_include_turn_thoughts_config_value().in_row("turn_thoughts_switches_row"),
-            LLMDefinitions.get_turn_thoughts_to_keep_config_value(),
-        ]
-        for setting in turn_thought_settings:
-            setting.shown_when = "turn_thoughts"
-        thoughts = [
-            OtherDefinitions.get_inner_monologue_load_count_config_value().in_row("thoughts_sending_row"),
-            OtherDefinitions.get_personal_reflection_load_mode_config_value().in_row("thoughts_sending_row"),
-            LLMDefinitions.get_turn_thoughts_config_value(),
-            *turn_thought_settings,
-        ]
-        memory_time_settings = [ # Only shown while Enable In-Game Date in Memory is on
-            LLMDefinitions.get_memory_times_count_days_config_value().in_row("memory_times_row"),
-            LLMDefinitions.get_memory_times_latest_only_config_value().in_row("memory_times_row"),
-        ]
-        for setting in memory_time_settings:
-            setting.shown_when = "memory_times"
-        quality_of_life = [
-            LLMDefinitions.get_multi_npc_bios_only_config_value(),
-            LLMDefinitions.get_save_bios_for_new_npcs_config_value(),
-            LLMDefinitions.get_memory_times_config_value(),
-            *memory_time_settings,
-            LLMDefinitions.get_sonnet_prompt_caching_config_value(),
-            LLMDefinitions.get_drop_last_sentences_single_config_value(),
-            LLMDefinitions.get_replace_braille_blank_config_value(),
-            LLMDefinitions.get_enable_decensor_bypass_config_value(),
-            LLMDefinitions.get_decensor_assistant_placement_config_value(),
-            OtherDefinitions.get_random_llm_one_on_one_enabled_config_value(),
-            OtherDefinitions.get_random_llm_multi_npc_enabled_config_value(),
-            OtherDefinitions.get_random_llm_one_on_one_per_request_enabled_config_value(),
-            OtherDefinitions.get_random_llm_multi_npc_per_request_enabled_config_value(),
-            OtherDefinitions.get_llm_pool_one_on_one_config_value(),
-            OtherDefinitions.get_llm_pool_multi_npc_config_value(),
-        ]
         narrations = [
             LLMDefinitions.get_narration_handling(),
             LLMDefinitions.get_narrator_voice(),
@@ -273,19 +208,12 @@ class MantellaConfigValueDefinitionsNew:
         ]
         advanced = [ # a folded part of its own, so Narrations can come after it
             LLMDefinitions.get_llm_response_timeout_config_value(),
-            LLMDefinitions.get_custom_token_count_config_value(),
-            LLMDefinitions.get_multi_npc_custom_token_count_config_value(),
-            LLMDefinitions.get_game_master_custom_token_count_config_value(),
-            LLMDefinitions.get_summary_custom_token_count_config_value(),
-            *(LLMDefinitions.get_memory_task_custom_token_count_config_value(key, label, has_summary_option)
-              for key, label, has_summary_option in memory_tasks),
             LLMDefinitions.get_bios_and_memories_room_config_value(),
             LLMDefinitions.get_summarize_conversation_at_config_value(),
             LLMDefinitions.get_lines_kept_after_summarizing_config_value(),
             LLMDefinitions.get_shorten_memories_at_config_value(),
         ]
-        for part, settings in ((QUALITY_OF_LIFE_PART, quality_of_life), (FEATURE_TOGGLES_PART, feature_toggles), (THOUGHTS_PART, thoughts),
-                               (NARRATIONS_PART, narrations), (ADVANCED_PART, advanced)):
+        for part, settings in ((FEATURE_TOGGLES_PART, feature_toggles), (NARRATIONS_PART, narrations), (ADVANCED_PART, advanced)):
             for setting in settings:
                 llm_category.add_config_value(setting.in_folded_part(part))
 
@@ -462,14 +390,14 @@ class MantellaConfigValueDefinitionsNew:
         result.add_base_group(prompt_profiles_category)
 
         world_category = ConfigValueGroup(WORLD_PAGE, WORLD_PAGE, WorldDefinitions.PAGE_DESCRIPTION, on_value_change_callback)
-        for world_value in WorldDefinitions.get_config_values():
-            world_category.add_config_value(world_value)
+        world_category.add_config_value(WorldDefinitions.get_enabled_config_value())
+        world_category.add_model_part(WorldDefinitions.get_settings_part())
         result.add_base_group(world_category)
 
         world_events_category = ConfigValueGroup(WorldEventsDefinitions.GROUP, WorldEventsDefinitions.GROUP, WorldEventsDefinitions.PAGE_DESCRIPTION, on_value_change_callback,
-                                                 page=WORLD_PAGE) # Not a tab of its own: below World Stories
-        for world_event_value in WorldEventsDefinitions.get_config_values():
-            world_events_category.add_config_value(world_event_value)
+                                                 page=WORLD_PAGE) # Not a main tab: Events, inside the World tab
+        world_events_category.add_config_value(WorldEventsDefinitions.get_enabled_config_value())
+        world_events_category.add_model_part(WorldEventsDefinitions.get_settings_part())
         result.add_base_group(world_events_category)
 
         other_category = ConfigValueGroup("Other", "Other", "Other settings.", on_value_change_callback)
@@ -520,6 +448,93 @@ class MantellaConfigValueDefinitionsNew:
         return result
 
     @staticmethod
+    def __model_parts(tasks: list[tuple[str, str, bool]]) -> list[ModelPart]:
+        """The top of the LLM page: a line for each job a model does, in four parts. *tasks*: (key, label, can use the Summary model instead)"""
+        llm = LLMDefinitions
+        world_definitions = {key: definitions for definitions in (WorldDefinitions, WorldEventsDefinitions) for key in (definitions.WRITER_KEY, definitions.JUDGE_KEY)}
+        models: dict[str, dict[str, str]] = { # default_model and note, for the tasks that have their own
+            "advanced_actions": {"default_model": ADVANCED_ACTIONS_DEFAULT_MODEL}, # the other tasks' default model can't pick actions
+            llm.PROOFREAD_KEY: {"default_model": llm.PROOFREAD_DEFAULT_MODEL, "note": llm.PROOFREAD_MODEL_NOTE}, # a fast one, as the NPCs wait for it
+            **{key: {"note": definitions.model_note(key)} for key, definitions in world_definitions.items()},
+        }
+        default_params: dict[str, dict[str, Any]] = {llm.PROOFREAD_KEY: llm.PROOFREAD_DEFAULT_PARAMS,
+                                                     **{key: definitions.DEFAULT_PARAMS for key, definitions in world_definitions.items()}}
+        switches = {"fallback": llm.get_fallback_llm_enabled_config_value(),
+                    "advanced_actions": ActionDefinitions.get_advanced_actions_own_model_config_value()}
+        sending = {"thoughts": OtherDefinitions.get_inner_monologue_load_count_config_value(), # how much of what the model wrote the NPCs get
+                   "reflection": OtherDefinitions.get_personal_reflection_load_mode_config_value()}
+
+        def details(key: str, params: ConfigValue, token_count: ConfigValue) -> tuple[ConfigValue, ...]:
+            return params.in_row(f"{key}_details_row"), token_count.in_row(f"{key}_details_row")
+
+        def job_of(key: str, label: str, has_summary_option: bool) -> ModelJob:
+            switch = llm.get_memory_task_use_summary_model_config_value(key, label) if has_summary_option else switches.get(key)
+            shown_when = None
+            if switch is not None:
+                shown_when = f"{switch.identifier}=False" if has_summary_option else switch.identifier
+            return ModelJob(
+                label,
+                llm.get_memory_task_llm_api_config_value(key, label, has_summary_option, llm.PROOFREAD_SERVICE_NOTE if key == llm.PROOFREAD_KEY else ""),
+                llm.get_memory_task_model_config_value(key, label, has_summary_option, **models.get(key, {})),
+                details(key, llm.get_memory_task_llm_params_config_value(key, label, has_summary_option, default_params.get(key)),
+                        llm.get_memory_task_custom_token_count_config_value(key, label, has_summary_option)),
+                switch=switch, shown_when=shown_when, boxes=((sending[key].name, sending[key]),) if key in sending else ())
+
+        jobs = {key: job_of(key, label, has_summary_option) for key, label, has_summary_option in tasks}
+        decision_switch = llm.get_game_master_use_decision_model_config_value()
+        basic = (
+            ModelJob("Single NPC", llm.get_llm_api_config_value(), llm.get_model_config_value(),
+                     details("single", llm.get_llm_params_config_value(), llm.get_custom_token_count_config_value())),
+            ModelJob("Multi-NPC & Radiant", llm.get_multi_npc_llm_api_config_value(), llm.get_multi_npc_model_config_value(),
+                     details("multi_npc", llm.get_multi_npc_llm_params_config_value(), llm.get_multi_npc_custom_token_count_config_value())),
+            ModelJob("Game Master", llm.get_game_master_llm_api_config_value(), llm.get_game_master_model_config_value(),
+                     details("game_master", llm.get_game_master_llm_params_config_value(), llm.get_game_master_custom_token_count_config_value()),
+                     note="Not used: the decision model is on", note_when=decision_switch.identifier),
+            ModelJob("Game Master Decision", llm.get_game_master_decision_service_config_value(), llm.get_game_master_decision_model_config_value(),
+                     switch=decision_switch, shown_when=decision_switch.identifier),
+            ModelJob("Summary", llm.get_summary_llm_api_config_value(), llm.get_summary_model_config_value(),
+                     details("summary", llm.get_summary_llm_params_config_value(), llm.get_summary_custom_token_count_config_value())),
+            jobs["fallback"],
+        )
+        max_sentences = SettingsLine("Max Sentences per Response", (("Single NPC", llm.get_max_response_sentences_single_config_value()),
+                                                                    ("Multi NPC", llm.get_max_response_sentences_multi_config_value())))
+        turn_thoughts_to_keep = llm.get_turn_thoughts_to_keep_config_value()
+        turn_thoughts = SettingsLine("Turn Thoughts", (("", llm.get_read_thoughts_after_sentence_cap_config_value()),
+                                                       ("", llm.get_game_master_include_turn_thoughts_config_value()),
+                                                       (turn_thoughts_to_keep.name, turn_thoughts_to_keep)),
+                                     switch=llm.get_turn_thoughts_config_value(), stacked=True)
+        return [
+            ModelPart(BASIC_PART, basic, (max_sentences,)),
+            ModelPart(THOUGHTS_PART, (jobs["thoughts"], jobs["reflection"]), (turn_thoughts,)),
+            ModelPart(WORLD_PART, tuple(jobs[key] for key in world_definitions)),
+            ModelPart(OTHERS_PART, (jobs["npc_event"], jobs["advanced_actions"], jobs[llm.PROOFREAD_KEY])),
+        ]
+
+    @staticmethod
+    def __quality_of_life_part() -> ModelPart:
+        """Quality of Life on the LLM page: lines without a model"""
+        llm, other = LLMDefinitions, OtherDefinitions
+        drop_sentences, placement = llm.get_drop_last_sentences_single_config_value(), llm.get_decensor_assistant_placement_config_value()
+        # Without "(One-on-One)" and "(Multi-NPC)", which the line's name says already
+        per_conversation, per_request, pool = "Enable Per-Conversation Random LLM Selection", "Enable Per-Request Random LLM", "LLM Pool"
+        lines = (
+            SettingsLine("Bios and Memories", (("", llm.get_multi_npc_bios_only_config_value()), ("", llm.get_save_bios_for_new_npcs_config_value()))),
+            SettingsLine("In-Game Date in Memory", (("", llm.get_memory_times_count_days_config_value()), ("", llm.get_memory_times_latest_only_config_value())),
+                         switch=llm.get_memory_times_config_value()),
+            SettingsLine("Claude Prompt Caching", (("", llm.get_sonnet_prompt_caching_config_value()),)),
+            SettingsLine("NPC Replies", ((drop_sentences.name, drop_sentences), ("", llm.get_replace_braille_blank_config_value()))),
+            SettingsLine("Decensor Bypass", ((placement.name, placement),), switch=llm.get_enable_decensor_bypass_config_value()),
+            # The pool always shows: both switches above it pick from it, and it is filled before they are turned on
+            SettingsLine("Random LLM (One-on-One)", ((per_conversation, other.get_random_llm_one_on_one_enabled_config_value()),
+                                                     (per_request, other.get_random_llm_one_on_one_per_request_enabled_config_value()),
+                                                     (pool, other.get_llm_pool_one_on_one_config_value()))),
+            SettingsLine("Random LLM (Multi-NPC)", ((per_conversation, other.get_random_llm_multi_npc_enabled_config_value()),
+                                                    (per_request, other.get_random_llm_multi_npc_per_request_enabled_config_value()),
+                                                    (pool, other.get_llm_pool_multi_npc_config_value()))),
+        )
+        return ModelPart(QUALITY_OF_LIFE_PART, lines=lines, below_settings=True)
+
+    @staticmethod
     def __conversation_groups(on_value_change_callback: Callable[..., Any] | None, actions: list[Action]) -> list[ConfigValueGroup]:
         """The settings at the end of the Conversation page, one section each: who speaks when in Game Master Mode, and the Shout and event
         options the game only sends to Mantella. Each section can be folded away, and shows its title on the fold. Last, not folded and under its
@@ -527,11 +542,11 @@ class MantellaConfigValueDefinitionsNew:
         def section(identifier: str, title: str, description: str) -> ConfigValueGroup:
             return ConfigValueGroup(identifier, title, description, on_value_change_callback, page=CONVERSATION_PAGE, foldable=True)
 
-        all_conversations = section("Conversation", "All Conversations", ConversationDefinitions.ALL_CONVERSATIONS_DESCRIPTION)
-        all_conversations.add_config_value(LLMDefinitions.get_game_master_addressed_threshold_config_value())
-        all_conversations.add_config_value(LLMDefinitions.get_game_master_history_message_count_config_value())
-        for value in ConversationDefinitions.get_talk_config_values(SHARED):
-            all_conversations.add_config_value(value)
+        global_settings = section("Conversation", "Global Settings", ConversationDefinitions.GLOBAL_SETTINGS_DESCRIPTION)
+        global_settings.add_headed_lines(
+            *ConversationDefinitions.get_talk_lines(SHARED),
+            ConversationDefinitions.get_game_master_lines(LLMDefinitions.get_game_master_addressed_threshold_config_value(),
+                                                          LLMDefinitions.get_game_master_history_message_count_config_value()))
 
         actions_section = ConfigValueGroup("ConversationActions", "Actions", ActionDefinitions.section_description(actions), on_value_change_callback,
                                            page=CONVERSATION_PAGE)
@@ -543,9 +558,9 @@ class MantellaConfigValueDefinitionsNew:
 
         def own_talk_settings(target: ConfigValueGroup, kind: str):
             """A kind's "Use its own settings" switch, then its own talk settings, which only show while it is on"""
-            target.add_config_value(ConversationDefinitions.get_use_own_settings_config_value(kind))
-            for value in ConversationDefinitions.get_talk_config_values(kind):
-                target.add_config_value(value)
+            switch = ConversationDefinitions.get_use_own_settings_config_value(kind)
+            target.add_config_value(switch)
+            target.add_headed_lines(*ConversationDefinitions.get_talk_lines(kind), switch=switch)
 
         until_your_turn = ("After you speak, the NPCs reply one after another until it's your turn again. Max NPC Turns per Player Turn, below, "
                            "is the most NPC replies in a row before your turn comes anyway.")
@@ -614,4 +629,4 @@ class MantellaConfigValueDefinitionsNew:
         vanilla_dialogues.add_config_value(OtherDefinitions.get_heard_lines_ignored_npcs_config_value())
         vanilla_dialogues.add_config_value(OtherDefinitions.get_heard_lines_story_quests_config_value())
         vanilla_dialogues.add_config_value(OtherDefinitions.get_heard_lines_chatter_quests_config_value())
-        return [all_conversations, group, shout, director, npc_initiative, *event_sections, npc_event, vanilla_dialogues, actions_section]
+        return [global_settings, group, shout, director, npc_initiative, *event_sections, npc_event, vanilla_dialogues, actions_section]

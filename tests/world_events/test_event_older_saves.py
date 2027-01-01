@@ -6,7 +6,6 @@ import pytest
 
 from src.quest_tags.conditions import CheckList
 from src.quest_tags.history import write_json
-from src.ui.world_events_rows import status_text
 from src.world_stories.story import WAITING, WRITTEN
 from tests.world_events.event_world import ANNA, BJORN, CARLA, KARI, LEIF, WHITERUN_NAMES, WORLD_ID, EventWorld, names_of
 
@@ -504,9 +503,9 @@ def test_an_event_that_was_saved_with_its_old_ending(world: EventWorld, status):
     data["events"][0]["status"] = status
     write_json(world.store.path, data)
     world.start_again()
-    assert world.event.to_dict() == event.to_dict() and status_text(world.event) == "Has happened"
+    assert world.event.to_dict() == event.to_dict() and not world.event.is_waiting
     world.day(9)
-    assert world.event.is_waiting and status_text(world.event) == "Has not happened yet" and not world.all_memories()
+    assert world.event.is_waiting and not world.all_memories()
     world.day(10)
     assert world.events_in_memory(ANNA) == [1] and world.requests == 2
 

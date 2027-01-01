@@ -33,6 +33,7 @@ class Job:
     is_done: bool = False
     has_failed: bool = False
     work: Callable[[], str] | None = None
+    what: tuple[Any, ...] = () # What it writes. Nothing else is written there until it is done (_start_job)
 
     def finish(self, message: str, has_failed: bool = False) -> None:
         self.message, self.has_failed = message, has_failed
@@ -69,7 +70,7 @@ class DailyWork:
     A_KIND = "" # "a story"
     HAS_BEGUN = "has begun" # What a new one has done
     FILE_NAME = ""
-    NOTHING_TO_DO = "" # For the page, if a check had nothing to do
+    NOTHING_TO_DO = "" # For the log, if a check had nothing to do. The page leaves it out (is_news)
     LOG = get_topic_logger(LogTopic.WORLD_STORIES)
 
     def __init__(self, context: WorldContext, runs_in_background: bool = True, turn: Any = None):
@@ -88,6 +89,7 @@ class DailyWork:
         self.__changed = threading.Condition(threading.RLock())
         self.__check: WaitingCheck | None = None
         self.__jobs: deque[Job] = deque()
+        self.__unfinished: list[Job] = [] # Those that wait, and the one that is being written now
         self.__to_settle: dict[str, Any] = {}
         self.__after_conversation: WaitingCheck | None = None # The last check, if something in it waits for the end of the conversation
         self._last_paid_check: float | None = None # Real time, for the pause between checks
@@ -196,6 +198,10 @@ class DailyWork:
     def activity(self) -> str:
         """What is being written now, for the page. '' if nothing is"""
         return self._activity
+
+    def is_news(self, message: str) -> bool:
+        """Whether a saved message says anything the player can use. On most days, there is nothing to write"""
+        return not message.endswith(f": {self.NOTHING_TO_DO}.")
 
     # --- Messages from the game ---
 
@@ -338,11 +344,11 @@ class DailyWork:
         except Exception as e: # Never stops a conversation
             self.LOG.error(f"{self.NAME} could not look at the names of the people in the conversation: {e}", exc_info=True)
 
-    def conversation_ended(self, remembered_by: Iterable[str] = ()) -> None:
-        """After its summary was saved. Never sends a request, except for what waited for this
+    def conversation_ended(self, talked_with: Iterable[str] = ()) -> None:
+        """After its summary was saved, if summaries are on. Never sends a request, except for what waited for this
 
         Args:
-            remembered_by: for whom a summary was saved, as the game names them. Only World Stories uses it
+            talked_with: who was in it for long enough for a summary, as the game names them. Only World Stories uses it
         """
         with self.__changed:
             if not self._context.conversation.ended():
@@ -594,11 +600,14 @@ class DailyWork:
         finally:
             self.__shorten_memories()
 
-    def _start_job(self, check: Callable[[], None], work: Callable[[], str], message: str, is_one_turn: bool = True) -> Job:
+    def _start_job(self, what: tuple[Any, ...], check: Callable[[], None], work: Callable[[], str], message: str, is_one_turn: bool = True, busy: str = "") -> Job:
         """Refuses right away what can't be done, and does the rest on the background thread
 
         Args:
+            what: the playthrough and the number of the story or event, or what a new one begins with. While a job for it is unfinished, another
+                one is refused, so a double click is not paid for twice
             is_one_turn: False for something long that lets the other feature write in between
+            busy: what to say then. '' for a story or an event that is already there
         """
         try:
             check()
@@ -610,8 +619,12 @@ class DailyWork:
                 check() # Again, as it may have had to wait for its turn
                 return work()
 
-        job = Job(message, work=check_and_work)
+        job = Job(message, work=check_and_work, what=what)
         with self.__changed:
+            self.__unfinished = [other for other in self.__unfinished if not other.is_done]
+            if any(other.what == what for other in self.__unfinished):
+                return Job(busy or f"This {self.KIND} is being written already. Wait until that is done.", is_done=True, has_failed=True)
+            self.__unfinished.append(job)
             self.__jobs.append(job)
             self.__wake()
         return job
@@ -648,7 +661,10 @@ class DailyWork:
                 raise ChangeRefused(self._as_sentence(notes))
             return f"{self._news_of(item)}. You can read it on the World tab."
 
-        return self._start_job(check, work, f"Inventing {self.A_KIND}{f' about {about.name}' if about else ''}. This takes about a minute.")
+        what = (world_id, about.key if about else "", tag, tuple(person.key for person in others), idea)
+        subject = f" about {about.name}" if about else f" with the tag {tag}" if tag else ""
+        return self._start_job(what, check, work, f"Inventing {self.A_KIND}{subject}. This takes about a minute.",
+                               busy=f"{self.A_KIND[:1].upper()}{self.A_KIND[1:]} that begins with exactly this is being written already. Wait until it is there, or choose something else.")
 
     @staticmethod
     def _find_selected(people: StoryPeople, wanted: Iterable[PersonRef], except_item: int | None = None) -> list[Character]:

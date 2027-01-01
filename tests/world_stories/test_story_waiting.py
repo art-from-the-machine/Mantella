@@ -7,6 +7,7 @@ import pytest
 from src.world_stories.game_news import IS_AT, MISSING, GameNews, NewsRequest, waiting_message
 from src.world_stories.places import Places
 from src.world_stories.story import MEETING_INSTEAD, MISSED, NOT_COME, NOT_POSSIBLE, PERSON_GONE, SKIPPED, TALKED, TRAVELS, Meeting, Story, StoryStep, WaitsForPlayer
+from src.world_stories.story_texts import steps_text
 from src.world_stories.story_waiting import WaitingAnswer, read_waiting
 from tests.world_stories.story_world import FLAGON, HOLD_IDS, MARE, PLACES, PLAYER, WORLD_ID, World, names_in, section, since_last_step
 from tests.world_stories.test_story_player_wants import NOBODY
@@ -112,12 +113,8 @@ def test_the_buttons_do_not_ask(world: World, button):
     assert len(world.questions) == asked
 
 
-@pytest.mark.parametrize("why", ["summaries", "add-on"])
-def test_it_does_not_ask_if_nobody_can_wait(world: World, why):
-    if why == "summaries":
-        world.config.world_stories_talks_are_remembered = False
-    else:
-        world.is_add_on_new = False
+def test_it_does_not_ask_with_an_older_add_on(world: World):
+    world.is_add_on_new = False
     world.judge.waiting.waits = {ANNA: WHY}
     world.with_story(3)
     assert world.questions == [] and world.waiting == []
@@ -413,7 +410,7 @@ def test_the_player_does_not_come(world: World):
     assert len(world.story.steps) == 1
     world.day(14)
     assert len(world.story.steps) == 2 and len(world.questions) == 1 and world.waiting == [] and world.shown == []
-    assert of_step(world, 1)[0].how_it_ended == NOT_COME and "as you did not come" in world.message
+    assert of_step(world, 1)[0].how_it_ended == NOT_COME and f"{ANNA} no longer waits for you {AT_THE_MARE} ({world.story.title}), because you did not come" in world.message
     assert since_last_step(world.writer.prompts[1]) == since_last_step(world.judge.prompts[1]) == ([], {ANNA: f"[Day 14]\n- {IN_VAIN}"})
     world.day(15)
     assert len(world.questions) == 2 # Before the step after it as usual
@@ -789,7 +786,7 @@ def test_nobody_waits_in_vain_while_they_travel_with_the_player(world: World, ho
     world.day(12)
     if how == "days":
         world.day(14)
-        assert f"{BJORN} no longer waits for you because of {world.story.title}, as you travel together" in world.message
+        assert f"{BJORN} no longer waits for you {AT_THE_MARE} ({world.story.title}), because you travel together" in world.message
     elif how == "without me":
         world.go_on_without_me()
     else:
@@ -880,19 +877,166 @@ def test_the_main_person_travels_with_the_player(world: World):
 
 # --- Turned off ---
 
+MET = f"Afterwards: {ANNA} waited for {PLAYER} {AT_THE_MARE}, and they met and talked on Day 11."
+
+
 def test_conversation_summaries_are_turned_off(world: World):
+    """Everything about who waits works as with them. The story knows that they have met, also in every later step"""
+    world.config.conversation_summary_enabled = False
     world.with_waiting()
-    world.config.world_stories_talks_are_remembered = False
-    assert world.waiting == [] and world.shown == [] and world.short_talk(ANNA, at=MARE) == []
+    assert world.short_talk(ANNA, at=MARE) and world.waiting == [ANNA]
+    assert world.talk_without_summary(ANNA, at=MARE) and world.waiting == [] and world.shown == [] and of_step(world)[0].how_it_ended == TALKED
+    world.start_again() # It is saved
+    asked = len(world.questions)
+    world.day(world.story.next_step_day)
+    assert len(world.story.steps) == 2 and len(world.questions) == asked + 1
+    assert all(MET in prompt and IN_VAIN not in prompt for prompt in (world.questions[-1], world.writer.prompts[-1], world.judge.prompts[-1]))
+    world.day(world.story.next_step_day)
+    assert len(world.story.steps) == 3 and MET in world.writer.prompts[-1]
+
+
+def test_an_ordinary_talk_is_not_noted(world: World):
+    """Only somebody who wanted to talk or waited counts"""
+    world.with_waiting()
+    world.talk_without_summary(BJORN, CARLA)
+    assert world.waiting == [ANNA] and "talked on Day" not in steps_text(world.story.steps, PLAYER)
+
+
+def test_two_people_who_waited_have_met_the_player(world: World):
+    world.with_waiting(ANNA, BJORN)
+    world.talk_without_summary(ANNA, BJORN, at=MARE)
+    assert steps_text(world.story.steps, PLAYER).endswith(f"\nAfterwards: {ANNA} and {BJORN} waited for {PLAYER} {AT_THE_MARE}, and they met and talked on Day 11.")
+
+
+@pytest.mark.parametrize("place", [MARE, FLAGON])
+def test_only_one_of_two_has_met_the_player(world: World, place):
+    """That is enough for both of them to stop waiting, but only one has talked"""
+    world.with_waiting(ANNA, BJORN)
+    world.talk_without_summary(ANNA, at=place)
+    world.start_again() # It is saved
+    assert world.waiting == []
+    assert steps_text(world.story.steps, PLAYER).endswith(f"\nAfterwards: {ANNA} and {BJORN} waited for {PLAYER} {AT_THE_MARE}. {ANNA} and {PLAYER} met and talked on Day 11.")
+
+
+def test_they_meet_in_an_older_save_without_a_summary(world: World):
+    """The step in which the player did not come is written anew"""
+    world.with_waiting()
+    world.day(14)
+    assert len(world.story.steps) == 2 and "did not show up" in world.writer.prompts[-1]
+    world.load_save(11)
+    assert world.waiting == [ANNA] and len(world.story.steps) == 2
+    world.talk_without_summary(ANNA, at=MARE)
+    assert len(world.story.steps) == 1 and world.waiting == []
+    world.day(world.story.next_step_day)
+    assert len(world.story.steps) == 2 and MET in world.writer.prompts[-1] and "did not show up" not in world.writer.prompts[-1] + world.memories(ANNA)
+
+
+def test_the_meeting_comes_back_with_the_step_after_it(world: World):
+    """An older save is loaded, and the player does nothing differently"""
+    world.with_waiting()
     world.day(12)
-    assert len(world.story.steps) == 2 and of_step(world, 1)[0].how_it_ended == NOT_POSSIBLE and "did not show up" not in world.writer.prompts[1]
+    world.talk_without_summary(ANNA, at=MARE)
+    day = world.story.next_step_day
+    world.day(day)
+    world.load_save(11)
+    assert world.waiting == [ANNA] and "met and talked" not in steps_text(world.story.steps, PLAYER)
+    world.day(day)
+    assert len(world.story.steps) == 2 and "met and talked on Day 12" in steps_text(world.story.steps, PLAYER)
+
+
+@pytest.mark.parametrize("is_first", [True, False], ids=["before Mantella hears of the conversation", "during it"])
+def test_a_meeting_with_meet_at_is_kept(world: World, is_first):
+    """The game takes care of it and says when it is over"""
+    world.with_waiting()
+    world.hear(meeting(world))
+    world.day(12)
+    if is_first:
+        world.hear()
+        world.time += 5
+        world.stories.conversation_ended() # Every start begins with this, in case the one before was left open
+    world.talk_to(ANNA)
+    world.tell(ANNA)
+    if not is_first:
+        world.hear()
+    world.time += 1000 # A long one
+    world.stories.conversation_ended([world.in_game(ANNA).name])
+    world.day(world.story.next_step_day)
+    text = f"{ANNA} waited for {PLAYER} at Dragonsreach, and they met and talked on Day 12."
+    assert len(world.story.steps) == 2 and all(text in prompt for prompt in (world.questions[-1], world.writer.prompts[-1], world.judge.prompts[-1]))
+    world.load_save(11)
+    assert text not in steps_text([step for step in world.story.steps if not step.is_waiting], PLAYER)
+
+
+def test_a_meeting_that_was_not_agreed_on_in_the_loaded_save(world: World):
+    """The save is from earlier on the same day. The game's first request after it names no news"""
+    world.with_waiting()
+    world.hear(meeting(world))
+    world.load_save(11)
+    world.stories.request_for_news(WORLD_ID, NewsRequest())
+    world.stories.conversation_starts(WORLD_ID, 11, [world.in_game(ANNA)])
+    world.stories.conversation_ended([world.in_game(ANNA).name])
+    assert "met and talked" not in steps_text(world.story.steps, PLAYER)
+
+
+@pytest.mark.parametrize("is_asked_for_news", [True, False])
+def test_an_older_save_is_loaded_during_the_meeting(world: World, is_asked_for_news):
+    """It is from before they agreed on it. The old conversation is still open in Mantella, and only ends when the next one starts"""
+    world.with_waiting()
+    world.hear(meeting(world))
+    world.hear()
+    world.talk_to(ANNA)
+    world.load_save(11)
+    if is_asked_for_news:
+        world.stories.request_for_news(WORLD_ID, NewsRequest())
+    world.stories.conversation_ended([world.in_game(ANNA).name])
+    assert "met and talked" not in steps_text(world.story.steps, PLAYER)
+
+
+@pytest.mark.parametrize("is_first", [True, False], ids=["before Mantella hears of the conversation", "during it"])
+def test_a_meeting_begins_at_midnight(world: World, is_first):
+    """The game says that it was kept a moment before it says that the next day has begun"""
+    world.with_waiting()
+    world.hear(Meeting(world.in_game(ANNA), "Dragonsreach", "a reason", False, 13))
+    world.day(12)
+    if not is_first:
+        world.talk_to(ANNA)
+    world.hear()
+    if is_first:
+        world.stories.conversation_starts(WORLD_ID, 13, [world.in_game(ANNA)])
+    else:
+        world.day(13)
+    world.stories.conversation_ended([world.in_game(ANNA).name])
+    assert f"{ANNA} waited for {PLAYER} at Dragonsreach, and they met and talked on Day 13." in steps_text(world.story.steps, PLAYER)
+
+
+@pytest.mark.parametrize("why", ["an ordinary talk before it", "called off", "somebody else", "too short"])
+def test_a_meeting_with_meet_at_that_has_not_taken_place(world: World, why):
+    world.with_waiting()
+    later = Meeting(world.in_game(ANNA), "Dragonsreach", "a reason", False, 13)
+    world.hear(later)
+    world.day(12)
+    if why == "an ordinary talk before it":
+        world.talk_without_summary(ANNA)
+    elif why == "called off":
+        world.talk_to(ANNA)
+        world.hear()
+        world.stories.conversation_ended([world.in_game(ANNA).name])
+    else:
+        world.day(13)
+        world.talk_to(ANNA, BJORN)
+        world.hear()
+        world.stories.conversation_ended([world.in_game(BJORN).name] if why == "somebody else" else [])
+        world.time += 1000
+        world.talk_without_summary(ANNA) # Another conversation later on
+    assert "met and talked" not in steps_text(world.story.steps, PLAYER)
 
 
 def test_an_older_add_on_is_installed(world: World):
     world.with_waiting()
     world.is_add_on_new = False
     world.day(12)
-    assert len(world.story.steps) == 2 and world.waiting == []
+    assert len(world.story.steps) == 2 and world.waiting == [] and of_step(world, 1)[0].how_it_ended == NOT_POSSIBLE
+    assert "because the Mantella add-on in your game is too old" in world.message and "did not show up" not in world.writer.prompts[1]
 
 
 def test_world_stories_is_turned_off(world: World):
@@ -1247,15 +1391,6 @@ def test_deleting_a_story_that_is_over_while_somebody_waits(world: World):
     world.day(16)
     world.stories.delete_story(WORLD_ID, 1)
     assert "did not show up" not in world.memories(ANNA) and world.stories.news(WORLD_ID) == GameNews()
-
-
-def test_summaries_are_turned_off_after_the_last_step(world: World):
-    is_ended(world, ANNA)
-    world.config.world_stories_talks_are_remembered = False
-    world.day(14)
-    assert world.waiting == [] and "did not show up" not in world.memories(ANNA)
-    world.config.world_stories_talks_are_remembered = True
-    assert world.waiting == []
 
 
 # --- Prompts the player has changed ---

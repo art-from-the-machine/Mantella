@@ -77,21 +77,21 @@ class LLMDefinitions:
         description = """Selects the LLM service to connect to (either local or via an API).
         
             If you are connecting to a local service (KoboldCpp, textgenwebui etc), please ensure that the service is running and a model is loaded. Your LLM services from the Game page are in this list too: save any other online service, such as DeepSeek, or an AI program on your PC there once, with its own key. An address typed here is saved there for you.
-            After selecting a service, select the model using the option below. Press the *Update* button to load a list of models available from the service.
+            After selecting a service, select the model in the box next to it. Press the *Update* button to load a list of models available from the service.
 
             If you are using an API (OpenAI, OpenRouter, NanoGPT, etc) ensure you have the correct secret key set in the appropriate file for the respective service you are using:
             - OpenAI/OpenRouter: `GPT_SECRET_KEY.txt`
             - NanoGPT: `NANOGPT_SECRET_KEY.txt` (or `GPT_SECRET_KEY.txt` as fallback)
             Player2 needs no key: start the Player2 app and sign in. Leave the model at Picked in the Player2 app for the model chosen there (the free model unless you picked another), or pick one of Player2's models."""
-        return ConfigValueSelection("llm_api","Single NPC LLM Service",description, "OpenRouter", ["OpenRouter", "OpenAI", "NanoGPT", "Player2", "KoboldCpp", "textgenwebui"], allows_free_edit=True, tags=[ConfigValueTag.basic, ConfigValueTag.share_row])
+        return ConfigValueSelection("llm_api","Single NPC LLM Service",description, "OpenRouter", ["OpenRouter", "OpenAI", "NanoGPT", "Player2", "KoboldCpp", "textgenwebui"], allows_free_edit=True)
 
     @staticmethod
     def get_model_config_value() -> ConfigValue:
-        model_description = """Select the model to use. Press the *Update* button to load a list of models available from the service selected above.
+        model_description = """Select the model to use. Press the *Update* button to load a list of models available from the selected service.
                             The list does not provide all details about the models. For additional information please refer to the corresponding sites:
                             - OpenRouter: https://openrouter.ai/docs#models
                             - OpenAI: https://platform.openai.com/docs/models https://openai.com/api/pricing/"""
-        return ConfigValueSelection("model","Single NPC Model",model_description,"openrouter/free",["Custom Model"], allows_values_not_in_options=True, tags=[ConfigValueTag.basic, ConfigValueTag.share_row])
+        return ConfigValueSelection("model","Single NPC Model",model_description,"openrouter/free",["Custom Model"], allows_values_not_in_options=True)
     
     
     @staticmethod
@@ -106,12 +106,12 @@ class LLMDefinitions:
     @staticmethod
     def get_max_response_sentences_single_config_value() -> ConfigValue:
         description = "The maximum number of sentences returned by the LLM on each response in a player<->NPC conversation. Lower this value to reduce waffling.\nNote: The setting 'Number Words TTS' in the Text-to-Speech tab takes precedence over this setting."
-        return ConfigValueInt("max_response_sentences_single","Max Sentences per Response (Single NPC)", description, 4, 1, 999, tags=[ConfigValueTag.basic, ConfigValueTag.share_row])
+        return ConfigValueInt("max_response_sentences_single","Max Sentences per Response (Single NPC)", description, 4, 1, 999)
     
     @staticmethod
     def get_max_response_sentences_multi_config_value() -> ConfigValue:
         description = "The maximum number of sentences returned by the LLM on each response in a player<->multi-NPC conversation. Lower this value to reduce waffling.\nNote: The setting 'Number Words TTS' in the Text-to-Speech tab takes precedence over this setting."
-        return ConfigValueInt("max_response_sentences_multi","Max Sentences per Response (Multi NPC)", description, 12, 1, 999, tags=[ConfigValueTag.basic, ConfigValueTag.share_row])
+        return ConfigValueInt("max_response_sentences_multi","Max Sentences per Response (Multi NPC)", description, 12, 1, 999)
 
     @staticmethod
     def get_llm_response_timeout_config_value() -> ConfigValue:
@@ -167,7 +167,7 @@ class LLMDefinitions:
         description = """If the model chosen is not recognised by Mantella, the token count for the given model will default to this number.
                     If this is not the correct token count for your chosen model, you can change it here.
                     Keep in mind that if this number is greater than the actual token count of the model, then Mantella will crash if a given conversation exceeds the model's token limit."""
-        return ConfigValueInt("custom_token_count","Single NPC Custom Token Count",description, DEFAULT_TOKEN_COUNT, MIN_TOKEN_COUNT, 9999999, tags=[ConfigValueTag.advanced], row_group="token_count_row")
+        return ConfigValueInt("custom_token_count","Single NPC Custom Token Count",description, DEFAULT_TOKEN_COUNT, MIN_TOKEN_COUNT, 9999999)
 
     # How much of the AI model's room each part of a conversation may take (src/config/conversation_room.py corrects values
     # that don't work together). Each description ends with the same note on what the model's room is
@@ -220,7 +220,7 @@ class LLMDefinitions:
         description = """Parameters passed as part of the request to the LLM.
                         A list of the most common parameters can be found here: https://openrouter.ai/docs/parameters.
                         Note that available parameters can vary per LLM provider."""
-        return ConfigValueString("llm_params", "Single NPC Parameters", description, value, tags=[ConfigValueTag.basic], row_group="llm_params_row")
+        return ConfigValueString("llm_params", "Single NPC Parameters", description, value)
 
     @staticmethod
     def get_sonnet_prompt_caching_config_value() -> ConfigValue:
@@ -365,28 +365,28 @@ class LLMDefinitions:
         description = """Selects the LLM service to use for generating conversation summaries.
         
             If you are connecting to a local service (KoboldCpp, textgenwebui etc), please ensure that the service is running and a model is loaded. Your LLM services from the Game page are in this list too: save any other online service, such as DeepSeek, or an AI program on your PC there once, with its own key. An address typed here is saved there for you.
-            After selecting a service, select the model using the option below. Press the *Update* button to load a list of models available from the service.
+            After selecting a service, select the model in the box next to it. Press the *Update* button to load a list of models available from the service.
 
             If you are using an API (OpenAI, OpenRouter, etc) ensure you have the correct secret key set in `GPT_SECRET_KEY.txt` for the respective service you are using.
             
             By default, summaries use the same LLM as conversations. Configure this to use a different (potentially cheaper) model for summaries."""
-        return ConfigValueSelection("summary_llm_api","Summary LLM Service",description, "OpenRouter", ["OpenRouter", "OpenAI", "NanoGPT", "Player2", "KoboldCpp", "textgenwebui"], allows_free_edit=True, tags=[ConfigValueTag.basic, ConfigValueTag.share_row])
+        return ConfigValueSelection("summary_llm_api","Summary LLM Service",description, "OpenRouter", ["OpenRouter", "OpenAI", "NanoGPT", "Player2", "KoboldCpp", "textgenwebui"], allows_free_edit=True)
 
     @staticmethod
     def get_summary_model_config_value() -> ConfigValue:
-        model_description = """Select the model to use for generating conversation summaries. Press the *Update* button to load a list of models available from the service selected above.
+        model_description = """Select the model to use for generating conversation summaries. Press the *Update* button to load a list of models available from the selected service.
                             You can use a different (potentially cheaper) model for summaries than for conversations.
                             The list does not provide all details about the models. For additional information please refer to the corresponding sites:
                             - OpenRouter: https://openrouter.ai/docs#models
                             - OpenAI: https://platform.openai.com/docs/models https://openai.com/api/pricing/"""
-        return ConfigValueSelection("summary_model","Summary Model",model_description,"openrouter/free",["Custom Model"], allows_values_not_in_options=True, tags=[ConfigValueTag.basic, ConfigValueTag.share_row])
+        return ConfigValueSelection("summary_model","Summary Model",model_description,"openrouter/free",["Custom Model"], allows_values_not_in_options=True)
     
     @staticmethod
     def get_summary_custom_token_count_config_value() -> ConfigValue:
         description = """If the summary model chosen is not recognised by Mantella, the token count for the given model will default to this number.
                     If this is not the correct token count for your chosen model, you can change it here.
                     Keep in mind that if this number is greater than the actual token count of the model, then Mantella will crash if a given conversation exceeds the model's token limit."""
-        return ConfigValueInt("summary_custom_token_count","Summary Custom Token Count",description, DEFAULT_TOKEN_COUNT, MIN_TOKEN_COUNT, 9999999, tags=[ConfigValueTag.advanced], row_group="token_count_row")
+        return ConfigValueInt("summary_custom_token_count","Summary Custom Token Count",description, DEFAULT_TOKEN_COUNT, MIN_TOKEN_COUNT, 9999999)
 
     @staticmethod
     def get_summary_llm_params_config_value() -> ConfigValue:
@@ -394,15 +394,15 @@ class LLMDefinitions:
                     Common parameters include temperature (0.0-2.0), top_p (0.0-1.0), frequency_penalty (0.0-1.0), presence_penalty (0.0-1.0).
                     Lower temperature values produce more consistent outputs, while higher values increase creativity."""
         default_params = json.dumps({"max_tokens": 5000, "temperature": 0.1, "top_p": 0.9}, indent=4)
-        return ConfigValueString("summary_llm_params","Summary LLM Parameters",description, default_params, tags=[ConfigValueTag.basic], row_group="llm_params_row")
+        return ConfigValueString("summary_llm_params","Summary LLM Parameters",description, default_params)
 
     # Private Thoughts / Personal Reflection LLM Configuration
     # key is "thoughts" or "reflection"; label is the display name used in the UI.
     @staticmethod
     def get_memory_task_use_summary_model_config_value(key: str, label: str) -> ConfigValue:
         description = f"""Use the active Summary model (service, model, parameters, token count and profile) for {label}.
-                        Disable to use the dedicated {label} service, model and parameters configured below."""
-        return ConfigValueBool(f"{key}_use_summary_model", f"Use Summary Model for {label}", description, True, tags=[ConfigValueTag.basic, ConfigValueTag.share_row])
+                        Disable to use the dedicated {label} service, model and parameters: they show on this line then."""
+        return ConfigValueBool(f"{key}_use_summary_model", f"Use Summary Model for {label}", description, True)
 
     @staticmethod
     def get_memory_task_llm_api_config_value(key: str, label: str, has_summary_option: bool = True, note: str = "") -> ConfigValue:
@@ -414,10 +414,10 @@ class LLMDefinitions:
         description = f"""{first_lines}Selects the LLM service to use for {label}{when_own_model}.
 
             If you are connecting to a local service (KoboldCpp, textgenwebui etc), please ensure that the service is running and a model is loaded. Your LLM services from the Game page are in this list too: save any other online service, such as DeepSeek, or an AI program on your PC there once, with its own key. An address typed here is saved there for you.
-            After selecting a service, select the model using the option below. Press the *Update* button to load a list of models available from the service.
+            After selecting a service, select the model in the box next to it. Press the *Update* button to load a list of models available from the service.
 
             If you are using an API (OpenAI, OpenRouter, etc) ensure you have the correct secret key set in `GPT_SECRET_KEY.txt` for the respective service you are using."""
-        return ConfigValueSelection(f"{key}_llm_api",f"{label} LLM Service",description, "OpenRouter", ["OpenRouter", "OpenAI", "NanoGPT", "Player2", "KoboldCpp", "textgenwebui"], allows_free_edit=True, tags=[ConfigValueTag.basic, ConfigValueTag.share_row])
+        return ConfigValueSelection(f"{key}_llm_api",f"{label} LLM Service",description, "OpenRouter", ["OpenRouter", "OpenAI", "NanoGPT", "Player2", "KoboldCpp", "textgenwebui"], allows_free_edit=True)
 
     @staticmethod
     def get_memory_task_model_config_value(key: str, label: str, has_summary_option: bool = True, default_model: str = "openrouter/free", note: str = "") -> ConfigValue:
@@ -425,11 +425,11 @@ class LLMDefinitions:
         when_own_model = f" when 'Use Summary Model for {label}' is disabled" if has_summary_option else ""
         first_lines = f"""{note}
                             """ if note else ""
-        model_description = f"""{first_lines}Select the model to use for {label}{when_own_model}. Press the *Update* button to load a list of models available from the service selected above.
+        model_description = f"""{first_lines}Select the model to use for {label}{when_own_model}. Press the *Update* button to load a list of models available from the selected service.
                             The list does not provide all details about the models. For additional information please refer to the corresponding sites:
                             - OpenRouter: https://openrouter.ai/docs#models
                             - OpenAI: https://platform.openai.com/docs/models https://openai.com/api/pricing/"""
-        return ConfigValueSelection(f"{key}_model",f"{label} Model",model_description,default_model,["Custom Model"], allows_values_not_in_options=True, tags=[ConfigValueTag.basic, ConfigValueTag.share_row])
+        return ConfigValueSelection(f"{key}_model",f"{label} Model",model_description,default_model,["Custom Model"], allows_values_not_in_options=True)
 
     @staticmethod
     def get_memory_task_custom_token_count_config_value(key: str, label: str, has_summary_option: bool = True) -> ConfigValue:
@@ -437,7 +437,7 @@ class LLMDefinitions:
         if has_summary_option:
             description += f"""
                     Only used when 'Use Summary Model for {label}' is disabled."""
-        return ConfigValueInt(f"{key}_custom_token_count",f"{label} Custom Token Count",description, DEFAULT_TOKEN_COUNT, MIN_TOKEN_COUNT, 9999999, tags=[ConfigValueTag.advanced], row_group="memory_token_count_row")
+        return ConfigValueInt(f"{key}_custom_token_count",f"{label} Custom Token Count",description, DEFAULT_TOKEN_COUNT, MIN_TOKEN_COUNT, 9999999)
 
     @staticmethod
     def get_memory_task_llm_params_config_value(key: str, label: str, has_summary_option: bool = True, default_params: dict[str, Any] | None = None) -> ConfigValue:
@@ -446,7 +446,7 @@ class LLMDefinitions:
         description = f"""Parameters for the {label} LLM model. These should be in JSON format.{when_own_model}
                     Common parameters include temperature (0.0-2.0), top_p (0.0-1.0), frequency_penalty (0.0-1.0), presence_penalty (0.0-1.0)."""
         params = json.dumps(default_params or {"max_tokens": 5000, "temperature": 0.1, "top_p": 0.9}, indent=4)
-        return ConfigValueString(f"{key}_llm_params",f"{label} LLM Parameters",description, params, tags=[ConfigValueTag.basic], row_group="memory_llm_params_row")
+        return ConfigValueString(f"{key}_llm_params",f"{label} LLM Parameters",description, params)
 
     # Proofread What You Said: a separate LLM fixes clear mistakes in what the player said or typed before the NPCs get it
     PROOFREAD_KEY = "proofread"
@@ -488,9 +488,9 @@ class LLMDefinitions:
 
     @staticmethod
     def get_fallback_llm_enabled_config_value() -> ConfigValue:
-        description = """When the LLM service returns an error before any text of an NPC's reply (e.g. the model's content filter blocks the request), ask the Fallback model below for that reply instead.
+        description = """When the LLM service returns an error before any text of an NPC's reply (e.g. the model's content filter blocks the request), ask the Fallback model for that reply instead.
                         Applies to NPC replies in conversations only, not to summaries, the Game Master or the NPC Event Generator."""
-        return ConfigValueBool("fallback_llm_enabled", "Use Fallback Model on LLM Errors", description, False, tags=[ConfigValueTag.basic])
+        return ConfigValueBool("fallback_llm_enabled", "Use Fallback Model on LLM Errors", description, False)
 
     # Multi-NPC LLM Configuration
     @staticmethod
@@ -498,29 +498,29 @@ class LLMDefinitions:
         description = """Selects the LLM service to connect to for multi-NPC conversations (either local or via an API).
         
             If you are connecting to a local service (KoboldCpp, textgenwebui etc), please ensure that the service is running and a model is loaded. Your LLM services from the Game page are in this list too: save any other online service, such as DeepSeek, or an AI program on your PC there once, with its own key. An address typed here is saved there for you.
-            After selecting a service, select the model using the option below. Press the *Update* button to load a list of models available from the service.
+            After selecting a service, select the model in the box next to it. Press the *Update* button to load a list of models available from the service.
 
             If you are using an API (OpenAI, OpenRouter, NanoGPT, etc) ensure you have the correct secret key set in the appropriate file for the respective service you are using:
             - OpenAI/OpenRouter: `GPT_SECRET_KEY.txt`
             - NanoGPT: `NANOGPT_SECRET_KEY.txt` (or `GPT_SECRET_KEY.txt` as fallback)"""
-        return ConfigValueSelection("multi_npc_llm_api","Multi-NPC & Radiant LLM Service",description, "OpenRouter", ["OpenRouter", "OpenAI", "NanoGPT", "Player2", "KoboldCpp", "textgenwebui"], allows_free_edit=True, tags=[ConfigValueTag.basic, ConfigValueTag.share_row])
+        return ConfigValueSelection("multi_npc_llm_api","Multi-NPC & Radiant LLM Service",description, "OpenRouter", ["OpenRouter", "OpenAI", "NanoGPT", "Player2", "KoboldCpp", "textgenwebui"], allows_free_edit=True)
 
     @staticmethod
     def get_multi_npc_model_config_value() -> ConfigValue:
-        model_description = """Select the model to use for multi-NPC conversations. Press the *Update* button to load a list of models available from the service selected above.
+        model_description = """Select the model to use for multi-NPC conversations. Press the *Update* button to load a list of models available from the selected service.
                             You can use a different model for multi-NPC conversations than for single-NPC conversations.
                             **Note:** This setting also applies to radiant conversations.
                             The list does not provide all details about the models. For additional information please refer to the corresponding sites:
                             - OpenRouter: https://openrouter.ai/docs#models
                             - OpenAI: https://platform.openai.com/docs/models https://openai.com/api/pricing/"""
-        return ConfigValueSelection("multi_npc_model","Multi-NPC & Radiant Model",model_description,"openrouter/free",["Custom Model"], allows_values_not_in_options=True, tags=[ConfigValueTag.basic, ConfigValueTag.share_row])
+        return ConfigValueSelection("multi_npc_model","Multi-NPC & Radiant Model",model_description,"openrouter/free",["Custom Model"], allows_values_not_in_options=True)
     
     @staticmethod
     def get_multi_npc_custom_token_count_config_value() -> ConfigValue:
         description = """If the multi-NPC model chosen is not recognised by Mantella, the token count for the given model will default to this number.
                     If this is not the correct token count for your chosen model, you can change it here.
                     Keep in mind that if this number is greater than the actual token count of the model, then Mantella will crash if a given conversation exceeds the model's token limit."""
-        return ConfigValueInt("multi_npc_custom_token_count","Multi-NPC & Radiant Custom Token Count",description, DEFAULT_TOKEN_COUNT, MIN_TOKEN_COUNT, 9999999, tags=[ConfigValueTag.advanced], row_group="token_count_row")
+        return ConfigValueInt("multi_npc_custom_token_count","Multi-NPC & Radiant Custom Token Count",description, DEFAULT_TOKEN_COUNT, MIN_TOKEN_COUNT, 9999999)
 
     @staticmethod
     def get_multi_npc_llm_params_config_value() -> ConfigValue:
@@ -528,36 +528,39 @@ class LLMDefinitions:
                     Common parameters include temperature (0.0-2.0), top_p (0.0-1.0), frequency_penalty (0.0-1.0), presence_penalty (0.0-1.0).
                     Higher temperature values can help with more dynamic multi-character interactions."""
         default_params = json.dumps({"max_tokens": 5000, "temperature": 0.8, "top_p": 0.9}, indent=4)
-        return ConfigValueString("multi_npc_llm_params","Multi-NPC & Radiant LLM Parameters",description, default_params, tags=[ConfigValueTag.basic], row_group="llm_params_row")
+        return ConfigValueString("multi_npc_llm_params","Multi-NPC & Radiant LLM Parameters",description, default_params)
 
     @staticmethod
     def get_multi_npc_bios_only_config_value() -> ConfigValue:
-        description = """Send only character bios to the LLM in single-NPC and multi-NPC conversations.
-                        When enabled, conversation summaries are omitted from prompts. Other behaviors remain unchanged."""
-        return ConfigValueBool("multi_npc_bios_only", "Send Only Bios (Single + Multi)", description, False, tags=[ConfigValueTag.share_row, ConfigValueTag.advanced])
+        description = """NPCs talk without their memories and private thoughts. Their bio and Personal Reflection are still sent.
+                        Nothing is deleted: turn this off and they remember again."""
+        return ConfigValueBool("multi_npc_bios_only", "Don't Send Memories", description, False, tags=[ConfigValueTag.share_row, ConfigValueTag.advanced])
 
     @staticmethod
     def get_memory_times_config_value() -> ConfigValue:
-        description = """Each memory NPCs read starts with when it happened, like [Day 256, 10 at night].
-                        It's always saved with the memory, so this works for memories saved before you turn it on."""
+        description = """When NPCs talk, their memories are sent to the LLM with the in-game date they happened.
+                        The date is always saved in the memory file, on or off. This only changes what is sent, so it works for memories saved before you turn it on."""
         return ConfigValueBool("memory_times", "Enable In-Game Date in Memory", description, True)
 
     @staticmethod
     def get_memory_times_count_days_config_value() -> ConfigValue:
-        description = """NPCs see the day of each memory and today's day, so they know how many days ago it was.
-                        Off: only the time of day, like [10 at night]."""
+        description = """On: the day and the time are sent, like [Day 256, 10 at night]. Today's day is sent too, so NPCs know how many days ago it was.
+                        Off: only the time is sent, like [10 at night].
+                        The memory file keeps both either way."""
         return ConfigValueBool("memory_times_count_days", "Include Day Count", description, True)
 
     @staticmethod
     def get_memory_times_latest_only_config_value() -> ConfigValue:
-        description = """Only the NPC's latest memory says when it happened."""
-        return ConfigValueBool("memory_times_latest_only", "Latest Memory Only", description, True)
+        description = """On: only the NPC's newest memory is sent with its date. The older memories are sent without theirs.
+                        Off: every memory is sent with its date.
+                        The memory file keeps every date either way."""
+        return ConfigValueBool("memory_times_latest_only", "Date on Latest Memory Only", description, True)
 
     @staticmethod
     def get_save_bios_for_new_npcs_config_value() -> ConfigValue:
         description = """The first time you talk to an NPC with no bio, their one-line bio is added to the Bio Editor so you can edit it.
                         Crowds that share a name, like Bandit or Whiterun Guard, are left out."""
-        return ConfigValueBool("save_bios_for_new_npcs", "Save a bio for NPCs who don't have one", description, True)
+        return ConfigValueBool("save_bios_for_new_npcs", "Create a bio for NPCs who don't have one", description, True)
 
     @staticmethod
     def get_enable_decensor_bypass_config_value() -> ConfigValue:
@@ -656,7 +659,7 @@ class LLMDefinitions:
     def get_multi_npc_game_master_director_max_npc_turns_config_value() -> ConfigValue:
         description = """The most NPC replies in a row before you can direct the scene again, in Director Mode (with Game Master Mode, or in Shout).
                         The Game Master never gives you the turn in this mode, so the NPCs reply until this limit, unless nobody is left who may speak.
-                        Who still speaks once it is reached is set by the talk settings (Director Mode's own, or the shared ones in All Conversations).
+                        Who still speaks once it is reached is set by the talk settings (Director Mode's own, or the ones in Global Settings).
                         The reaction to a Conversation, Nearby or Random Event uses that event's own Max NPC Turns per Player Turn instead."""
         return ConfigValueInt("multi_npc_game_master_director_max_npc_turns", "Max NPC Turns per Direction", description, 6, 1, 30, tags=[ConfigValueTag.share_row])
 
@@ -679,31 +682,32 @@ class LLMDefinitions:
     def get_game_master_llm_api_config_value() -> ConfigValue:
         description = """Selects the LLM service the Game Master uses to decide who speaks next in multi-NPC Game Master Mode.
             Only used when Multi-NPC Game Master Mode is enabled.
+            Not used while Use Decision Model for Game Master is on, except for the Custom Token Count under ⚙: the decision model takes it from here.
 
             If you are connecting to a local service (KoboldCpp, textgenwebui etc), please ensure that the service is running and a model is loaded. Your LLM services from the Game page are in this list too: save any other online service, such as DeepSeek, or an AI program on your PC there once, with its own key. An address typed here is saved there for you.
-            After selecting a service, select the model using the option below. Press the *Update* button to load a list of models available from the service.
+            After selecting a service, select the model in the box next to it. Press the *Update* button to load a list of models available from the service.
 
             If you are using an API (OpenAI, OpenRouter, NanoGPT, etc) ensure you have the correct secret key set in the appropriate file for the respective service you are using:
             - OpenAI/OpenRouter: `GPT_SECRET_KEY.txt`
             - NanoGPT: `NANOGPT_SECRET_KEY.txt` (or `GPT_SECRET_KEY.txt` as fallback)"""
-        return ConfigValueSelection("game_master_llm_api","Game Master LLM Service",description, "OpenRouter", ["OpenRouter", "OpenAI", "NanoGPT", "Player2", "KoboldCpp", "textgenwebui"], allows_free_edit=True, tags=[ConfigValueTag.basic, ConfigValueTag.share_row])
+        return ConfigValueSelection("game_master_llm_api","Game Master LLM Service",description, "OpenRouter", ["OpenRouter", "OpenAI", "NanoGPT", "Player2", "KoboldCpp", "textgenwebui"], allows_free_edit=True)
 
     @staticmethod
     def get_game_master_model_config_value() -> ConfigValue:
-        model_description = """Select the model the Game Master uses to decide who speaks next. Press the *Update* button to load a list of models available from the service selected above.
+        model_description = """Select the model the Game Master uses to decide who speaks next. Press the *Update* button to load a list of models available from the selected service.
                             Only used when Multi-NPC Game Master Mode is enabled. A small, fast model is usually enough.
                             The list does not provide all details about the models. For additional information please refer to the corresponding sites:
                             - OpenRouter: https://openrouter.ai/docs#models
                             - OpenAI: https://platform.openai.com/docs/models https://openai.com/api/pricing/"""
-        return ConfigValueSelection("game_master_model","Game Master Model",model_description,"google/gemini-3.1-flash-lite",["Custom Model"], allows_values_not_in_options=True, tags=[ConfigValueTag.basic, ConfigValueTag.share_row])
+        return ConfigValueSelection("game_master_model","Game Master Model",model_description,"google/gemini-3.1-flash-lite",["Custom Model"], allows_values_not_in_options=True)
 
     @staticmethod
     def get_game_master_use_decision_model_config_value() -> ConfigValue:
         description = """Use a decision model instead of an LLM for the Game Master in multi-NPC Game Master Mode.
                         Decision models (e.g. perplexity/pplx-decider-v1.2) do not write text. They pick the next speaker from a fixed list of options and return a probability for each one. They are fast and cheap.
-                        When enabled, the Game Master uses the Game Master Decision Model below through the Game Master Decision Service.
+                        When enabled, the Game Master uses the Game Master Decision Model through the Game Master Decision Service.
                         Game Master LLM Service, Game Master Model, Game Master LLM Parameters and Apply Profile for Game Master are then ignored."""
-        return ConfigValueBool("game_master_use_decision_model", "Use Decision Model for Game Master", description, True, tags=[ConfigValueTag.basic])
+        return ConfigValueBool("game_master_use_decision_model", "Use Decision Model for Game Master", description, True)
 
     @staticmethod
     def get_game_master_decision_service_config_value() -> ConfigValue:
@@ -712,14 +716,14 @@ class LLMDefinitions:
                         Ensure you have the correct secret key set in the appropriate file for the service:
                         - OpenRouter: `GPT_SECRET_KEY.txt`
                         - NanoGPT: `NANOGPT_SECRET_KEY.txt` (or `GPT_SECRET_KEY.txt` as fallback)"""
-        return ConfigValueSelection("game_master_decision_service","Game Master Decision Service",description,"OpenRouter",["OpenRouter", "NanoGPT"], allows_free_edit=True, tags=[ConfigValueTag.basic, ConfigValueTag.share_row])
+        return ConfigValueSelection("game_master_decision_service","Game Master Decision Service",description,"OpenRouter",["OpenRouter", "NanoGPT"], allows_free_edit=True)
 
     @staticmethod
     def get_game_master_decision_model_config_value() -> ConfigValue:
         description = """Select the decision model the Game Master uses when Use Decision Model for Game Master is enabled. Press the *Update* button to load the decision models available on the Game Master Decision Service.
-                        For a decision model running on your own computer, type the model name its server expects. Set Game Master Custom Token Count to the model's token limit.
+                        For a decision model running on your own computer, type the model name its server expects. Set Game Master Custom Token Count (under ⚙ on the Game Master line) to the model's token limit.
                         The instructions and the criteria for each option can be changed in the Game Master Decision prompts."""
-        return ConfigValueSelection("game_master_decision_model","Game Master Decision Model",description,"perplexity/pplx-decider-v1.2",["perplexity/pplx-decider-v1.2"], allows_values_not_in_options=True, tags=[ConfigValueTag.basic, ConfigValueTag.share_row])
+        return ConfigValueSelection("game_master_decision_model","Game Master Decision Model",description,"perplexity/pplx-decider-v1.2",["perplexity/pplx-decider-v1.2"], allows_values_not_in_options=True)
 
     @staticmethod
     def get_npc_initiative_threshold_config_value() -> ConfigValue:
@@ -732,7 +736,7 @@ class LLMDefinitions:
     def get_game_master_addressed_threshold_config_value() -> ConfigValue:
         description = """With each decision, the decision model is also asked about each person whether the latest line was spoken to them
                         (after an event or a direction: whether they are part of it). It answers with a number from 0 to 1 for how sure it is.
-                        Everyone at or above this value counts as spoken to. What follows from that is set by the talk settings below.
+                        Everyone at or above this value counts as spoken to. What follows from that is set by the talk settings.
                         Raise it if people answer who were not spoken to. Lower it if people who were spoken to are missed.
                         Ignored when Use Decision Model for Game Master is disabled: the Game Master LLM then lists who was spoken to directly."""
         return ConfigValueFloat("game_master_addressed_threshold","Game Master Spoken To Threshold",description, 0.5, 0, 1)
@@ -770,7 +774,7 @@ class LLMDefinitions:
     def get_game_master_custom_token_count_config_value() -> ConfigValue:
         description = """If the Game Master model chosen is not recognised by Mantella, the token count for the given model will default to this number.
                     Only used when Multi-NPC Game Master Mode is enabled."""
-        return ConfigValueInt("game_master_custom_token_count","Game Master Custom Token Count",description, DEFAULT_TOKEN_COUNT, MIN_TOKEN_COUNT, 9999999, tags=[ConfigValueTag.advanced], row_group="token_count_row")
+        return ConfigValueInt("game_master_custom_token_count","Game Master Custom Token Count",description, DEFAULT_TOKEN_COUNT, MIN_TOKEN_COUNT, 9999999)
 
     @staticmethod
     def get_game_master_llm_params_config_value() -> ConfigValue:
@@ -778,7 +782,7 @@ class LLMDefinitions:
                     Only used when Multi-NPC Game Master Mode is enabled.
                     Common parameters include temperature (0.0-2.0), top_p (0.0-1.0), frequency_penalty (0.0-1.0), presence_penalty (0.0-1.0)."""
         default_params = json.dumps({"max_tokens": 5000, "temperature": 0.2}, indent=4)
-        return ConfigValueString("game_master_llm_params","Game Master LLM Parameters",description, default_params, tags=[ConfigValueTag.basic], row_group="llm_params_row")
+        return ConfigValueString("game_master_llm_params","Game Master LLM Parameters",description, default_params)
 
     @staticmethod
     def get_apply_profile_game_master_config_value() -> ConfigValue:

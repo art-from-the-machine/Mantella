@@ -27,9 +27,11 @@ from src.ui.tab_reorder import (
     merge_tab_order,
 )
 from src.ui.tag_editor_page import build_tag_editor_page
-from src.ui.world_events_page import build_world_events_page, start_event_messages
-from src.ui.world_stories_page import build_world_stories_page, start_story_messages
-from src.config.definitions.world_definitions import WORLD_PAGE, WorldEventsDefinitions
+from src.ui.world_editing import EDIT_JS
+from src.ui.world_events_page import start_event_messages
+from src.ui.world_page import build_world_page
+from src.ui.world_stories_page import WRITING, StartMessages, start_story_messages
+from src.config.definitions.world_definitions import WORLD_PAGE
 from src.ui.npc_labels import build_labels_and_map, people_by_label
 from src.world_stories.story_mark import strip_story_marks
 from src.ui import bio_voice_effect
@@ -70,7 +72,7 @@ class StartUI(routeable):
         self.__constructor = SettingsUIConstructor(config)
 
     def create_main_block(self) -> gr.Blocks:
-        with gr.Blocks(title="Mantella", fill_height=True, analytics_enabled=False, theme= self.__get_theme(), css=self.__load_css(), js="() => {\n" + TAB_REORDER_JS + TABLE_JS + PROMPT_HIGHLIGHT_JS + PROMPT_PREVIEW_JS + "\n}", head="<script>" + TAB_REORDER_JS + TABLE_JS + PROMPT_HIGHLIGHT_JS + PROMPT_PREVIEW_JS + "</script>") as main_block:
+        with gr.Blocks(title="Mantella", fill_height=True, analytics_enabled=False, theme= self.__get_theme(), css=self.__load_css(), js="() => {\n" + TAB_REORDER_JS + TABLE_JS + PROMPT_HIGHLIGHT_JS + PROMPT_PREVIEW_JS + EDIT_JS + "\n}", head="<script>" + TAB_REORDER_JS + TABLE_JS + PROMPT_HIGHLIGHT_JS + PROMPT_PREVIEW_JS + EDIT_JS + "</script>") as main_block:
             # with gr.Tab("Settings") as tabs:
             self.__generate_tabs()
             # with gr.Tab("Chat with NPCs", interactive=False):
@@ -110,17 +112,16 @@ class StartUI(routeable):
                 elif name == PROMPTS_TAB and name in groups_by_name:
                     profiles = next(group for group in self._config.definitions.base_groups if getattr(group, "page", None) == PROMPTS_TAB)
                     self.__constructor.render_prompts_page(groups_by_name[name], profiles)
+                elif name == WORLD_PAGE and name in groups_by_name:
+                    events = next(group for group in self._config.definitions.base_groups if getattr(group, "page", None) == WORLD_PAGE)
+                    build_world_page(self._config, self.__constructor, groups_by_name[name], events, tab)
                 else:
                     group = groups_by_name.get(name)
                     if group is not None:
                         group.accept_visitor(self.__constructor)
-                    if name == WORLD_PAGE:
-                        build_world_stories_page(self._config, tab)
                     for page_group in self._config.definitions.base_groups: # sections shown at the end of this page (the Speech-to-Text page's Custom Service and Test)
                         if getattr(page_group, "page", None) == name and not page_group.is_hidden:
                             page_group.accept_visitor(self.__constructor)
-                            if page_group.identifier == WorldEventsDefinitions.GROUP:
-                                build_world_events_page(self._config, tab)
 
         self.__constructor.setup_model_dependencies()
     
@@ -832,6 +833,12 @@ class StartUI(routeable):
                 gr.Markdown("Manually edit character bios, conversation summaries, private thoughts, personal reflections, and your own notes. Select an NPC from the dropdown, modify their bio, summary, thoughts, reflections, or notes, and save your changes. "
                             "To give a bio to an NPC who has none, type their name next to **Create**.")
                 npc_dropdown = gr.Dropdown(choices=labels, label="NPC", multiselect=False, allow_custom_value=False)
+                # World Stories and World Events: the NPC in the list above becomes the main person
+                with gr.Row(elem_classes=["start-buttons", "start-below-field"]):
+                    start_story_btn = gr.Button("Start a Story About This NPC", variant="secondary", size="sm", elem_classes="world-small-button")
+                    start_event_btn = gr.Button("Start an Event About This NPC", variant="secondary", size="sm", elem_classes="world-small-button")
+                start_story_message = gr.Markdown(value="", elem_classes=["start-message", "start-below-field"])
+                start_event_message = gr.Markdown(value="", elem_classes=["start-message", "start-below-field"])
                 # A new NPC, made from what the Bio, Tags and voice fields below show (like the Tag Editor's Create)
                 with gr.Row(equal_height=True):
                     new_npc_name = gr.Text(label="Name of the new NPC", max_lines=1, scale=3,
@@ -844,12 +851,6 @@ class StartUI(routeable):
                                                filterable=True, allow_custom_value=True, scale=2)
                     create_npc_btn = gr.Button("Create", variant="secondary", scale=0, min_width=110)
                 new_npc_message = gr.Markdown(value="")
-                with gr.Row(equal_height=True):
-                    start_story_btn = gr.Button("Start a Story About This NPC", variant="secondary", size="sm", scale=0, min_width=260)
-                    start_story_message = gr.Markdown(value="") # World Stories: this NPC becomes the main person
-                with gr.Row(equal_height=True):
-                    start_event_btn = gr.Button("Start an Event About This NPC", variant="secondary", size="sm", scale=0, min_width=260)
-                    start_event_message = gr.Markdown(value="") # World Events: the same
                 # The bio, tags and voice fields as the open NPC was loaded, to tell if Create took unsaved edits
                 state_opened = gr.State(value={})
                 bio_editor = gr.Text(value="", lines=12, label="Bio")
@@ -1239,19 +1240,13 @@ class StartUI(routeable):
                 return "Prompt deleted.", gr.Dropdown(choices=names, value=None, label="Prompt profile"), gr.Text(value=""), gr.Text(value="")
 
 
-            def on_start_story(label: str, df: pd.DataFrame):
+            def on_start_story(label: str, df: pd.DataFrame, messages: StartMessages):
                 person = people_by_label(df).get(label)
-                if not person:
-                    yield "Pick an NPC first."
-                    return
-                yield from start_story_messages(config, about=person)
+                yield from messages.follow(person.key if person else "", start_story_messages(config, about=person) if person else iter(["Pick an NPC first."]))
 
-            def on_start_event(label: str, df: pd.DataFrame):
+            def on_start_event(label: str, df: pd.DataFrame, messages: StartMessages):
                 person = people_by_label(df).get(label)
-                if not person:
-                    yield "Pick an NPC first."
-                    return
-                yield from start_event_messages(config, about=person)
+                yield from messages.follow(person.key if person else "", start_event_messages(config, about=person) if person else iter(["Pick an NPC first."]))
 
             def on_save_summary(label: str, summary_text: str, l2k: dict[str, str], world_id: str):
                 path = _save_summary_for_label(label, summary_text, l2k, world_id)
@@ -1931,8 +1926,8 @@ class StartUI(routeable):
                 remember_opened, inputs=[npc_dropdown, bio_editor, tags_editor, voice_effect_ui, voice_service_ui], outputs=[state_opened], show_progress="hidden")
             create_npc_btn.click(on_create, inputs=[new_npc_name, new_npc_base_id, new_npc_race, npc_dropdown, bio_editor, tags_editor, voice_effect_ui, state_opened, state_df, state_label_to_key, override_csv_path, voice_service_ui, new_npc_ref_id],
                                  outputs=[new_npc_message, state_df, state_labels, state_label_to_key, state_key_to_label, npc_dropdown, new_npc_name, new_npc_base_id, new_npc_ref_id, new_npc_race])
-            start_story_btn.click(on_start_story, inputs=[npc_dropdown, state_df], outputs=[start_story_message], show_progress="hidden", concurrency_limit=3)
-            start_event_btn.click(on_start_event, inputs=[npc_dropdown, state_df], outputs=[start_event_message], show_progress="hidden", concurrency_limit=3)
+            start_story_btn.click(on_start_story, inputs=[npc_dropdown, state_df, gr.State(StartMessages())], outputs=[start_story_message], show_progress="hidden", **WRITING)
+            start_event_btn.click(on_start_event, inputs=[npc_dropdown, state_df, gr.State(StartMessages())], outputs=[start_event_message], show_progress="hidden", **WRITING)
             save_btn.click(on_save, inputs=[npc_dropdown, bio_editor, tags_editor, state_label_to_key, state_key_to_label, override_csv_path, voice_effect_ui, state_df, voice_service_ui], outputs=[info_line, state_df, state_labels, state_label_to_key, state_key_to_label, npc_dropdown])
             refresh_btn.click(on_refresh, inputs=[override_csv_path], outputs=[info_line, state_df, state_labels, state_label_to_key, state_key_to_label, npc_dropdown, bio_editor, tags_editor, runtime_tags_display, save_btn, voice_effect_ui, voice_service_ui])
             _memory_refresh_outputs = [info_line, summary_editor, thoughts_editor, reflections_editor, save_summary_btn, save_thoughts_btn, save_reflections_btn, generate_reflection_btn]
