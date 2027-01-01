@@ -10,6 +10,7 @@ from src.config.definitions.conversation_definitions import (AT_REPLY_LIMIT, DIR
                                                              max_npc_turns_identifier, most_replies_identifier, talk_key, use_own_key)
 from src.config.definitions.game_definitions import GameEnum, started_inside_game_folder
 from src.config.definitions.tts_definitions import NO_BACKUP, TTSEnum
+from src.games.mod_organizer import mod_with_played_voice_files
 from src.tts.model_catalog import ServiceModels
 from src.tts.registry import FALLBACK_SERVICE, normalize_service_name, voice_services
 from src.tts.voice_setups import voice_setups_for
@@ -702,6 +703,9 @@ Summary LLM parameter list must follow the Python dictionary format: https://www
                 self.facefx_path = self.__definitions.get_string_value("facefx_folder")
 
             self.mod_path_base = self.mod_path
+            if not self.is_run_integrated and self.game in (GameEnum.SKYRIM, GameEnum.SKYRIM_VR):
+                # Only where NPC lines are written: everything else still comes from the folder set on the Game tab
+                self.mod_path = mod_with_played_voice_files(self.mod_path) or self.mod_path
             self.mod_path += "\\Sound\\Voice\\Mantella.esp"
 
             self.all_actions: list[Action] = self.__actions # Which ones NPCs can use depends on the kind of conversation: see action_rules

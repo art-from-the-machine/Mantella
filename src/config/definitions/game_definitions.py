@@ -56,6 +56,11 @@ def started_inside_game_folder(exe_folder: str) -> bool:
             and os.path.exists(os.path.join(data, "Sound", "Voice", "Mantella.esp")))
 
 
+def is_in_fallout4_folder(exe_folder: str) -> bool:
+    """Mantella.exe sits where Fallout 4 starts it (...\\F4SE\\Plugins\\MantellaSoftware), so the Fallout 4 only settings are shown"""
+    return os.path.basename(os.path.dirname(os.path.dirname(os.path.abspath(exe_folder)))).lower() == "f4se"
+
+
 class GameDefinitions:
     MOD_FOLDER_DESCRIPTION = """If you are using Mod Organizer 2, this path can be found by right-clicking the Mantella mod in your mod list and selecting 'Open in Explorer'.
         If you are using Vortex, this path needs to be set to your {0}\\Data folder.

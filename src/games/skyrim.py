@@ -374,14 +374,9 @@ class Skyrim(Gameable):
         mod_folder = config.mod_path
         speaker: Character = queue_output.speaker
 
-        if config.save_audio_data_to_character_folder:
-            voice_folder_path = os.path.join(mod_folder, queue_output.speaker.in_game_voice_model)
-            if not os.path.exists(voice_folder_path):
-                log.warning(f"{voice_folder_path} has been created for the first time. Please restart Skyrim to interact with this NPC.")
-                log.info("Creating voice folders...")
-                self._create_all_voice_folders(mod_folder, "skyrim_voice_folder")
-        else:
-            voice_folder_path = os.path.join(mod_folder, self.MANTELLA_VOICE_FOLDER)
+        # Always this folder, whatever config.save_audio_data_to_character_folder says (Fallout 4 only): Mantella-Spell gives the speaker the
+        # MantellaVoice00 voice type for each line, so the game never looks for it in the folder of the NPC's own voice type
+        voice_folder_path = os.path.join(mod_folder, self.MANTELLA_VOICE_FOLDER)
         os.makedirs(voice_folder_path, exist_ok=True)
 
         filename = self.DIALOGUELINE1_FILENAME
@@ -390,7 +385,7 @@ class Skyrim(Gameable):
         destination = os.path.join(voice_folder_path, f"{filename}.wav")
         checking = voice_checks.is_voice_checks_on()
         before = voice_checks.describe_file(destination) if checking else ""
-        if not config.save_audio_data_to_character_folder and not os.path.exists(destination):
+        if not os.path.exists(destination):
             voice_checks.note_voice_file_missing(destination)
 
         is_muted = config.fast_response_mode and isFirstLine

@@ -41,6 +41,9 @@ voices_log = get_topic_logger(LogTopic.VOICES)
 
 VOICE_FILE_KINDS = (".wav", ".lip", ".fuz", ".xwm") # The game plays a .fuz or .xwm too, if it finds one with the line's name
 
+_WHAT_TO_DO = ("If NPCs are silent, restart the game: it may not find voice files made while it runs. If they still are, install the latest "
+               "Mantella Remake again (the main mod, not the Program one): it comes with these files.")
+
 _warned_missing: set[str] = set() # Voice files already warned about this session
 
 
@@ -75,20 +78,19 @@ def how_started(is_run_integrated: bool) -> str:
         return "started by the game"
     if is_run_integrated:
         return "not started by the game, but from inside the game's Data folder"
-    return "not started by the game: the folders come from the Game tab"
+    return "not started by the game: the folders come from the Game tab, and the voice folder from Mod Organizer 2's mod list if the mod is in it"
 
 
 def log_voice_folder(mod_path: str, mod_path_base: str, voice_folder: str, file_names: list[str], is_run_integrated: bool) -> None:
     """At startup: the folder Mantella writes NPC lines into and what is in it, at Full. Warns, whatever the log choice, when the voice
-    files Mantella-Spell puts there are missing: then the game reads Mantella-Spell's files from another folder"""
+    files Mantella-Spell puts there are missing (Mantella Remake's downloads up to 1.2.1 came without them): Mantella makes them with the
+    first lines, but the game may not find files made while it runs"""
     folder = os.path.join(mod_path, voice_folder)
     missing = [name + ".wav" for name in file_names if not os.path.exists(os.path.join(folder, name + ".wav"))
                and os.path.join(folder, name + ".wav") not in _warned_missing] # Once a session: saving the settings sets up the game again
     if missing:
         _warned_missing.update(os.path.join(folder, name) for name in missing)
-        voices_log.warning(f"Mantella-Spell's voice files are missing from {folder} ({', '.join(missing)}). Mantella writes NPC lines over "
-                           "them, and the game plays them from there. If NPCs are silent while their subtitles race by, the game reads "
-                           "Mantella-Spell from another folder: check that Mantella-Spell is installed only once.")
+        voices_log.warning(f"Voice files are missing from {folder} ({', '.join(missing)}). The game plays NPCs' lines from them. {_WHAT_TO_DO}")
     if not is_voice_checks_on():
         return
     lines = [f"Voice checks: Mantella writes NPC lines into {folder}",
@@ -103,7 +105,8 @@ def log_voice_folder(mod_path: str, mod_path_base: str, voice_folder: str, file_
     except OSError as error:
         lines.append(f"Couldn't list the Data folder: {error}")
     try:
-        # Folders named after other voice types (Save Audio Data to Character Folder) with the same file names: used while an NPC keeps its own voice type
+        # Folders named after other voice types with the same file names, left by older versions' Save Game Audio to Character Folder: only
+        # used if an NPC keeps its own voice type
         others = [entry for entry in os.listdir(mod_path) if entry != voice_folder and os.path.isdir(os.path.join(mod_path, entry))
                   and any(os.path.exists(os.path.join(mod_path, entry, name + kind)) for name in file_names for kind in VOICE_FILE_KINDS)]
         lines.append(f"Other voice folders in {mod_path} with these file names: {len(others)}" + (f" ({', '.join(sorted(others)[:20])})" if others else ""))
@@ -117,9 +120,7 @@ def note_voice_file_missing(destination: str) -> None:
     if destination in _warned_missing:
         return
     _warned_missing.add(destination)
-    voices_log.warning(f"Mantella-Spell's voice file wasn't in its place before Mantella wrote an NPC line there: {destination}. "
-                       "If NPCs are silent while their subtitles race by, the game reads Mantella-Spell from another folder: check that "
-                       "Mantella-Spell is installed only once.")
+    voices_log.warning(f"This voice file was missing before Mantella wrote an NPC's line there: {destination}. {_WHAT_TO_DO}")
 
 
 def note_no_voice_file(speaker: str, topic_id: int, audio_file: str) -> None:

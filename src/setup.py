@@ -70,6 +70,9 @@ class MantellaSetup:
     {self.save_folder}''')
         log.info(f'''Mantella currently running for {self.config.game.display_name}. Mantella mod files located in: 
     {self.config.mod_path}''')
+        set_voice_folder = os.path.join(self.config.mod_path_base, "Sound", "Voice", "Mantella.esp")
+        if os.path.normcase(os.path.normpath(self.config.mod_path)) != os.path.normcase(os.path.normpath(set_voice_folder)): # the same folder can be written with / or \
+            log.info(f"NPC lines go in that mod's folder, not {self.config.mod_path_base} from the Game tab, as Mod Organizer 2 has the game play its voice files")
         if is_classic_console():
             log.info(WINDOWS_TERMINAL_TIP)
         if not self.config.have_all_config_values_loaded_correctly:

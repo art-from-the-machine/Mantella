@@ -5,7 +5,9 @@ from src.config.types.config_value_int import ConfigValueInt
 from src.config.types.config_value_string import ConfigValueString
 from src.config.types.config_value_selection import ConfigValueSelection
 from src.config.types.config_value_multi_selection import ConfigValueMultiSelection
+from src.config.definitions.game_definitions import is_in_fallout4_folder
 from src.heard_lines.vanilla_dialogue_lists import CHATTER_QUESTS_FILE, LISTS_FOLDER, MENU_CHOICES_FILE, STORY_QUESTS_FILE
+import src.utils as utils
 import os
 
 
@@ -167,9 +169,11 @@ class OtherDefinitions:
     
     @staticmethod
     def get_save_audio_data_to_character_folder_config_value() -> ConfigValue:
-        description = """Whether to save audio data to an NPC's voice folder instead of MantellaVoice00.
+        description = """Whether to save audio data to an NPC's voice folder instead of MantellaVoice00 (Fallout 4 only).
                         Enable this value if voicelines are not being played in-game."""
-        return ConfigValueBool("save_audio_data_to_character_folder", "Save Game Audio to Character Folder", description, False, tags=[ConfigValueTag.advanced])
+        # Skyrim ignores it (see Skyrim.prepare_sentence_for_game), so its settings page doesn't show it
+        is_hidden = not is_in_fallout4_folder(utils.resolve_path())
+        return ConfigValueBool("save_audio_data_to_character_folder", "Save Game Audio to Character Folder", description, False, is_hidden=is_hidden, tags=[ConfigValueTag.advanced])
     
     @staticmethod
     def get_hot_swap_enabled_config_value() -> ConfigValue:

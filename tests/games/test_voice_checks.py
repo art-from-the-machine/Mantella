@@ -58,7 +58,8 @@ def test_startup_warns_once_when_the_shipped_voice_files_are_missing(tmp_path, c
     warnings = [record for record in caplog.records if record.levelno == logging.WARNING]
     assert len(warnings) == 1
     assert Skyrim.DIALOGUELINE1_FILENAME + ".wav" in warnings[0].getMessage()
-    assert "installed only once" in warnings[0].getMessage()
+    assert "restart the game" in warnings[0].getMessage()
+    assert "install the latest Mantella Remake again" in warnings[0].getMessage()
 
 
 def test_startup_at_full_lists_the_folder(tmp_path, caplog):

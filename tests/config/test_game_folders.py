@@ -4,6 +4,7 @@ from types import SimpleNamespace
 import pytest
 
 from src.config.definitions.game_definitions import started_inside_game_folder
+from src.config.definitions.other_definitions import OtherDefinitions
 from src.setup import WRONG_START_MESSAGE, settings_problem_message, wrong_start_message
 
 
@@ -34,6 +35,14 @@ def test_not_in_a_mod_managers_own_folder(tmp_path):
 
 def test_not_somewhere_else(tmp_path):
     assert not started_inside_game_folder(str(tmp_path))
+
+
+@pytest.mark.parametrize("script_extender, is_shown", [("SKSE", False), ("F4SE", True)])
+def test_the_character_folder_setting_shows_only_for_fallout_4(monkeypatch, script_extender, is_shown):
+    # Skyrim ignores it, and turning it on used to silence every NPC
+    exe_folder = os.path.join("C:\\", "Games", "Some Game", "Data", script_extender, "Plugins", "MantellaSoftware")
+    monkeypatch.setattr("src.utils.resolve_path", lambda: exe_folder)
+    assert OtherDefinitions.get_save_audio_data_to_character_folder_config_value().is_hidden != is_shown
 
 
 def fake_config(violations: dict[str, list[str]]):

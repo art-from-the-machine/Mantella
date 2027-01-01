@@ -422,4 +422,18 @@ def test_prepare_sentence_for_game(tmp_path, skyrim: Skyrim, default_config: Con
     # Clean up
     os.remove(expected_wav_path)
     
-    # Note: save_audio_data_to_character_folder is not tested as it may be deprecated
+    # Test 4: save_audio_data_to_character_folder (Fallout 4 only) left on by an older config.ini changes nothing: the game only plays
+    # lines from MantellaVoice00, so NPCs were silent with it on
+    default_config.fast_response_mode = False
+    default_config.save_audio_data_to_character_folder = True
+
+    skyrim.prepare_sentence_for_game(
+        queue_output = example_sentence,
+        context_of_conversation = None,
+        config = default_config,
+        topicID = 1,
+        isFirstLine = False,
+    )
+
+    assert os.path.exists(expected_wav_path)
+    assert os.listdir(default_config.mod_path) == [skyrim.MANTELLA_VOICE_FOLDER]
