@@ -231,7 +231,8 @@ Good to know:
 1. Install the Player2 app, sign in, and start it before Skyrim each time.
 2. On the settings page, open the **Large Language Model** tab. Set **Single NPC LLM Service** (and any other **LLM Service** list you like) to **Player2**.
 3. Leave its **Model** at **Picked in the Player2 app** to use the model chosen in the Player2 app: the free model, unless you picked another there. Or pick one of Player2's models in the list. Models marked "(Player2 supporters)" need a Player2 supporter plan.
-4. To also turn your speech into text through Player2: **Speech-to-Text** tab → **Speech-to-Text Service** → **Online Service**, then **Online Service** → **Player2**.
+4. For group conversations without an OpenRouter key, set **Game Master Decision Service** on the same tab to **Player2**. It picks who speaks next, and costs joules. To use the free model for that too, turn off **Use Decision Model for Game Master** and set **Game Master LLM Service** to **Player2** instead.
+5. To also turn your speech into text through Player2: **Speech-to-Text** tab → **Speech-to-Text Service** → **Online Service**, then **Online Service** → **Player2**.
 
 Good to know:
 - Player2's free model thinks before it answers, and the thinking counts against `max_tokens` in the parameters boxes, such as **Single NPC Parameters**. Mantella's defaults are fine. If you lowered it below a few hundred, raise it again or replies get cut off.
@@ -732,7 +733,7 @@ flowchart LR
 
 **Two kinds of Game Master** (**Large Language Model** tab → **Use Decision Model for Game Master**):
 
-- **A decision model** (on at first): a small, fast, cheap model that doesn't write anything. It's handed a list of everyone in the talk, you included, and picks one name from it, so it can never pick someone who isn't there. It runs on OpenRouter, NanoGPT, or your own PC.
+- **A decision model** (on at first): a small, fast, cheap model that doesn't write anything. It's handed a list of everyone in the talk, you included, and picks one name from it, so it can never pick someone who isn't there. It runs on OpenRouter, NanoGPT, Player2, or your own PC.
 - **A regular AI model** (with the setting off): any model on any service. It answers with a name and a few words on why.
 
 **If it can't decide** (the request fails, the answer makes no sense, or it takes too long): right after you speak, the NPC who joined the talk last answers. After an NPC speaks, it's your turn.

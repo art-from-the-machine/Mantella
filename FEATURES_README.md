@@ -1051,6 +1051,7 @@ Lets NPCs talk through [Player2](https://player2.game), an app you install and s
 - **The free model works out of the box.** Pick **Player2** in an **LLM Service** list and leave its **Model** at **Picked in the Player2 app**. NPCs then use the model chosen for that feature in the Player2 app: the free model, unless you picked another there.
 - **Or pick a model in Mantella.** The **Model** list also shows Player2's models. Picking one there tells Player2 to use it for that feature, unless you picked another one in the Player2 app. Models marked "(Player2 supporters)" need a Player2 supporter plan. Without one, Player2 uses your default model in the Player2 app instead.
 - **One model per feature.** Conversations, group conversations, summaries, private thoughts, personal reflections, the Game Master, NPC Events, Vision, the Fallback model, Advanced Actions and the Bio Editor each show up in the Player2 app as their own feature, so each can use a different model. [Proofreading](#proofread-what-you-said), [World Stories](#world-stories) and [World Events](#world-events) are features of their own too, and show up there once Player2 has added them. A feature that shares another's model in Mantella's settings goes with it: private thoughts and personal reflections use the summary model until you turn off **Use Summary Model for Private Thoughts** (or **for Personal Reflection**), and summaries set exactly like conversations go with conversations.
+- **The Game Master's decision models too.** Player2 can also pick who speaks next in a group, so group conversations don't need an OpenRouter key. These models cost joules for everyone, a third of a joule for a decision that sends 5,000 tokens. Using an LLM for the Game Master instead works with the free model.
 - **Speech-to-text too.** Player2 can turn what you say into text, through the Player2 app.
 - **Characters can use it.** A character's `llm_service` column takes `Player2` (see [Per-Character LLM and TTS Service](#per-character-llm-and-tts-service)).
 
@@ -1058,7 +1059,8 @@ While Mantella uses Player2, for NPCs or for speech-to-text, it tells the Player
 
 ### Where to find it
 
-- **Large Language Model** tab → any **LLM Service** list → **Player2**, then its **Model** list. **Player2** is also in **Custom Vision Model Service** on the **Vision** tab, in the **Bio Editor** and in the model profiles' **Service** list. **Game Master Decision Service** doesn't offer it: it only takes decision models.
+- **Large Language Model** tab → any **LLM Service** list → **Player2**, then its **Model** list. **Player2** is also in **Custom Vision Model Service** on the **Vision** tab, in the **Bio Editor** and in the model profiles' **Service** list.
+- **Large Language Model** tab → **Game Master Decision Service** → **Player2**, then **Game Master Decision Model**: `jev-1.14.0` (the default), `jev-1.13.0` or `jev-latest`. To use the free model instead, turn off **Use Decision Model for Game Master** and set **Game Master LLM Service** to **Player2**.
 - **Speech-to-Text** tab → **Speech-to-Text Service** → **Online Service**, then **Online Service** → **Player2**.
 
 ### Quick start
@@ -1070,8 +1072,8 @@ While Mantella uses Player2, for NPCs or for speech-to-text, it tells the Player
 **Good to know**
 
 - "Player2 didn't answer" in the Mantella window means the app isn't running. Start it and sign in.
-- "You're out of Player2 joules" means the model picked costs more than you have left. Top up in the Player2 app, or switch back to **Picked in the Player2 app** for the free model.
-- Player2 models don't say how much they can read, so Mantella uses each list's **Custom Token Count**, 64000 unless you changed it.
+- "You're out of Player2 joules" means the model picked costs more than you have left. Top up in the Player2 app, or switch back to **Picked in the Player2 app** for the free model. If the Game Master says it, turn off **Use Decision Model for Game Master** and set **Game Master LLM Service** to **Player2** to use the free model.
+- Player2 models don't say how much they can read, so Mantella uses each list's **Custom Token Count**, 64000 unless you changed it. Its decision models always get at most 32000.
 - Player2's free model thinks before it answers, and the thinking counts against `max_tokens` in the parameters boxes, such as **Single NPC Parameters**. Mantella's defaults are fine. If you lowered it below a few hundred, raise it again or replies get cut off.
 - Player2 sends a reply in a few large pieces, so the first line of a reply can take a moment longer than with OpenRouter.
 - Player2 doesn't do NPC voices in Mantella: its free voices are ready-made ones that can't sound like the NPC.
@@ -1166,7 +1168,7 @@ Example: Profile 1 is disabled and Profile 2 is enabled for a model. One-on-one,
 }
 ```
 
-Supported services for profiles: **OpenRouter**, **OpenAI**, and **NanoGPT**.
+Supported services for profiles: **OpenRouter**, **OpenAI**, **NanoGPT**, **Player2** and [your own LLM services](#your-llm-services).
 
 ### Profiles vs random LLM pools
 
@@ -1540,9 +1542,9 @@ You set it in the character CSV, one row per NPC, with these columns:
 | --- | --- | --- |
 | `llm_service` | `or` (OpenRouter), `nano` (NanoGPT), `openai` (OpenAI), `player2` (Player2), or the name of one of [your LLM services](#your-llm-services), e.g. `DeepSeek` | The service this NPC's model comes from |
 | `model` | The model name, as the service spells it, e.g. `deepseek/deepseek-v4-pro-0813` | The model this NPC talks with |
-| `tts_service` | `piper`, `xtts`, `xvasynth` (or `xva`), `pocket`, `elevenlabs` (or `11labs`), `inworld`, `heygen`, `qwen` (or `alibaba`), `boson` (or `higgs`), `iodine`, or the name of one of your [voice setups](#text-to-speech-services) | The voice service this NPC is voiced with. The **Bio Editor**'s **Voice service** list writes it for you |
+| `tts_service` | `piper`, `xtts`, `xvasynth` (or `xva`), `pocket`, `elevenlabs` (or `11labs`), `inworld`, `heygen`, `qwen` (or `alibaba`), `boson` (or `higgs`), `iodine`, `openrouter`, or the name of one of your [voice setups](#text-to-speech-services) | The voice service this NPC is voiced with. The **Bio Editor**'s **Voice service** list writes it for you |
 | `voice_effect` | The name of a [voice effect](#text-to-speech-services), e.g. `ghost`, or `none` | This NPC's voice effect, instead of the one their race gets. Only an effect ticked under **Voice Effects** is heard. The **Bio Editor**'s **Voice effect** list writes it for you |
-| `custom_voice` | A voice type that has a clip, e.g. `FemaleSultry`, or one of the service's own voices, e.g. `alba` for Pocket TTS | The voice this NPC speaks with instead of their own. Used by Pocket TTS, ElevenLabs, Inworld, HeyGen, Qwen, Boson AI, Iodine and your voice setups. Piper uses it too when it has a voice of that name, and otherwise the `advanced_voice_model` column. XTTS uses only `advanced_voice_model` |
+| `custom_voice` | A voice type that has a clip, e.g. `FemaleSultry`, or one of the service's own voices, e.g. `alba` for Pocket TTS | The voice this NPC speaks with instead of their own. Used by Pocket TTS, ElevenLabs, Inworld, HeyGen, Qwen, Boson AI, Iodine, OpenRouter and your voice setups. Piper uses it too when it has a voice of that name, and otherwise the `advanced_voice_model` column. XTTS uses only `advanced_voice_model` |
 
 Leave a cell empty to use your normal setting for that NPC.
 
@@ -1566,7 +1568,7 @@ Leave a cell empty to use your normal setting for that NPC.
 
 **Large Language Model** tab → **Feature Toggles** → **Allow Per-Character LLM Overrides** (off by default). **Text-to-Speech** tab → **TTS Service** is the voice service everyone else uses.
 
-The columns go in the character CSV, or in a character override file (see [File structure & override system](#file-structure--override-system)). The base `skyrim_characters.csv` already has the first three, and empty `voice_effect` and `custom_voice` columns. In a CSV of your own, add `voice_effect` and `custom_voice` as columns; an override file can use them as they are. Both are used by Pocket TTS, ElevenLabs, Inworld, HeyGen, Qwen, Boson AI, Iodine and your voice setups.
+The columns go in the character CSV, or in a character override file (see [File structure & override system](#file-structure--override-system)). The base `skyrim_characters.csv` already has the first three, and empty `voice_effect` and `custom_voice` columns. In a CSV of your own, add `voice_effect` and `custom_voice` as columns; an override file can use them as they are. Both are used by Pocket TTS, ElevenLabs, Inworld, HeyGen, Qwen, Boson AI, Iodine, OpenRouter and your voice setups.
 
 ### Quick start
 
@@ -2714,7 +2716,7 @@ Because each NPC is prompted alone, they cannot leak each other's private memori
 |                       | **Decision model** (default)                                                                                                         | **LLM**                                                                                    |
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------ |
 | Setting               | **Use Decision Model for Game Master** on                                                                                            | **Use Decision Model for Game Master** off                                                 |
-| Model                 | **Game Master Decision Model** (default `perplexity/pplx-decider-v1.2`) on **OpenRouter**, **NanoGPT** or a server on your own computer         | Any model on any service (**Game Master Model**, default `google/gemini-3.1-flash-lite`)  |
+| Model                 | **Game Master Decision Model** (default `perplexity/pplx-decider-v1.2`) on **OpenRouter**, **NanoGPT**, [Player2](#player2) or a server on your own computer         | Any model on any service (**Game Master Model**, default `google/gemini-3.1-flash-lite`)  |
 | How it answers        | Does not write text. Picks one option from a fixed list (one per NPC, plus the player) and returns a probability for each one        | Replies with JSON: `{"next": "<name>", "reason": "<a few words>"}`                         |
 | Prompts used          | **Skyrim Game Master Prompt** (sent as the scene) + the three **Decision** prompts                                                   | **Skyrim Game Master Prompt**. The "who speaks next" question is added automatically       |
 | Parameters / profiles | None apply                                                                                                                           | **Game Master LLM Parameters**, or the model's profile with **Apply Profile for Game Master** |
@@ -2758,7 +2760,7 @@ Start a group conversation and look in the Mantella log for lines like these:
 | `Game Master decision call failed with status 401` (or `403`)                        | The server was started with a key. Start it without one                     |
 | `Game Master decision call failed with status 404`                                   | The address is wrong. Copy the full address from the server's instructions |
 | `Game Master prompt is too long for the decision model`                              | Raise **Game Master Custom Token Count**                                    |
-| `Game Master Decision Service must be OpenRouter, NanoGPT or a full address ...`     | The address has to start with `http://` or `https://`                       |
+| `Game Master Decision Service must be OpenRouter, NanoGPT, Player2 or a full address ...` | The address has to start with `http://` or `https://`                       |
 
 If the server only answers "who speaks next" and turns down the questions about who a line was spoken to, Mantella asks again without them, so the conversation goes on. A slow server is not a problem for the conversation either: see below. NPC Initiative waits at most 10 seconds for an answer and otherwise skips that check.
 
@@ -2788,7 +2790,7 @@ Even with no limit, the oldest lines are dropped from the Game Master's request 
 
 ### Quick start
 
-1. Make sure your OpenRouter key is in `GPT_SECRET_KEY.txt` (or your NanoGPT key in `NANOGPT_SECRET_KEY.txt` and switch **Game Master Decision Service** to **NanoGPT**).
+1. Make sure your OpenRouter key is in `GPT_SECRET_KEY.txt` (or your NanoGPT key in `NANOGPT_SECRET_KEY.txt` and switch **Game Master Decision Service** to **NanoGPT**). With [Player2](#player2) you need no key: switch **Game Master Decision Service** to **Player2**.
 2. **Large Language Model** tab → check that **Multi-NPC Game Master Mode** is on (it is by default). Leave **Use Decision Model for Game Master** on.
 3. Start a conversation in Skyrim with two or more NPCs and say something.
 4. Check the log. Each decision is logged, for example:
@@ -3428,7 +3430,7 @@ Jon wants to confront Idolaf, and you tell him: "When you face him, I want to be
 - **Don't want to go?** Click the story on the **World** tab and press **Go On Without Me**. There you also see why they wait. **For You**, above the list of stories, shows who waits, where and until when, and who has agreed to meet you later.
 - **Does the person travel with you?** Then they don't wait anywhere. The message says that they want to talk to you, and you can do that at any time.
 - **Did you agree on a meeting yourself,** with the action [MeetAt](#npc-actions)? If the person is in a story, it doesn't go on before the meeting, unless the meeting is too far away, as above. If they were already waiting for you somewhere, the new meeting counts instead.
-- **It needs** the same as above: **Enable Conversation Summaries** and the newest Mantella add-on in your game.
+- **It needs** the newest Mantella add-on in your game. Keep **Enable Conversation Summaries** on here too: with it off, the story doesn't know what you agreed on in a conversation.
 
 ### Reading and changing stories
 
@@ -3932,7 +3934,7 @@ Your words are sent as you said them when:
 
 **Logs:** the **Conversation** log topic at Short shows `Said: '...' → Proofread: '...'`, `Proofread: no change`, or why your words were kept. At Full it shows the whole request and reply. The **Timings** topic shows how long proofreading took.
 
-If you use Player2 for it, Player2 has to know Mantella's new "proofreading" feature. Until it does, your words are sent as you said them.
+**If you use Player2 for it:** Player2 first has to add Mantella's new "proofreading" feature. Until then, proofreading works, but you can't pick a model for it in the Player2 app.
 
 ### Where to find it
 
@@ -4170,7 +4172,7 @@ Prices are the ones each service lists on its website, per million characters of
 |---|---|---|---|---|
 | **Pocket TTS** | Our pick on your PC | Your PC, on the processor, so the graphics card stays free for Skyrim | Free | Light and sounds great. Needs a free Hugging Face sign-in once to clone voices (see [Text-to-Speech Services](#text-to-speech-services)). English, French, German, Portuguese, Italian, Spanish and Dutch |
 | **HeyGen**, Model Turbo | Highly recommended online | Online | $4 | The most lively voices, with **Expressiveness** to set how lively (0 is flattest, 1 is HeyGen's own). More expressive than Inworld, and significantly cheaper |
-| **HeyGen**, Model Turbo Free | Our pick online, until Nov 30, 2026 | Online | Free until Nov 30, 2026 | Same voices as Turbo. Free accounts can clone 20 voices a day |
+| **OpenRouter**, Model HeyGen Turbo Free | Our pick online for free | Online | Free: 50 lines a day, or 1,000 a day once you've bought $10 of OpenRouter credit | The same voices as HeyGen's Turbo, but each line takes longer: about 10 seconds for a short one. Your OpenRouter chat key works here too. See [OpenRouter voices](#openrouter-voices) |
 | **Iodine**, Model Iodine v2 | Highly recommended online | Online | About $7.50 | Among the liveliest voices, and the most ways to set how a line is said: moods, directions, and styles on a few words, such as a whisper. More expressive than Inworld, and significantly cheaper. No free model, so every line costs |
 | Boson AI | | Online | $15 | A $10 trial credit you claim once. Also takes moods, such as `[angry]` |
 | Inworld, Model TTS-2 Flash | | Online | $15 | Good quality and cheaper than ElevenLabs |
@@ -4196,6 +4198,7 @@ Prices are the ones each service lists on its website, turned into the price per
 | ElevenLabs | | Online | $0.20 | Among the most accurate. Same key as the ElevenLabs voices |
 | Mistral | | Online | About $0.21 (about $0.0035 a minute; not on Mistral's own site) | Strong at European languages |
 | OpenRouter | | Online | Same as the model's maker | Your OpenRouter chat key works here too. Mantella can't send it the names around you, so Skyrim names come out spelled the way they sound |
+| Player2 | | Online, through the Player2 app on your PC | Paid with your Player2 joules | No key: the Player2 app has to be running and signed in |
 
 ## Text-to-Speech Services
 
@@ -4204,7 +4207,7 @@ Prices are the ones each service lists on its website, turned into the price per
 Picks the voices NPCs speak with. Besides Piper, XTTS and xVASynth, you can now use:
 
 - **Pocket TTS**, on your PC.
-- **Online services:** ElevenLabs, Inworld, HeyGen, Qwen, Boson AI and Iodine.
+- **Online services:** ElevenLabs, Inworld, HeyGen, Qwen, Boson AI, Iodine and OpenRouter.
 - **Your own voice programs**, such as llama.cpp, added without waiting for a Mantella update.
 
 What's different about them:
@@ -4233,9 +4236,9 @@ The first time, Mantella downloads Pocket TTS (about 8 MB, plus about 220 MB per
 
 **Temperature** (**Global settings for Pocket TTS**, 0.1 to 1, 0.6 by default) sets how much NPCs' delivery varies. Kyutai's own is 0.3. Lower sounds steadier and more alike each time; higher sounds livelier and more varied, but may slur or stumble on words. After a change, Pocket TTS starts again before the next line, which takes a few seconds.
 
-**An online service (ElevenLabs, Inworld, HeyGen, Qwen, Boson AI or Iodine):**
+**An online service (ElevenLabs, Inworld, HeyGen, Qwen, Boson AI, Iodine or OpenRouter):**
 
-1. **Text-to-Speech** tab → **Settings for** → the service → **Global settings for** it → **Your key**: paste your key, press **Save key**, then **Check my key**. Qwen also needs your **Workspace ID** (Alibaba Cloud Model Studio, Singapore region, same workspace as the key).
+1. **Text-to-Speech** tab → **Settings for** → the service → **Global settings for** it → **Your key**: paste your key, press **Save key**, then **Check my key**. Qwen also needs your **Workspace ID** (Alibaba Cloud Model Studio, Singapore region, same workspace as the key). With OpenRouter, skip this step if you already chat through OpenRouter: Mantella uses that key.
 2. Pick it as the **TTS Service**.
 3. Talk to someone. Each voice is cloned the first time it speaks.
 
@@ -4245,7 +4248,7 @@ The first time, Mantella downloads Pocket TTS (about 8 MB, plus about 220 MB per
 2. **Settings for** → **Your voice setups** → **Ready-made setups** → **Pocket TTS (graphics card)** → **Use ready-made** → **Save**.
 3. Pick **Pocket TTS (graphics card)** as the **TTS Service**.
 
-**Only for one NPC:** **Bio Editor** → **Voice service**, then **Save**. Or write the service in their `tts_service` column: `pocket`, `elevenlabs` (or `11labs`), `inworld`, `heygen`, `qwen` (or `alibaba`), `boson` (or `higgs`), `iodine`, or a voice setup's name. See [Per-Character LLM and TTS Service](#per-character-llm-and-tts-service).
+**Only for one NPC:** **Bio Editor** → **Voice service**, then **Save**. Or write the service in their `tts_service` column: `pocket`, `elevenlabs` (or `11labs`), `inworld`, `heygen`, `qwen` (or `alibaba`), `boson` (or `higgs`), `iodine`, `openrouter`, or a voice setup's name. See [Per-Character LLM and TTS Service](#per-character-llm-and-tts-service).
 
 ### How NPCs get their voice
 
@@ -4258,7 +4261,7 @@ Their first line waits up to 10 seconds for those lines, so it's in their own vo
 | Pocket TTS | 4 (5 above 25 seconds) | as many as fit in its **Seconds of speech to clone** (25 seconds by default), or the top line at 10 |
 | Voice setups | 4 | the top line |
 | Inworld, Qwen, Boson AI, Iodine | 4 | as many as fit in 30 seconds |
-| HeyGen | 10 | as many as fit in a minute |
+| HeyGen, OpenRouter | 10 | as many as fit in a minute |
 | ElevenLabs | 10 | all of them, up to 2 minutes |
 
 - **Switching services:** if the new one wants more lines than a voice has, Mantella asks the game for more the next time that voice speaks. Your own changes stay; the new lines go after them.
@@ -4297,7 +4300,7 @@ Changes apply from the NPC's next line. A clip you take out or swap stays under 
 
 ### Online services
 
-ElevenLabs, Inworld, HeyGen, Qwen, Boson AI and Iodine all work the same way:
+ElevenLabs, Inworld, HeyGen, Qwen, Boson AI and Iodine all work the same way (OpenRouter keeps no voices, see [OpenRouter voices](#openrouter-voices)):
 
 - Each voice is cloned once, the first time it speaks, and kept on your account. Picking other clips clones it again and deletes the old one.
 - When your account holds no more voices, Mantella deletes the voice NPCs spoke in longest ago to make room. That voice is cloned again the next time one of its NPCs speaks. Mantella only deletes voices it made, never your own, and never one an NPC spoke in during the current conversation. Qwen and Inworld don't say how many voices your account holds, so with them Mantella deletes nothing.
@@ -4315,7 +4318,7 @@ ElevenLabs, Inworld, HeyGen, Qwen, Boson AI and Iodine all work the same way:
 | Your account can't clone another voice (full with no voice to delete, out of characters, or no cloning on your plan) | The service's built-in voices for NPCs not cloned yet | 5 minutes later |
 | The service rejects one voice's clips | That voice only gets a built-in voice | When you pick other clips, or restart Mantella |
 | The service won't speak at all (no credit left, key refused) | The Backup Voice Service for every line | 5 minutes later |
-| The service is slow (about 12 seconds for a short line, up to 30 for a long one) | The Backup Voice Service for that line. After 2 slow lines in a row, for every line | The next line, or 5 minutes later |
+| The service is slow (about 12 seconds for a short line, up to 30 for a long one; with OpenRouter about 20, up to 40) | The Backup Voice Service for that line. After 2 slow lines in a row, for every line | The next line, or 5 minutes later |
 | HeyGen doesn't send back a line within **Seconds to wait for a line** (8 at first) | HeyGen is asked for the line once more. If it still doesn't answer in time, the Backup Voice Service speaks that line. After 2 such lines in a row, for every line | The next line, or 5 minutes later |
 
 HeyGen usually sends back a line in about 2 seconds, however long it is, but now and then it leaves one unanswered while the next comes back at once. So it doesn't use the wait above: set how long NPCs wait for it under **Settings for** → **HeyGen** → **Seconds to wait for a line** (3 to 30).
@@ -4339,14 +4342,14 @@ HeyGen usually sends back a line in about 2 seconds, however long it is, but now
 
 - Missing a model? Type its exact name in the **Model** next to **Settings for** and press **Add**. Mantella shows every setting the service has for it.
 - **Remove** takes a model off the list (its settings are kept). **Put back Mantella's models** undoes that.
-- HeyGen's Turbo Free ends on Nov 30, 2026; after that it leaves the list and the tab says to pick Turbo.
+- HeyGen's own Turbo Free ended on Nov 30, 2026. For HeyGen's voices for free, pick **OpenRouter** and its model **HeyGen Turbo Free**.
 
 **Laughs, moods and directions.** Switches on the service's part of the tab, all off at first:
 
 | Service | **Audio tags**: sounds | **Audio tags**: moods | **Directions** |
 |---|---|---|---|
 | Inworld | The most sounds: laugh, sigh, gasp, groan and more | — | Yes, except on TTS-2 Flash |
-| HeyGen | Most of them | Angry, sad, scared, happy, whispering, shouting and more | — |
+| HeyGen, and HeyGen's models on OpenRouter | Most of them | Angry, sad, scared, happy, whispering, shouting and more | — |
 | Qwen | Laugh, sigh, gasp, cough, clear the throat | — | Only while your **Language** is English; one per line |
 | Boson AI | Laugh, sigh, cough, sob, sniffle | Angry, sad, scared, happy, whispering, shouting and more | — |
 | Iodine | Laugh, sigh, gasp, sob, pause and more, plus styles on a few words (whisper, emphasis, loud...) | Happy, nervous, sarcastic, tired and 8 more | Yes, such as "quietly, trying not to laugh" |
@@ -4355,6 +4358,24 @@ HeyGen usually sends back a line in about 2 seconds, however long it is, but now
 - They never show in subtitles, never go into what NPCs remember, and never reach another service: in a group, an NPC on Pocket TTS just says the words.
 - While a switch is on, square brackets in a reply aren't narration any more; stars and round brackets still are.
 - The AI learns about them from Mantella's [`reply_format` shared section](#shared-sections), which every built-in conversation prompt uses. A conversation prompt you wrote yourself needs `{reply_format}` in it. When you turn a switch on, the settings page names each prompt in use that doesn't have it.
+
+### OpenRouter voices
+
+OpenRouter gives you voice models from many companies with one account and one key. Among them is **HeyGen Turbo Free**: HeyGen's voices, cloned from the game like with every other service, for free.
+
+1. Do you already chat through OpenRouter? Then there is nothing to paste. Otherwise make an account at openrouter.ai, paste your key under **Text-to-Speech** tab → **Settings for** → **OpenRouter** → **Global settings for OpenRouter** → **Your key**, and press **Save key**.
+2. Pick **OpenRouter** as the **TTS Service**, and a **Model** next to it.
+
+| Model | Price per 1M characters |
+|---|---|
+| **HeyGen Turbo Free** (at first) | Free: 20 lines a minute and 50 a day, or 1,000 a day once you've bought $10 of OpenRouter credit |
+| **HeyGen Turbo** | $4 |
+| **HeyGen Voice 1** | $15 |
+
+- **Lines take longer.** OpenRouter keeps no voices on your account, so Mantella sends the NPC's clips with every line. You never run out of room for voices, but a short line takes about 10 seconds on HeyGen Turbo Free. HeyGen's own service is much faster.
+- **Any other voice model on OpenRouter works too.** Type its name, such as `elevenlabs/eleven-v3`, in the **Model** next to **Settings for** and press **Add**. If a model can't clone voices, NPCs speak with its own voices.
+- **Similarity** and **Expressiveness** are the same settings as HeyGen's: change them in one place and they change in the other. **Audio tags** works only on HeyGen's models.
+- **No voice at all?** Mantella says why on the tab. Your OpenRouter privacy settings may not allow the model, you may have used up the free lines for today, or your balance is below zero, which stops free models too. Until it works again, the **Backup Voice Service** speaks.
 
 ### Your own voice programs
 
@@ -4404,7 +4425,7 @@ Give creatures and ghosts a voice that fits: deeper, hollow, echoing or growling
 
 ### What it does
 
-Turns what you say into the microphone into your line. Pick it from one list: on your PC (Moonshine, Whisper, Parakeet), an online service (OpenAI, Groq, Mistral, Deepgram, ElevenLabs, OpenRouter), or any program of your own. Not sure which? See [Which Voice and Speech Service to Pick](#which-voice-and-speech-service-to-pick).
+Turns what you say into the microphone into your line. Pick it from one list: on your PC (Moonshine, Whisper, Parakeet), an online service (OpenAI, Groq, Mistral, Deepgram, ElevenLabs, OpenRouter, Player2), or any program of your own. Not sure which? See [Which Voice and Speech Service to Pick](#which-voice-and-speech-service-to-pick).
 
 ### Where to find it
 
@@ -4422,7 +4443,7 @@ Turns what you say into the microphone into your line. Pick it from one list: on
 **Online:** we recommend **Deepgram**. It's fast and accurate, and new accounts get $200 of free credit with no card needed, enough for thousands of hours of play.
 
 1. **Speech-to-Text Service** → **Online Service**, then pick the service (such as **Deepgram**) in the second list.
-2. Paste your key in the **Key** box and press **Save key**.
+2. Paste your key in the **Key** box and press **Save key**. Player2 needs no key: start the Player2 app and sign in.
 3. Press **Test** at the end of the page.
 
 **On your PC:** pick **Moonshine** (English), **Whisper** or **Parakeet** in **Speech-to-Text Service**, then press **Test** at the end of the page. Each one downloads its model the first time you use it, so be online for that first **Test**. It can take a few minutes.
@@ -4446,7 +4467,7 @@ Which names go along is a prompt you can change: **Prompts** tab → **Speech-to
 
 ### Good to know
 
-- **Keys:** each online service keeps its own, next to `GPT_SECRET_KEY.txt` (for example `DEEPGRAM_SECRET_KEY.txt`), never in config.ini, so sharing your settings never shares a key. ElevenLabs uses the same key as its voices. Your chat key is used only for the same service (OpenAI with OpenAI, OpenRouter with OpenRouter).
+- **Keys:** each online service keeps its own, next to `GPT_SECRET_KEY.txt` (for example `DEEPGRAM_SECRET_KEY.txt`), never in config.ini, so sharing your settings never shares a key. ElevenLabs and OpenRouter use the same key as their voices. Player2 has none. Your chat key is used only for the same service (OpenAI with OpenAI, OpenRouter with OpenRouter).
 - **Test** sends a recording of "Balgruuf, have you seen Proventus in Dragonsreach?" without starting the game. It shows the text, how long it took and whether the names came out right, or what went wrong.
 - **When something fails while playing,** Mantella says what to fix in its window and plays the cough sound, so you can say it again or type it. It never stops the game or waits for Enter.
 - **Each choice remembers its own model.** On an online choice, **Update** lists the models your account offers.
