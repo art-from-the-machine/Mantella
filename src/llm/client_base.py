@@ -1,7 +1,7 @@
 from threading import Lock
 from typing import AsyncGenerator, Any
 from enum import Enum
-from openai import APIConnectionError, BadRequestError, OpenAI, AsyncOpenAI, RateLimitError
+from openai import APIConnectionError, AuthenticationError, BadRequestError, NotFoundError, OpenAI, AsyncOpenAI, PermissionDeniedError, RateLimitError
 from openai.types.chat import ChatCompletion
 import time
 import tiktoken
@@ -207,6 +207,9 @@ class ClientBase(AIClient):
             except RateLimitError:
                 logger.warning('Could not connect to LLM API, retrying in 5 seconds...')
                 time.sleep(5)
+            except (BadRequestError, AuthenticationError, PermissionDeniedError, NotFoundError) as e:
+                # Sending the same request again cannot succeed, and callers such as Summaries retry for as long as this raises
+                logger.error(f"LLM API Error: {e}")
             finally:
                 sync_client.close()
 
