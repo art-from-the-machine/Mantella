@@ -7,6 +7,7 @@ from src.config.types.model_job import ModelPart, SettingsLine
 WORLD_PAGE = "World"
 SETTINGS_PART = "Settings" # Folded, below the list of stories or events
 NO_UPPER_LIMIT = 9999999
+MODEL_RECOMMENDATION = "We recommend using **glm-5.3-flash** (fp8). During testing, it was consistently better than its peers." # For World Stories and World Events
 
 
 class WorldDefinitions:
@@ -16,7 +17,9 @@ class WorldDefinitions:
     JUDGE_KEY = "world_stories_judge"
     JUDGE_LABEL = "World Stories Judge"
     DEFAULT_PARAMS = {"max_tokens": 32000} # Three long versions, and the model's thinking
-    PAGE_DESCRIPTION = """Give Skyrim's NPCs lives of their own. NPCs pursue their own goals and get tangled up in conflicts within their social circles. Instead of making small talk, you can step into ongoing drama tracked right in your journal—and steer it however you want to roleplay: help someone out, take a side, mislead them, or settle things altogether. When a story gives them a reason to involve you, they'll come find you in town or wait for you at an agreed place and time."""
+    PAGE_DESCRIPTION = f"""Give Skyrim's NPCs lives of their own. NPCs pursue their own goals and get tangled up in conflicts within their social circles. Instead of making small talk, you can step into ongoing drama tracked right in your journal—and steer it however you want to roleplay: help someone out, take a side, mislead them, or settle things altogether. When a story gives them a reason to involve you, they'll come find you in town or wait for you at an agreed place and time.
+
+{MODEL_RECOMMENDATION}"""
 
     @staticmethod
     def model_note(key: str) -> str:
@@ -78,7 +81,9 @@ class WorldEventsDefinitions:
     JUDGE_LABEL = "World Events Judge"
     DEFAULT_PARAMS = {"max_tokens": 35000} # Three whole events, and the model's thinking
     GROUP = "World Events" # Shown on the World tab
-    PAGE_DESCRIPTION = """Standalone moments play out within NPCs' social circles in a single day—shaped by their bios, personalities, and desires, and settled by evening. Everyone involved remembers their own side of what happened, so towns feel alive and NPCs always have something fresh from their day to talk about—no multi-day arcs or journal quests required."""
+    PAGE_DESCRIPTION = f"""Standalone moments play out within NPCs' social circles in a single day—shaped by their bios, personalities, and desires, and settled by evening. Everyone involved remembers their own side of what happened, so towns feel alive and NPCs always have something fresh from their day to talk about—no multi-day arcs or journal quests required.
+
+{MODEL_RECOMMENDATION}"""
 
     @staticmethod
     def model_note(key: str) -> str:

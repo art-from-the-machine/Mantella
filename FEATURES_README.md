@@ -3341,8 +3341,9 @@ Every running story shows up as a quest in your journal so you can track its peo
 
 ### Where to find it
 
-- **World** tab → **Stories**: **Enable World Stories**, who needs you now (**For You**), and the list of your stories. Below the list, folded: **Start a story yourself**, with the fields for [Your Idea](#start-a-story-with-your-idea), **Settings**, **Drives: Why Somebody Acts** and **How a Step Can Turn Out**.
-- **World** tab → **Where People Live**: which tags belong to which hold, for stories and [events](#world-events).
+- **World** tab → **Stories**: **Enable World Stories**, who needs you now (**For You**), and the list of your stories. Below the list, folded: **Start a story yourself**, with the fields for [Your Idea](#start-a-story-with-your-idea), **Settings** and **How a Step Can Turn Out**.
+- **World** tab → **Location**: which tags belong to which hold, for stories and [events](#world-events).
+- **World** tab → **Drives**: what can drive a main person, for stories and events.
 - **Large Language Model** tab: **World Stories Writer** and **World Stories Judge**, the two models. The Writer invents three versions of everything. The Judge picks the best one, fixes what doesn't make sense in it, and writes what everybody remembers. It also decides when the next step happens, who wants to talk to you and who waits for you.
 - **Prompts** tab: **World Stories: New Story Prompt**, **World Stories: Next Step Prompt**, **World Stories: Judge Prompt** and **World Stories: Who Waits for You Prompt**. Each is followed by its [answer format](#changing-the-prompts-and-answer-formats).
 - **Bio Editor** -> **Start a Story About This NPC**, and **Tag Editor** -> **Start a Story with This Tag**.
@@ -3352,7 +3353,7 @@ Every running story shows up as a quest in your journal so you can track its peo
 
 ### Quick start
 
-1. **Large Language Model** tab → **World Stories and Events**: check that **World Stories Writer** and **World Stories Judge** use a service you have a key for. Both start with OpenRouter's free model, `openrouter/free`. A stronger model usually writes better stories, but costs money.
+1. **Large Language Model** tab → **World Stories and Events**: check that **World Stories Writer** and **World Stories Judge** use a service you have a key for. Both start with OpenRouter's free model, `openrouter/free`. A stronger model usually writes better stories, but costs money. We recommend using **glm-5.3-flash** (fp8). During testing, it was consistently better than its peers.
 2. **World** tab: turn on **Enable World Stories**.
 3. Load your save. Mantella now knows the day and the hold you are in, and the first stories begin within a few minutes.
 4. Open the **World** tab again and click a story to read it. Or don't, and find out by talking to people.
@@ -3460,9 +3461,9 @@ Each line under **Settings** has a few short boxes. The **?** next to a box show
 - **Shortest Time Between Steps** and **Longest Time Between Steps** are 1 and 5 days at first. The AI picks a day between them, also when two people in the story agree to meet.
 - **To spend less:** lower **Stories at the Same Time** or **Most Steps per Story**, raise the two times between steps, or pick cheaper models.
 - **You often skip many days?** Set **Pause Between Checks (Real Minutes)**, so you don't pay for every skipped day.
-- **Drives: Why Somebody Acts** is the list of what can drive a main person, such as Money, Envy or Loyalty. Untick what you don't want in your stories, or add your own.
+- **Drives**, a tab of its own on the page, is the list of what can drive a main person, such as Money, Envy or Loyalty. Untick what you don't want, or add your own. The list counts for stories and events.
 - **How a Step Can Turn Out** holds the chances of success, failure and a plot twist. A story has at most two plot twists, unless you change **Most per story**.
-- **Where People Live** shows which tags belong to which hold, and lets you add yours. Below it are the NPCs with a bio from you but no tag for a home: no story begins with them by itself until you give them one.
+- **Location** shows which tags belong to which hold, and lets you add yours. Below it are the NPCs with a bio from you but no tag for a home: no story begins with them by itself until you give them one.
 
 ### Changing the prompts and answer formats
 
@@ -3508,7 +3509,8 @@ These aren't the events of [Talk, Nearby and Random Events](#talk-nearby-and-ran
 
 ### Where to find it
 
-- **World** tab → **Events**: **Enable World Events**, and the list of your events. Below the list, folded: **Start an event yourself**, with the fields for [Your Idea](#start-a-story-with-your-idea), **Settings** and **Drives for Events: Why Somebody Acts**.
+- **World** tab → **Events**: **Enable World Events**, and the list of your events. Below the list, folded: **Start an event yourself**, with the fields for [Your Idea](#start-a-story-with-your-idea), and **Settings**.
+- **World** tab → **Location** and **Drives**: the same lists as for [stories](#world-stories).
 - **Large Language Model** tab: **World Events Writer** and **World Events Judge**, the two models. The Writer invents three versions of every event. The Judge picks the best one, fixes what doesn't make sense in it, and writes what everybody remembers.
 - **Prompts** tab: **World Events: New Event Prompt** and **World Events: Judge Prompt**. Each is followed by its [answer format](#changing-the-prompts-and-answer-formats).
 - **Bio Editor** -> **Start an Event About This NPC**, and **Tag Editor** -> **Start an Event with This Tag**.
@@ -3516,7 +3518,7 @@ These aren't the events of [Talk, Nearby and Random Events](#talk-nearby-and-ran
 
 ### Quick start
 
-1. **Large Language Model** tab → **World Stories and Events**: check that **World Events Writer** and **World Events Judge** use a service you have a key for. Both start with OpenRouter's free model, `openrouter/free`. A stronger model usually writes better events, but costs money.
+1. **Large Language Model** tab → **World Stories and Events**: check that **World Events Writer** and **World Events Judge** use a service you have a key for. Both start with OpenRouter's free model, `openrouter/free`. A stronger model usually writes better events, but costs money. We recommend using **glm-5.3-flash** (fp8). During testing, it was consistently better than its peers.
 2. **World** tab → **Events**: turn on **Enable World Events**.
 3. Load your save. The first events happen within a few minutes.
 4. Open the **World** tab again and click an event to read it. Or don't, and find out by talking to people.
@@ -3536,8 +3538,7 @@ The list on the **World** tab shows the main person of each event, the hold and 
 - **How many events you get:** with the numbers that come with Mantella, about two for each day in the game. **Events at the Same Time** is the number of places. An event keeps its place for one or two days, then a new one can happen.
 - **To spend less:** lower **Events at the Same Time**, raise the two times between events, or pick cheaper models.
 - **You often skip many days?** Set **Pause Between Event Checks (Real Minutes)**, so you don't pay for every skipped day.
-- **Drives for Events: Why Somebody Acts** is the list of what can drive a main person. It's separate from the one for stories: what you untick here can still come up in a story.
-- **Where People Live**, the third tab on the page, counts for stories and events.
+- **Location** and **Drives**, the last two tabs on the page, count for stories and events. A drive you untick there no longer comes up in new ones of either.
 
 ### Good to know
 

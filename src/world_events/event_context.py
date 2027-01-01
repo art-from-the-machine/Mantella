@@ -1,5 +1,5 @@
-"""What every part of World Events needs from the rest of Mantella. The game, the characters and their memories are reached in the same way
-as in World Stories, but the settings, the drives and the events are its own.
+"""What every part of World Events needs from the rest of Mantella. The game, the characters, their memories and the drives are reached in the same way
+as in World Stories, but the settings and the events are its own.
 """
 from dataclasses import dataclass
 from typing import Any
@@ -14,11 +14,8 @@ from src.world_stories.story_drives import StoryDrives
 from src.world_stories.story_mark import event_mark_line, read_event_mark
 from src.world_stories.story_memories import MarkedFile, StoryMemories
 from src.world_stories.story_people import Problem, StoryPeople, split_names
-from src.world_stories.story_tables import DRIVES
 
 log = get_topic_logger(LogTopic.WORLD_EVENTS)
-
-EVENT_DRIVES = "event_drives.csv" # What the player changed about the drives for events
 
 
 @dataclass(frozen=True)
@@ -46,10 +43,7 @@ class EventSettings:
 
 
 class EventDrives(StoryDrives):
-    """The same drives come with Mantella for stories and events. What the player changes about one list doesn't reach the other"""
-    FILE_NAME = EVENT_DRIVES
-    SHIPPED_FILE_NAME = DRIVES
-    DRAWN_FOR = "event"
+    """The same list as for stories, with the player's changes. Only what is logged about it goes to the log of World Events"""
     LOG = log
 
 

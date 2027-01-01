@@ -13,12 +13,13 @@ from src.ui import world_reading as reading
 from src.ui import world_stories_rows as rows
 from src.ui.npc_labels import build_labels_and_map
 from src.ui.world_editing import Changed, Editable, button_id
-from src.ui.world_stories_page import NOTHING_YET, OTHER_PLAYTHROUGH, HomesSection, ListSection, OpenItem, StartMessages, StoriesSection, build_homes, build_world_stories_page, start_story_messages
+from src.ui.world_stories_page import NOTHING_YET, OTHER_PLAYTHROUGH, HomesSection, ListSection, OpenItem, StartMessages, StoriesSection, build_drives, build_homes, build_results, build_world_stories_page, start_story_messages
 from src.world_stories.story import MAIN_DIED, Meeting, Story
 from src.world_stories.story_dice import StepResults
 from src.world_stories.story_drives import StoryDrives
 from src.world_stories.story_editor import StoryEditor
-from src.world_stories.story_tables import StoryTables
+from src.world_stories.story_people import HOLD_NAMES, HoldTags
+from src.world_stories.story_tables import StoryTables, TableFolders
 from src.world_stories.world_stories import WorldStories
 from tests.only_this_pc import only_this_pc # noqa: F401 (no test here may reach a language model)
 from tests.ui.world_edits import fields_in, questions_in, sent, texts_in
@@ -101,6 +102,7 @@ def test_the_page_while_mantella_is_loading_and_for_fallout(world: World, monkey
         with gr.Tab("World") as tab:
             build_world_stories_page(world.config, draw_alone, tab)
             build_homes(world.config, tab)
+            build_drives(world.config)
     assert not blocks.fns
 
 
@@ -572,8 +574,39 @@ def test_the_table_of_results(tables: StoryTables):
     assert values[0].iloc[3].tolist() == [rows.TICKED, "Rain (added by you)", "It rains.", "10", "1"] and values[-2:] == [20, ""]
 
 
+@pytest.mark.parametrize("build, change, expected", [
+    (build_drives, lambda tables: StoryDrives(tables).set_used("money", False), [rows.NOT_TICKED, "Money"]),
+    (build_results, lambda tables: StepResults(tables).change("success", chance=70), [rows.TICKED, "Success", "70"]),
+])
+def test_a_page_that_is_opened_again_shows_what_was_changed(world: World, build, change, expected):
+    """The page is only built once, when Mantella starts"""
+    with gr.Blocks() as blocks:
+        build(world.config)
+    [load] = [block_fn for block_fn in blocks.fns if any(event == "load" for _, event in block_fn.targets)]
+    change(StoryTables(TableFolders.from_config(world.config)))
+    values = load.fn()
+    assert len(values) == len(load.outputs) and isinstance(load.outputs[0], gr.Dataframe)
+    first = values[0].iloc[0].tolist()
+    assert [first[0], first[1], *first[3:4]] == expected
+
+
+def test_saving_on_a_page_that_is_opened_again_keeps_the_tags_from_before(world: World):
+    with gr.Blocks() as blocks:
+        with gr.Tab("World") as tab:
+            build_homes(world.config, tab)
+    [load] = [block_fn for block_fn in blocks.fns if any(event == "load" for _, event in block_fn.targets)]
+    [save] = [block_fn for block_fn in blocks.fns if block_fn.fn and block_fn.fn.__name__ == "save"]
+    assert load.outputs == save.inputs and [box.label for box in load.outputs] == list(HOLD_NAMES.values())
+    first, second = list(HOLD_NAMES)[:2]
+    assert save.fn("my_village, my_farm", *[""] * (len(HOLD_NAMES) - 1)) == "Saved."
+    boxes = load.fn() # The player opens the page again, and adds a tag for another hold
+    boxes[1] = "other_place"
+    assert save.fn(*boxes) == "Saved."
+    tags = HoldTags(StoryTables(TableFolders.from_config(world.config)))
+    assert tags.own_tags_of(first) == ["my_village", "my_farm"] and tags.own_tags_of(second) == ["other_place"]
+
+
 def test_the_tags_of_the_holds(world: World, tables: StoryTables):
-    from src.world_stories.story_people import HOLD_NAMES, HoldTags
     section = HomesSection(tables)
     texts = ["my_village, other_place" if hold == "the_rift" else "" for hold in HOLD_NAMES]
     assert section.save(*texts) == "Saved."

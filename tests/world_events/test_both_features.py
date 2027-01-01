@@ -213,20 +213,20 @@ def test_the_lists_of_people_to_leave_out_are_separate(both: WorldWithBoth):
     assert not both.start_event(KARI).has_failed and both.start(KARI).message == f"{KARI} is on the list People to Leave Out."
 
 
-def test_the_drives_are_separate(both: WorldWithBoth):
-    """Both begin with the drives that come with Mantella. What the player changes about one list doesn't reach the other"""
-    tables = StoryTables(both.folders)
-    from src.world_events.event_context import EventDrives
-    stories, events = StoryDrives(tables), EventDrives(tables)
-    before = [(drive.id, drive.name) for drive in stories.items()]
-    assert [(drive.id, drive.name) for drive in events.items()] == before
-    first = before[0][0]
-    events.change(first, name="Only for Events", sentence="They want it.")
-    events.add("Cheese", "They love cheese.")
-    assert [(drive.id, drive.name) for drive in stories.items()] == before
-    assert "Only for Events" in {drive.name for drive in EventDrives(StoryTables(both.folders)).items()}
-    stories.set_used(before[1][0], False)
-    assert all(drive.is_used for drive in events.items())
+def test_the_player_changes_the_drives_for_both_at_once(both: WorldWithBoth):
+    """Stories and events are only drawn from what the player left ticked, without loading anything again"""
+    no_new_ones(both)
+    both.day(10)
+    drives = StoryDrives(StoryTables(both.folders))
+    shipped = [drive.id for drive in drives.items()]
+    added = [drives.add(name, f"They love {name}.") for name in ("Cheese", "Bread")]
+    drives.change(shipped[0], name="Gold", sentence="They want gold.")
+    for drive_id in shipped[1:]:
+        drives.set_used(drive_id, False)
+    assert not both.start(ANNA).has_failed and not both.start_event(KARI).has_failed
+    with both.store.reading() as stories, both.events.store(WORLD_ID).reading() as events:
+        for item in (stories.stories[-1], events.events[-1]):
+            assert {(drive.id, drive.name) for drive in item.drives_drawn} == {(shipped[0], "Gold"), *((drive.id, drive.name) for drive in added)}
 
 
 def test_a_drive_of_an_event_can_be_used_by_a_story_at_once(both: WorldWithBoth):

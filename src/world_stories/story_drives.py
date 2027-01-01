@@ -1,4 +1,4 @@
-"""What drives the main person of a story, and drawing three of them for a new one"""
+"""What drives the main person of a story or an event, and drawing three of them for a new one"""
 import random
 from src.world_stories.editable_list import ChangeRefused, EditableList, ListItem
 from src.world_stories.story import DriveText
@@ -15,7 +15,6 @@ NOT_REPEATED_FOR = 3 # The drives of this many last stories are left out
 class StoryDrives(EditableList[ListItem]):
     KIND = "drive"
     FILE_NAME = DRIVES
-    DRAWN_FOR = "story"
     LOG = log
 
     def _make(self, row: Row, is_own: bool) -> ListItem:
@@ -23,7 +22,7 @@ class StoryDrives(EditableList[ListItem]):
 
     def _check_enough_left(self, items: list[ListItem]) -> None:
         if sum(1 for item in items if item.is_used) < DRIVES_PER_STORY:
-            raise ChangeRefused(f"At least {DRIVES_PER_STORY} drives must stay ticked, because every new {self.DRAWN_FOR} needs {DRIVES_PER_STORY}.")
+            raise ChangeRefused(f"At least {DRIVES_PER_STORY} drives must stay ticked, because every new story and every new event needs {DRIVES_PER_STORY}.")
 
     def draw(self, used_before: list[str], rng: random.Random) -> list[DriveText]:
         """Three drives for a new story.

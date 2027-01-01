@@ -18,14 +18,10 @@ from src.ui.npc_labels import build_labels_and_map
 from src.ui.start_ui import StartUI
 from src.ui.world_editing import Editable, button_id
 from src.ui.world_events_page import EventsSection, build_world_events_page, start_event_messages
-from src.ui.world_stories_page import ListSection, OpenItem, StartMessages
-from src.ui.world_stories_rows import DRIVE_HEADERS, NOT_TICKED, drive_rows
+from src.ui.world_stories_page import OpenItem, StartMessages
 from src.world_events.event import Event
-from src.world_events.event_context import EventDrives
 from src.world_events.event_editor import EventEditor
 from src.world_events.world_events import WorldEvents
-from src.world_stories.story_drives import StoryDrives
-from src.world_stories.story_tables import StoryTables
 from tests.only_this_pc import only_this_pc # noqa: F401 (no test here may reach a language model)
 from tests.ui.world_edits import fields_in, questions_in, sent, texts_in
 from tests.world_events.event_world import ANNA, KARI, WORLD_ID, EventWorld
@@ -336,19 +332,6 @@ def test_settings_on_the_page_count_at_once(world: EventWorld, section: EventsSe
     assert len(world.event.suggested) == 1, message
 
 
-# --- The drives ---
-
-def test_the_drives_for_events_do_not_reach_the_stories(world: EventWorld):
-    tables = StoryTables(world.folders)
-    section = ListSection(EventDrives(tables), DRIVE_HEADERS, drive_rows, "Drive")
-    before = [drive.name for drive in StoryDrives(tables).items()]
-    assert section.show()[0].iloc[:, 1].tolist() == before
-    assert section.click("", 0, 0)[0].iloc[0, 0] == NOT_TICKED
-    values = section.add("Cheese", "They love cheese.")
-    assert len(values[0]) == len(before) + 1
-    assert [drive.name for drive in StoryDrives(tables).items()] == before and all(drive.is_used for drive in StoryDrives(tables).items())
-
-
 # --- The buttons in the two editors, and the whole page ---
 
 def test_the_messages_of_the_buttons_in_the_editors(world: EventWorld, section: EventsSection):
@@ -380,11 +363,12 @@ def names_before(inside: list, label: str) -> int:
     return next(position for position, block in enumerate(inside) if getattr(block, "label", None) == label)
 
 
-def test_the_world_tab_has_three_tabs_with_the_list_before_the_folds(whole_page: gr.Blocks):
+def test_the_world_tab_has_four_tabs_with_the_list_before_the_folds(whole_page: gr.Blocks):
     [world_tab] = [block for block in whole_page.blocks.values() if isinstance(block, gr.Tab) and block.label == "World"]
     tabs = [block for block in blocks_in(world_tab) if isinstance(block, gr.Tab)]
-    assert [tab.label for tab in tabs] == ["Stories", "Events", "Where People Live"]
-    own_folds = {"Stories": ["Drives: Why Somebody Acts", "How a Step Can Turn Out"], "Events": ["Drives for Events: Why Somebody Acts"]}
+    assert [tab.label for tab in tabs] == ["Stories", "Events", "Location", "Drives"]
+    assert ["Add Drive" in {getattr(block, "value", None) for block in blocks_in(tab) if isinstance(block, gr.Button)} for tab in tabs] == [False, False, False, True] # One list for both
+    own_folds = {"Stories": ["How a Step Can Turn Out"], "Events": []}
     for tab, switch, fold, start in ((tabs[0], "Enable World Stories", "Start a story yourself", "Start a Story"), (tabs[1], "Enable World Events", "Start an event yourself", "Start an Event")):
         inside = blocks_in(tab)
         names = [getattr(block, "label", None) or getattr(block, "value", None) for block in inside]

@@ -1,4 +1,4 @@
-"""World Events on the World tab (world_page.py): the events with their buttons, and its drives. Built like World Stories.
+"""World Events on the World tab (world_page.py): the events with their buttons. Built like World Stories.
 
 The rows and texts it shows come from world_events_rows.py, and how an open event reads from world_reading.py. What the buttons do is in src/world_events.
 """
@@ -17,15 +17,12 @@ from src.ui import world_reading as reading
 from src.ui import world_stories_page as shared
 from src.ui.world_editing import EDITABLE, HINT as EDIT_HINT, TAKE_EDIT_JS, Changed, Edit, Editable
 from src.ui.world_start_fields import StartFields
-from src.ui.world_stories_rows import DRIVE_HEADERS, drive_rows
 from src.world_events.event import Event
-from src.world_events.event_context import EventDrives
 from src.world_events.event_editor import OTHER_FIELDS, EventEditor
 from src.world_events.world_events import WorldEvents
 from src.world_stories.daily_work import Job
 from src.world_stories.editable_list import ChangeRefused
 from src.world_stories.story import PersonRef
-from src.world_stories.story_tables import StoryTables, TableFolders
 
 log = get_topic_logger(LogTopic.WORLD_EVENTS)
 
@@ -273,7 +270,6 @@ class EventsSection:
 
         with gr.Column() as overview: # Hidden while an event is open
             status, start, refresh, (start_inputs, refresh_lists, lists_shown, lists), message, hint, events = shared.drawn_inside(draw_around, draw_list)
-            build_event_lists(self.__config)
         number = gr.State(0)
         numbers = gr.State([]) # Of the events in the rows of the list
         open_item = gr.State(shared.OpenItem())
@@ -304,7 +300,7 @@ class EventsSection:
 
 
 def build_world_events_page(config: ConfigLoader, draw_around: shared.DrawAround, *tabs: gr.Tab) -> None:
-    """World Events: what is going on, its settings and its drives, or the open event in place of all this
+    """World Events: what is going on and its settings, or the open event in place of all this
 
     Args:
         draw_around: draws the switch and the settings around what it is given
@@ -314,10 +310,3 @@ def build_world_events_page(config: ConfigLoader, draw_around: shared.DrawAround
         draw_around(lambda: gr.Markdown("World Events works in Skyrim only."))
         return
     EventsSection(config).build(tabs, draw_around)
-
-
-def build_event_lists(config: ConfigLoader) -> None:
-    """The list new events are drawn from, folded"""
-    with gr.Accordion("Drives for Events: Why Somebody Acts", open=False):
-        gr.Markdown("Every event draws three of these, unless it begins with your idea, and the Writer invents one event for each. The best one is used. What you change here doesn't change the drives for stories.")
-        shared.ListSection(EventDrives(StoryTables(TableFolders.from_config(config))), DRIVE_HEADERS, drive_rows, "Drive").build()

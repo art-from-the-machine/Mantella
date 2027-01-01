@@ -1,4 +1,4 @@
-"""World Stories on the World tab (world_page.py): the stories with their buttons, the drives and how a step can turn out. Also where people live.
+"""World Stories on the World tab (world_page.py): the stories with their buttons, and how a step can turn out. Also where people live, and the drives.
 
 The rows and texts it shows come from world_stories_rows.py, and how an open story reads from world_reading.py. What the buttons do is in src/world_stories.
 """
@@ -339,6 +339,7 @@ class ListSection:
             add = gr.Button(f"Add {kind}", variant="secondary", scale=0, min_width=130)
 
         outputs = [table, open_id, editor, name, sentence, default, delete, message, *([chance, limit, shares] if self.__has_chances else [])]
+        load_early(self.show, [], outputs) # Otherwise, a page that is opened again shows the list as it was when Mantella started
         table.select(self.on_click, inputs=[open_id], outputs=outputs, show_progress="hidden")
         save.click(self.save, inputs=[open_id, name, sentence, *([chance, limit] if self.__has_chances else [])], outputs=outputs, show_progress="hidden")
         default.click(self.restore, inputs=[open_id], outputs=outputs, show_progress="hidden")
@@ -360,6 +361,11 @@ class HomesSection:
             return f"**{e}**"
         return "Saved."
 
+    def own_tags(self) -> list[str]:
+        """What each box says, in the order of the holds"""
+        tags = HoldTags(self.__tables)
+        return [", ".join(tags.own_tags_of(hold)) for hold in HOLD_NAMES]
+
     @staticmethod
     def people_without_home() -> str:
         world_stories = find_world_stories()
@@ -374,8 +380,9 @@ class HomesSection:
         tags = HoldTags(self.__tables)
         gr.Markdown("New stories and events begin in the hold where you are, with people who live there. Mantella knows where somebody lives from their tags. "
                     "Type your own tags here, separated by commas. Everybody with one of them lives in this hold, and can be in a story or an event together. This counts for both World Stories and World Events.")
-        boxes = [gr.Text(value=", ".join(tags.own_tags_of(hold)), label=name, info="Already counted: " + ", ".join([hold, *tags.shipped_tags_of(hold)]), max_lines=2)
-                 for hold, name in HOLD_NAMES.items()]
+        boxes = [gr.Text(value=own, label=name, info="Already counted: " + ", ".join([hold, *tags.shipped_tags_of(hold)]), max_lines=2)
+                 for (hold, name), own in zip(HOLD_NAMES.items(), self.own_tags())]
+        load_early(self.own_tags, [], boxes) # Otherwise, a page that is opened again shows the tags from when Mantella started, and saving would bring them back
         with gr.Row():
             save = gr.Button("Save Your Tags", variant="primary", size="sm", scale=0, min_width=160)
             message = gr.Markdown()
@@ -630,7 +637,7 @@ class StoriesSection:
 
         with gr.Column() as overview: # Hidden while a story is open
             status, for_you, start, refresh, (start_inputs, refresh_lists, lists_shown, lists), message, hint, stories = drawn_inside(draw_around, draw_list)
-            build_story_lists(self.__config)
+            build_results(self.__config)
         number = gr.State(0)
         numbers = gr.State([]) # Of the stories in the rows of the list
         open_item = gr.State(OpenItem())
@@ -679,20 +686,26 @@ def build_world_stories_page(config: ConfigLoader, draw_around: DrawAround, *tab
     StoriesSection(config).build(tabs, draw_around)
 
 
-def build_story_lists(config: ConfigLoader) -> None:
-    """The two lists new stories and steps are drawn from, folded"""
-    tables = StoryTables(TableFolders.from_config(config))
-    with gr.Accordion("Drives: Why Somebody Acts", open=False):
-        gr.Markdown("Every new story draws three of these, unless it begins with your idea, and the Writer invents one story for each. The best one is used. Changes count from the next new story on.")
-        ListSection(StoryDrives(tables), rows.DRIVE_HEADERS, rows.drive_rows, "Drive").build()
+def build_results(config: ConfigLoader) -> None:
+    """How a step can turn out, folded"""
     with gr.Accordion("How a Step Can Turn Out", open=False):
         gr.Markdown("One of these is drawn for every step after the first. A higher chance means it is drawn more often. The numbers don't have to add up to 100. "
                     "The last possible step draws nothing: it is always the ending.")
-        ListSection(StepResults(tables), rows.RESULT_HEADERS, rows.result_rows, "Result").build()
+        ListSection(StepResults(StoryTables(TableFolders.from_config(config))), rows.RESULT_HEADERS, rows.result_rows, "Result").build()
+
+
+def build_drives(config: ConfigLoader) -> None:
+    """The drives, for World Stories and World Events"""
+    if config.game.base_game == GameEnum.FALLOUT4:
+        gr.Markdown("World Stories and World Events work in Skyrim only.")
+        return
+    gr.Markdown("Why somebody in a story or an event acts. Every new story and every new event draws three of these, unless it begins with your idea, "
+                "and the Writer invents a version for each. The best one is used. Changes count for both, from the next new one on.")
+    ListSection(StoryDrives(StoryTables(TableFolders.from_config(config))), rows.DRIVE_HEADERS, rows.drive_rows, "Drive").build()
 
 
 def build_homes(config: ConfigLoader, *tabs: gr.Tab) -> None:
-    """Where People Live, for World Stories and World Events. tabs: opening one of these brings the people without a home up to date"""
+    """Location: where people live, for World Stories and World Events. tabs: opening one of these brings the people without a home up to date"""
     if config.game.base_game == GameEnum.FALLOUT4:
         gr.Markdown("World Stories and World Events work in Skyrim only.")
         return
