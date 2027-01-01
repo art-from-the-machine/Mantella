@@ -2,6 +2,7 @@
 list keeping its model for every service. The services' model lists are pretend answers: no test reaches the internet"""
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import gradio as gr
 import pytest
@@ -100,6 +101,22 @@ def test_switching_a_list_brings_back_the_model_used_with_that_service(page):
 
     assert on_service("OpenRouter")[0]["value"] == "google/gemini-2.5-flash"
     assert on_service("DeepSeek")[0]["value"] == "deepseek-reasoner"
+
+
+def test_switching_the_decision_service_to_player2_and_back_picks_a_model_it_has(page, monkeypatch):
+    config, ui, blocks = page
+    components = shown(ui)
+    openrouters = MagicMock()
+    openrouters.json.return_value = {"data": [{"id": "perplexity/pplx-decider-v1.2"}]}
+    monkeypatch.setattr("src.llm.client_base.requests.get", lambda *args, **kwargs: openrouters)
+    assert "Player2" in choice_values(components["game_master_decision_service"])
+    on_service = handler_of(blocks, components["game_master_decision_service"], components["game_master_decision_model"])
+    model = config.definitions.get_config_value_definition("game_master_decision_model")
+
+    update = on_service("Player2")
+    assert [v for _, v in update["choices"]] == ["jev-1.14.0", "jev-1.13.0", "jev-latest"]
+    assert update["value"] == model.value == "jev-1.14.0" # never OpenRouter's model
+    assert on_service("OpenRouter")["value"] == model.value == "perplexity/pplx-decider-v1.2"
 
 
 def test_a_model_the_service_dropped_gives_way_to_its_default(page):

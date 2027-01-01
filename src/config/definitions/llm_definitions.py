@@ -715,8 +715,9 @@ class LLMDefinitions:
                         To use a decision model running on your own computer, type the full address its server gives for decision requests, e.g. `http://localhost:8009/v1/systemone`. Mantella sends the same requests it sends to OpenRouter's decision models, so the server must accept them.
                         Ensure you have the correct secret key set in the appropriate file for the service:
                         - OpenRouter: `GPT_SECRET_KEY.txt`
-                        - NanoGPT: `NANOGPT_SECRET_KEY.txt` (or `GPT_SECRET_KEY.txt` as fallback)"""
-        return ConfigValueSelection("game_master_decision_service","Game Master Decision Service",description,"OpenRouter",["OpenRouter", "NanoGPT"], allows_free_edit=True)
+                        - NanoGPT: `NANOGPT_SECRET_KEY.txt` (or `GPT_SECRET_KEY.txt` as fallback)
+                        Player2 needs no key, only the Player2 app running and signed in. Its decision models cost joules: Player2's free model can't make these decisions."""
+        return ConfigValueSelection("game_master_decision_service","Game Master Decision Service",description,"OpenRouter",["OpenRouter", "NanoGPT", "Player2"], allows_free_edit=True)
 
     @staticmethod
     def get_game_master_decision_model_config_value() -> ConfigValue:

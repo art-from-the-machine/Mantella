@@ -1026,9 +1026,13 @@ For more information, see here: https://art-from-the-machine.github.io/Mantella/
     @staticmethod
     def get_decision_model_list(service: str, secret_key_file: str, default_model: str = DEFAULT_DECISION_MODEL, is_vision: bool = False) -> LLMModelList:
         """Lists the decision models on OpenRouter or NanoGPT (e.g. perplexity/pplx-decider-v1.2). These do not appear in the OpenRouter chat model list.
+        Player2's are a fixed list.
         For a typed address (a decision server on the player's own computer), the model name is typed, as for a local LLM.
         The arguments match the other model list getters. The lists need no key, so the key file is not used.
         """
+        if service == player2.SERVICE_NAME:
+            ClientBase.api_token_limits.update({model: player2.DECISION_TOKEN_LIMIT for model in player2.DECISION_MODELS})
+            return player2.decision_model_list()
         if service not in ClientBase.DECISION_MODELS_URLS:
             return ClientBase.custom_model_list()
         default_model = ClientBase.DEFAULT_DECISION_MODEL

@@ -55,6 +55,12 @@ WORLD_EVENTS = "world-events" # The same two of World Events
 FEATURES = (CONVERSATION, GROUP_CONVERSATION, VISION, SUMMARIES, THOUGHTS, REFLECTIONS, GAME_MASTER, NPC_EVENTS, FALLBACK, ACTIONS, BIO_EDITOR, PROOFREAD,
             WORLD_STORIES, WORLD_EVENTS)
 
+# The Game Master's decision models: TypeSafe's Jev, asked at /v1/decisions in the format OpenRouter's decision models take. Player2's
+# model list leaves them out, so they are named here, its own default first
+DECISIONS_PATH = "/decisions"
+DECISION_MODELS = ("jev-1.14.0", "jev-1.13.0", "jev-latest")
+DECISION_TOKEN_LIMIT = 32000 # Player2 takes 64k tokens per request but 32k per question, and every question is asked about the whole scene
+
 # Speech-to-text: Player2's Whisper-style address, and its one model
 STT_PATH = "/stt/whisper/audio/transcriptions"
 STT_MODEL = "whisper-1"
@@ -65,6 +71,13 @@ PROBLEMS = {
     401: "Player2 says you're not signed in. Sign in to the Player2 app.",
     402: "You're out of Player2 joules. Top up in the Player2 app, or pick a model there that costs less.",
     429: "Player2 is busy. Try again in a moment.",
+    503: "Player2 is busy. Try again in a moment.",
+}
+# The same for a decision request, where the advice differs: the Player2 app has no decision models to pick
+DECISION_PROBLEMS = {
+    **PROBLEMS,
+    402: "You're out of Player2 joules. Top up in the Player2 app, or use the free model: turn off Use Decision Model for Game Master and "
+         "set Game Master LLM Service to Player2.",
 }
 
 
@@ -93,6 +106,11 @@ def address() -> str:
     return f"http://127.0.0.1:{port()}/v1"
 
 
+def decisions_url() -> str:
+    """Where the Player2 app answers decision requests"""
+    return address() + DECISIONS_PATH
+
+
 def suggestion(model: Any) -> str | None:
     """The model to suggest to Player2 for a feature: the one picked in Mantella's Model list, none for "Picked in the Player2 app" """
     model = str(model or "").strip()
@@ -113,11 +131,11 @@ def headers(feature: str | None = None, model: Any = None) -> dict[str, str]:
     return result
 
 
-def problem(status: int | None) -> str:
-    """What to tell the player about an error code from Player2"""
+def problem(status: int | None, problems: dict[int, str] = PROBLEMS) -> str:
+    """What to tell the player about an error code from Player2. *problems*: DECISION_PROBLEMS for a decision request"""
     if status is None:
         return NOT_RUNNING
-    return PROBLEMS.get(status, f"Player2 answered with error {status}.")
+    return problems.get(status, f"Player2 answered with error {status}.")
 
 
 def model_list() -> LLMModelList:
@@ -136,6 +154,11 @@ def model_list() -> LLMModelList:
     except (requests.RequestException, ValueError) as e:
         log.info(f"Player2's model list: {NOT_RUNNING} ({e})")
     return LLMModelList(options, APP_CHOICE, allows_manual_model_input=True)
+
+
+def decision_model_list() -> LLMModelList:
+    """The Game Master Decision Model list while its service is Player2. Only these: Player2 refuses any other name"""
+    return LLMModelList([(model, model) for model in DECISION_MODELS], DECISION_MODELS[0], allows_manual_model_input=False)
 
 
 # ---- the check-in ----

@@ -11,6 +11,14 @@ def test_known_service_gives_its_endpoint(service, url):
     assert decision_service_resolver.get_decisions_url(service) == url
 
 
+def test_player2_is_asked_at_the_port_its_app_took(tmp_path, monkeypatch):
+    monkeypatch.setenv("APPDATA", str(tmp_path))
+    assert decision_service_resolver.get_decisions_url("Player2") == "http://127.0.0.1:4315/v1/decisions"
+    (tmp_path / "game.player2.client").mkdir()
+    (tmp_path / "game.player2.client" / "api.port").write_text("4320")
+    assert decision_service_resolver.get_decisions_url("Player2") == "http://127.0.0.1:4320/v1/decisions"
+
+
 @pytest.mark.parametrize("typed, url", [
     ("http://localhost:8009/v1/systemone", "http://localhost:8009/v1/systemone"),
     ("  http://127.0.0.1:8000/v1/systemone  ", "http://127.0.0.1:8000/v1/systemone"), # Spaces around it are dropped, nothing is added

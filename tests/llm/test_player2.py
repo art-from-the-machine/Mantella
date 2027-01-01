@@ -8,12 +8,15 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import MagicMock
 from urllib.parse import parse_qsl, urlsplit
 
 import numpy as np
 import pytest
 
 from src.config.config_loader import ConfigLoader
+from src.conversation.npc_initiative import InitiativeCandidate, choose_initiator
+from src.game_manager import GameStateManager
 from src.llm import player2
 from src.llm.client_base import ClientBase
 from src.llm.llm_client import LLMClient
@@ -26,6 +29,8 @@ from src.stt_backends.base import KEY_REFUSED, UNREACHABLE, SpeechError
 from src.stt_backends.presets import STTChoice, find
 from src.ui.stt_ui import PLAYER2_PLACEHOLDER, placeholder_for
 from tests.stt.fake_stt_server import form_fields
+from tests.test_game_master_decisions import config as game_master_config, game_master, npc
+from tests.test_npc_initiative import config as initiative_config
 
 GAME_KEY = "test-game-client-id"
 CHAT_KEY_FILE = "GPT_SECRET_KEY.txt"
@@ -73,6 +78,8 @@ class FakePlayer2:
                 path = urlsplit(self.path).path
                 record = {"path": self.path, "headers": dict(self.headers)}
                 app.requests.append(record)
+                if app.status != 200 and path == "/v1/decisions":
+                    return self.send_json({"message": "said by Player2"}, app.status)
                 if app.status != 200:
                     return self.send_json({"error": {"message": "no"}}, app.status)
                 if path == "/v1/stt/whisper/audio/transcriptions":
@@ -80,6 +87,9 @@ class FakePlayer2:
                     return self.send_json({"text": "Have you seen Proventus?"})
                 request = json.loads(body)
                 record["json"] = request
+                if path == "/v1/decisions":
+                    return self.send_json({"model": request["model"], "usage": {"input_tokens": 100, "output_tokens": 1},
+                                           "answers": {name: app.decide(question) for name, question in request["questions"].items()}})
                 if not request.get("stream"):
                     return self.send_json({"id": "1", "object": "chat.completion", "created": 0, "model": "gemini3-flash",
                                            "choices": [{"index": 0, "finish_reason": "stop",
@@ -96,6 +106,15 @@ class FakePlayer2:
         self._httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.port = self._httpd.server_address[1]
         threading.Thread(target=self._httpd.serve_forever, daemon=True).start()
+
+    @staticmethod
+    def decide(question: dict) -> dict:
+        """As Player2's decision models answer: a choice question picks its first option, a yes/no question is a likely yes"""
+        if question["type"] == "noul":
+            return {"type": "noul", "noul": 0.9}
+        options = list(question["criteria"])
+        return {"type": "choice", "choice": options[0], "confidence": 0.9,
+                "probabilities": {option: 0.9 if option == options[0] else 0.1 for option in options}}
 
     def close(self):
         self._httpd.shutdown()
@@ -243,9 +262,78 @@ def test_a_character_can_name_player2(default_config: ConfigLoader, keys_folder:
 def test_player2_is_in_every_llm_service_list_and_cant_be_a_saved_services_name(default_config: ConfigLoader, keys_folder: Path):
     assert "Player2" in BUILT_IN_SERVICES
     assert llm_services.is_built_in("player2")
-    for setting in ("llm_api", "summary_llm_api", "multi_npc_llm_api", "game_master_llm_api", "thoughts_llm_api", "vision_llm_api", "bio_llm_api"):
+    for setting in ("llm_api", "summary_llm_api", "multi_npc_llm_api", "game_master_llm_api", "thoughts_llm_api", "vision_llm_api", "bio_llm_api",
+                    "game_master_decision_service"):
         assert "Player2" in default_config.definitions.get_config_value_definition(setting).options
-    assert "Player2" not in default_config.definitions.get_config_value_definition("game_master_decision_service").options
+
+
+# ---- the Game Master's decision models ----
+
+@pytest.fixture
+def decision_client(default_config: ConfigLoader, keys_folder: Path, app: FakePlayer2) -> ClientBase:
+    """The Game Master's client, made from the settings with Game Master Decision Service on Player2"""
+    default_config.multi_npc_game_master_mode = True
+    default_config.game_master_use_decision_model = True
+    default_config.game_master_decision_service = "Player2"
+    default_config.game_master_decision_model = "jev-1.14.0"
+    client = GameStateManager.create_game_master_client(default_config, CHAT_KEY_FILE)
+    assert client is not None
+    return client
+
+
+def assert_is_a_decision_request(request: dict) -> None:
+    assert urlsplit(request["path"]).path == "/v1/decisions"
+    assert request["json"]["model"] == "jev-1.14.0"
+    assert request["headers"]["player2-game-key"] == GAME_KEY
+    assert request["headers"]["player2-resource"] == "game-master"
+    assert "player2-suggested-model" not in request["headers"]
+    assert "sk-openrouter" not in request["headers"].get("Authorization", "") # the OpenRouter key never goes to Player2
+
+
+def test_the_game_master_picks_the_next_speaker_through_player2(decision_client: ClientBase, app: FakePlayer2):
+    cfg, lydia, ulfric = game_master_config(), npc("Lydia"), npc("Ulfric")
+    history = [UserMessage(cfg, "Are you ready to travel?", "Dragonborn", False)]
+    assert game_master(cfg, [lydia, ulfric], decision_client).choose_next_speaker(MagicMock(), history, True) is lydia
+    assert_is_a_decision_request(app.requests[-1])
+
+
+def test_npc_initiative_asks_player2_too(decision_client: ClientBase, app: FakePlayer2):
+    chosen = choose_initiator(initiative_config(), decision_client, [InitiativeCandidate("Hulda", 1)], "Dragonborn", "Whiterun", 20, "")
+    assert chosen is not None and chosen.name == "Hulda"
+    assert_is_a_decision_request(app.requests[-1])
+
+
+def test_a_game_master_on_player2_counts_as_use(no_users, decision_client: ClientBase, app: FakePlayer2):
+    assert player2.HealthCheckIn().check_in()
+    assert app.paths() == ["/v1/health"]
+
+
+def test_the_decision_models_are_player2s_own_and_keep_to_its_token_limit(decision_client: ClientBase, app: FakePlayer2):
+    models = ClientBase.get_decision_model_list("Player2", CHAT_KEY_FILE)
+    assert [model for _, model in models.available_models] == ["jev-1.14.0", "jev-1.13.0", "jev-latest"]
+    assert models.default_model == "jev-1.14.0"
+    # Switching the service from OpenRouter must not keep OpenRouter's model: Player2 refuses names it doesn't know
+    assert not models.is_model_in_list("perplexity/pplx-decider-v1.2")
+    assert decision_client.token_limit == 32000
+    assert app.requests == []
+
+
+@pytest.mark.parametrize("status, words", [(401, "Sign in to the Player2 app"),
+                                           (402, "or use the free model: turn off Use Decision Model for Game Master"), # the app has no decision models to pick
+                                           (429, "Player2 is busy"),
+                                           (503, "Player2 is busy"), (None, player2.NOT_RUNNING)])
+def test_decision_problems_are_named_plainly(decision_client: ClientBase, app: FakePlayer2, app_folder: Path, caplog, status, words):
+    if status is None:
+        (app_folder / "api.port").write_text("1") # the app is closed: nothing answers there
+    else:
+        app.status = status
+    with caplog.at_level(logging.ERROR):
+        assert game_master(game_master_config(), [npc("Lydia")], decision_client).choose_next_speaker(MagicMock(), [], False) is None
+        assert choose_initiator(initiative_config(), decision_client, [InitiativeCandidate("Hulda", 1)], "Dragonborn", "Whiterun", 20, "") is None
+    told = [record.getMessage() for record in caplog.records if words in record.getMessage()]
+    assert len(told) == 2 and told[0].startswith("Game Master") and told[1].startswith("NPC Initiative")
+    if status is not None:
+        assert all("(said by Player2)" in message for message in told) # what Player2 itself said comes along
 
 
 # ---- the Model list ----

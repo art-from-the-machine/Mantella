@@ -7,8 +7,8 @@ import time
 from dataclasses import dataclass
 from typing import Any, Callable, cast
 from src.config.config_loader import ConfigLoader
-from src.conversation.game_master import (fill_prompt_variables, format_confidence, format_decision_request,
-                                          format_response_text, post_decision_with_retry)
+from src.conversation.game_master import (decision_headers, describe_decision_failure, fill_prompt_variables, format_confidence,
+                                          format_decision_request, format_response_text, post_decision_with_retry)
 from src.llm.ai_client import AIClient
 from src.llm.client_base import ClientBase
 from src.llm.decision_service_resolver import UNUSABLE_SERVICE_MESSAGE, decision_service_resolver
@@ -125,19 +125,19 @@ def _choose_with_decision_model(config: ConfigLoader, client: ClientBase, labell
     if log.isEnabledFor(logging.DEBUG):
         log.debug("NPC Initiative decision request:\n" + format_decision_request(body))
     log.info(f"NPC Initiative decision request for {describe_prompt(config.prompt_profile_manager, INSTRUCTIONS)}: model='{client.model_name}', url='{url}'")
-    headers = {
-        "Authorization": f"Bearer {client.api_key}",
-        "HTTP-Referer": "https://art-from-the-machine.github.io/Mantella/",
-        "X-Title": "Mantella",
-    }
     started_at = time.time()
     try:
-        response = post_decision_with_retry(url, headers, body, min(config.llm_response_timeout, NPC_INITIATIVE_TIMEOUT),
+        response = post_decision_with_retry(url, decision_headers(client), body, min(config.llm_response_timeout, NPC_INITIATIVE_TIMEOUT),
                                             should_retry=lambda: not is_cancelled())
+    except Exception as e:
+        log.error(f"NPC Initiative decision call failed: {describe_decision_failure(client, e)}")
+        return None
     finally:
         timings_log.debug(f"NPC Initiative request took {time.time() - started_at:.2f} seconds")
     if response.status_code != 200:
-        log.error(f"NPC Initiative decision call failed with status {response.status_code}:\n{format_response_text(response.text)}")
+        log.error(f"NPC Initiative decision call failed with status {response.status_code}: {describe_decision_failure(client, response)}")
+        if log.isEnabledFor(logging.DEBUG):
+            log.debug(f"NPC Initiative decision response:\n{format_response_text(response.text)}")
         return None
     answer = response.json()["answers"][DECISION_QUESTION]
     probabilities: dict[str, float] = answer.get("probabilities") or {}

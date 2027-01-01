@@ -18,6 +18,7 @@ from src.conversation.answer_rules import AnswerOrder, TurnRules, turn_rules
 from src.conversation.conversation_type import multi_npc_game_master, shout
 from src.conversation.npc_event import NpcEvent, wind_down_text
 from src.actions.tool_request import tool_request_for
+from src.llm import player2
 from src.llm.ai_client import AIClient
 from src.llm.client_base import ClientBase
 from src.llm.decision_service_resolver import UNUSABLE_SERVICE_MESSAGE, decision_service_resolver
@@ -96,6 +97,32 @@ def match_speaker(choice: str, npcs: list[Character], player_name: str, allow_pl
 
 DECISION_QUESTION = "next_speaker"
 TOKEN_MARGIN = 0.9 # The token count is only an estimate, so part of the limit is kept free
+
+
+def decision_headers(client: ClientBase) -> dict[str, str]:
+    """The headers of a decision request. Player2's add Mantella's Game Client Id and the feature. The model is only named in the body:
+    Player2 has no model suggestions for decisions"""
+    headers = {
+        "Authorization": f"Bearer {client.api_key}",
+        "HTTP-Referer": "https://art-from-the-machine.github.io/Mantella/",
+        "X-Title": "Mantella",
+    }
+    if player2.is_player2(client.service_name):
+        headers.update(player2.headers(client.player2_feature))
+    return headers
+
+
+def describe_decision_failure(client: ClientBase, failure: requests.Response | Exception) -> str:
+    """Why a decision request failed, for the log: what the service said. For Player2, first what the player can do about it"""
+    is_player2 = player2.is_player2(client.service_name)
+    if isinstance(failure, Exception):
+        return f"{player2.NOT_RUNNING} ({failure})" if is_player2 and isinstance(failure, requests.ConnectionError) else str(failure)
+    try:
+        body = failure.json()
+        said = (body.get("error") or body)["message"] # Player2 sends the message without "error" around it
+    except Exception:
+        said = failure.text
+    return f"{player2.problem(failure.status_code, player2.DECISION_PROBLEMS)} ({said})" if is_player2 else said
 
 
 def post_decision_with_retry(url: str, headers: dict[str, str], body: dict[str, Any], timeout: int,
@@ -898,7 +925,7 @@ class GameMaster:
                                      npcs: list[Character], player_name: str, nearby: list[EventPerson],
                                      is_said_to_room: bool = False, after_event: bool = False,
                                      candidates: list[Character | EventPerson] | None = None) -> Character | EventPerson | None:
-        """Asks a decision model (e.g. typesafe/jev-1.13) who speaks next through the OpenRouter or NanoGPT Decisions API, or a decision server at a typed address.
+        """Asks a decision model (e.g. typesafe/jev-1.13) who speaks next through the OpenRouter, NanoGPT or Player2 Decisions API, or a decision server at a typed address.
         With candidates, it is also asked about each of them whether the latest line was aimed at them, with the same request"""
         config = self.__context.config
         client = cast(ClientBase, self.__client)
@@ -936,11 +963,7 @@ class GameMaster:
         if log.isEnabledFor(logging.DEBUG):
             log.debug("Game Master decision request:\n" + format_decision_request(body))
 
-        headers = {
-            "Authorization": f"Bearer {client.api_key}",
-            "HTTP-Referer": "https://art-from-the-machine.github.io/Mantella/",
-            "X-Title": "Mantella",
-        }
+        headers = decision_headers(client)
         instructions = describe_prompt(config.prompt_profile_manager, DECISION_INSTRUCTIONS, {"after_event"} if after_event else set())
         log.info(f"Game Master decision request for {label_of(prompt) or prompt_display_name('skyrim_game_master_prompt')} and {instructions}: "
                      f"model='{client.model_name}', url='{url}'")
@@ -960,16 +983,12 @@ class GameMaster:
                     services_without_yes_no_questions.add(url)
                     log.warning("Game Master: the questions about who the latest line was spoken to are left out until Mantella restarts.")
         except Exception as e:
-            log.error(f"Game Master decision call failed: {e}")
+            log.error(f"Game Master decision call failed: {describe_decision_failure(client, e)}")
             return None
         finally:
             log_request_time(started_at)
         if response.status_code != 200:
-            try:
-                message = response.json()["error"]["message"]
-            except Exception:
-                message = response.text
-            log.error(f"Game Master decision call failed with status {response.status_code}: {message}")
+            log.error(f"Game Master decision call failed with status {response.status_code}: {describe_decision_failure(client, response)}")
             if log.isEnabledFor(logging.DEBUG):
                 log.debug(f"Game Master decision response:\n{format_response_text(response.text)}")
             return None

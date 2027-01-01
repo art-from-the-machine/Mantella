@@ -309,7 +309,7 @@ def test_decision_model_on_a_typed_address_is_sent_there_unchanged(post):
 def test_decision_model_needs_a_known_service_or_an_address(post, caplog):
     assert game_master(config(), [npc("Lydia")], client("OpenAI")).choose_next_speaker(MagicMock(), [], False) is None
     post.assert_not_called()
-    assert "Game Master Decision Service must be OpenRouter, NanoGPT or a full address starting with http:// or https://, not 'OpenAI'." in caplog.text
+    assert "Game Master Decision Service must be OpenRouter, NanoGPT, Player2 or a full address starting with http:// or https://, not 'OpenAI'." in caplog.text
 
 
 @patch("src.conversation.game_master.requests.post")

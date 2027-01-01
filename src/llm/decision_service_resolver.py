@@ -4,14 +4,18 @@ Like the LLM Service settings, it takes a known service name or an address the p
 """
 
 from abc import ABC, abstractmethod
+from collections.abc import Callable, Mapping
 
-# The decision endpoints of the services that can be picked by name
-DECISIONS_URLS = {
+from src.llm import player2
+
+# The decision endpoints of the services that can be picked by name. Player2's is looked up for each request: its app can take another port
+DECISIONS_URLS: dict[str, str | Callable[[], str]] = {
     "OpenRouter": "https://openrouter.ai/api/alpha/decisions",
     "NanoGPT": "https://nano-gpt.com/api/v1/decisions",
+    player2.SERVICE_NAME: player2.decisions_url,
 }
 TYPED_ADDRESS_PREFIXES = ("http://", "https://")
-UNUSABLE_SERVICE_MESSAGE = "Game Master Decision Service must be OpenRouter, NanoGPT or a full address starting with http:// or https://, not '{service}'."
+UNUSABLE_SERVICE_MESSAGE = "Game Master Decision Service must be OpenRouter, NanoGPT, Player2 or a full address starting with http:// or https://, not '{service}'."
 
 
 class DecisionServiceResolver(ABC):
@@ -26,13 +30,14 @@ class DecisionServiceResolver(ABC):
 class KnownOrTypedDecisionServiceResolver(DecisionServiceResolver):
     """A known service name gives its endpoint. A typed address is used exactly as typed: decision servers have no shared path to add to it"""
 
-    def __init__(self, known_urls: dict[str, str], address_prefixes: tuple[str, ...]):
+    def __init__(self, known_urls: Mapping[str, str | Callable[[], str]], address_prefixes: tuple[str, ...]):
         self.__known_urls = known_urls
         self.__address_prefixes = address_prefixes
 
     def get_decisions_url(self, service: str) -> str | None:
         if service in self.__known_urls:
-            return self.__known_urls[service]
+            url = self.__known_urls[service]
+            return url if isinstance(url, str) else url()
         address = service.strip()
         return address if address.lower().startswith(self.__address_prefixes) else None
 
