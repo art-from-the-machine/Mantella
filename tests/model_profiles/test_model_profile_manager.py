@@ -2,8 +2,25 @@ import json
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import pytest
+
+from src.config.config_loader import ConfigLoader
 from src.model_profile_manager import ModelProfileManager
 from src.random_llm_selector import RandomLLMSelector
+
+
+@pytest.mark.parametrize("use", ["one_on_one", "multi_npc", "summaries", "game_master"])
+def test_saved_profiles_are_used_by_default(use, default_config: ConfigLoader):
+    assert getattr(default_config, f"apply_profile_{use}") is True
+
+
+def test_model_without_profile_keeps_its_own_parameters(tmp_path):
+    manager = ModelProfileManager(str(tmp_path / "model_profiles.json"))
+    manager.save_profile_slots("OpenRouter", "other/model", [{"temperature": 0.1}], [True])
+
+    for random_enabled in (True, False):
+        parameters = manager.apply_profile_to_params("OpenRouter", "test/model", {"max_tokens": 2500}, random_enabled)
+        assert parameters == {"max_tokens": 2500}
 
 
 def write_legacy_profile(path):

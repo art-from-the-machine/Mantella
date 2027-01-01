@@ -291,21 +291,21 @@ class LLMDefinitions:
         description = """Automatically apply saved LLM profile parameters for one-on-one conversations.
                         When enabled, if a profile exists for the selected model, its parameters will be used instead of the manually configured parameters.
                         When disabled, manually configured parameters will always be used."""
-        return ConfigValueBool("apply_profile_one_on_one", "Apply Profile for One-on-One Conversations", description, False, tags=[], row_group="apply_profile_row")
+        return ConfigValueBool("apply_profile_one_on_one", "Apply Profile for One-on-One Conversations", description, True, tags=[], row_group="apply_profile_row")
 
     @staticmethod 
     def get_apply_profile_multi_npc_config_value() -> ConfigValue:
         description = """Automatically apply saved LLM profile parameters for multi-NPC conversations.
                         When enabled, if a profile exists for the selected multi-NPC model, its parameters will be used instead of the manually configured parameters.
                         When disabled, manually configured parameters will always be used."""
-        return ConfigValueBool("apply_profile_multi_npc", "Apply Profile for Multi-NPC Conversations", description, False, tags=[], row_group="apply_profile_row")
+        return ConfigValueBool("apply_profile_multi_npc", "Apply Profile for Multi-NPC Conversations", description, True, tags=[], row_group="apply_profile_row")
 
     @staticmethod
     def get_apply_profile_summaries_config_value() -> ConfigValue:
         description = """Automatically apply saved LLM profile parameters for conversation summaries.
                         When enabled, if a profile exists for the selected summary model, its parameters will be used instead of the manually configured parameters.
                         When disabled, manually configured parameters will always be used."""
-        return ConfigValueBool("apply_profile_summaries", "Apply Profile for Summaries", description, False, tags=[], row_group="apply_profile_row")
+        return ConfigValueBool("apply_profile_summaries", "Apply Profile for Summaries", description, True, tags=[], row_group="apply_profile_row")
 
     #LLM output parsing options
 
@@ -789,5 +789,5 @@ class LLMDefinitions:
         description = """Automatically apply saved LLM profile parameters for the Game Master in multi-NPC Game Master Mode.
                         When enabled, if a profile exists for the selected Game Master model, its parameters will be used instead of the manually configured parameters.
                         When disabled, manually configured parameters will always be used."""
-        return ConfigValueBool("apply_profile_game_master", "Apply Profile for Game Master", description, False, tags=[], row_group="apply_profile_row")
+        return ConfigValueBool("apply_profile_game_master", "Apply Profile for Game Master", description, True, tags=[], row_group="apply_profile_row")
 
