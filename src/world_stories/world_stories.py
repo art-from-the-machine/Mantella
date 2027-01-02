@@ -1,7 +1,7 @@
 """World Stories: people in Skyrim who live through their own stories, without the player.
 
 This is the part the rest of Mantella talks to. When a check is made, and everything else that isn't about stories in particular, is in
-daily_work.py. See world-stories-doc.md in Mantella-Spell.
+daily_work.py.
 """
 from dataclasses import replace
 from typing import Any, Iterable, Sequence

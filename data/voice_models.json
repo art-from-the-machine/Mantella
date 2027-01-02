@@ -1,5 +1,5 @@
 {
-  "about": "Mantella's list of the voice models each online service speaks with. Players add and remove models on the Text-to-Speech page. Only text-to-speech models that speak with cloned voices, checked live, go in. See voice-services-doc.md, Step 11.",
+  "about": "Mantella's list of the voice models each online service speaks with. Players add and remove models on the Text-to-Speech page. Only text-to-speech models that speak with cloned voices, checked live, go in.",
   "services": {
     "ElevenLabs": {
       "default": "eleven_v4_turbo",

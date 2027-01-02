@@ -1,7 +1,7 @@
 """World Events: something that happens to people in Skyrim in a single day, without the player.
 
 This is the part the rest of Mantella talks to. When a check is made, and everything else that World Stories does in the same way, is in
-src/world_stories/daily_work.py. The two features know nothing about each other. See world-events-doc.md in Mantella-Spell.
+src/world_stories/daily_work.py. The two features know nothing about each other.
 """
 from typing import Sequence
 
