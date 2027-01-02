@@ -1,8 +1,11 @@
 from abc import ABC, abstractmethod
 from src.config.config_loader import ConfigLoader
 import src.utils as utils
+import hashlib
+import json
 import os
 from pathlib import Path
+from uuid import uuid4
 from subprocess import DEVNULL
 import subprocess
 from src.tts.synthesization_options import SynthesizationOptions
@@ -87,70 +90,59 @@ class TTSable(ABC):
 
         logger.log(22, f'Synthesizing voiceline: {voiceline.strip()}')
 
-        final_voiceline_file_name = 'out' # "out" is the file name used by XTTS
-        final_voiceline_file =  f"{self._voiceline_folder}/{final_voiceline_file_name}.wav"
+        # XTTS requires a fixed output name. Never reuse a previous line's files
+        # if synthesis or one of the optional game tools fails this time.
+        wav = Path(self._voiceline_folder) / 'out.wav'
+        for suffix in ('.wav', '.lip', '.fuz'):
+            wav.with_suffix(suffix).unlink(missing_ok=True)
 
+        played_externally = self.tts_synthesize(voiceline, str(wav), synth_options)
+        if not wav.is_file():
+            raise FileNotFoundError(f'TTS failed to generate voiceline at: {wav}')
+
+        generate_lip = self._lip_generation_enabled == 'enabled' or (
+            self._lip_generation_enabled == 'lazy' and not synth_options.is_first_line_of_response
+        )
+        if generate_lip:
+            self._generate_voiceline_files(str(wav), voiceline)
+        elif self._lip_generation_enabled in ('lazy', 'disabled') and self._game.base_game == GameEnum.FALLOUT4:
+            self._generate_voiceline_files(str(wav), voiceline, skip_lip_generation=True)
+
+        saved = self._save_voiceline(wav, voice, voiceline, generate_lip)
+        return str(saved), played_externally
+
+    @staticmethod
+    def _save_voiceline(wav: Path, voice: str, voiceline: str, include_lip: bool) -> Path:
+        """Keep the audio and its game files together until the queue consumes them."""
+        # Encode the pair separately so e.g. ('A B', 'C') and ('A', 'B C')
+        # cannot share a filename. Only ASCII hex reaches the filesystem.
+        key = json.dumps([voice, voiceline.strip()]).encode('utf-8')
+        stem = hashlib.sha256(key).hexdigest()
+        saved = wav.parent / 'save' / f'{stem}.wav'
         try:
-            if os.path.exists(final_voiceline_file):
-                os.remove(final_voiceline_file)
-            if os.path.exists(final_voiceline_file.replace(".wav", ".lip")):
-                os.remove(final_voiceline_file.replace(".wav", ".lip"))
-        except:
-            logger.warning("Failed to remove spoken voicelines")
+            # A repeated line may now have different lip settings. If old game
+            # files are locked, use a fresh name instead of pairing stale audio.
+            for suffix in ('.lip', '.fuz'):
+                saved.with_suffix(suffix).unlink(missing_ok=True)
+            wav.replace(saved)
+        except OSError as exc:
+            # out.wav will be overwritten by the next sentence. Give this one
+            # its own path even when save/ or a previous recording is locked.
+            saved = wav.with_name(f'{uuid4().hex}.wav')
+            logger.warning(f'Could not save voiceline ({exc}), using {saved}')
+            wav.replace(saved)
 
-        played_externally = self.tts_synthesize(voiceline, final_voiceline_file, synth_options)
-        if not os.path.exists(final_voiceline_file):
-            logger.error(f'TTS failed to generate voiceline at: {Path(final_voiceline_file)}')
-            raise FileNotFoundError()
-        
-        if (self._lip_generation_enabled == 'enabled') or (self._lip_generation_enabled == 'lazy' and not synth_options.is_first_line_of_response):
-            self._generate_voiceline_files(final_voiceline_file, voiceline)
-        elif (self._lip_generation_enabled in ['lazy', 'disabled'] and self._game.base_game == GameEnum.FALLOUT4):
-            self._generate_voiceline_files(final_voiceline_file, voiceline, skip_lip_generation=True)
-        
-        #rename to unique name        
-        if (os.path.exists(final_voiceline_file)):
-            #timestamp: str = datetime.datetime.now().strftime("%Y_%m_%d_%H_%M_%S_%f_")
-            #new_wav_file_name = f"{self._voiceline_folder}/save/{timestamp + final_voiceline_file_name}.wav" 
-
-            #Use a sanitized version of the voice text as filename
-            unique_name: str  = f'{voice} {voiceline.strip()}'[:150]
-            new_name: str = "".join(c for c in unique_name if c not in r'\/:*?"<>|.')
-            new_wav_file_name = f'{self._voiceline_folder}/save/{new_name.strip()}.wav'
-
-            new_lip_file_name = new_wav_file_name.replace(".wav", ".lip")
-            new_fuz_file_name = new_wav_file_name.replace(".wav", ".fuz")
-
-            if os.path.exists(new_wav_file_name):       #Repeated phrase, delete previous file
-                os.remove(new_wav_file_name)
-
+        for suffix in ('.lip', '.fuz'):
+            source = wav.with_suffix(suffix)
+            target = saved.with_suffix(suffix)
             try:
-                os.rename(final_voiceline_file, new_wav_file_name)
-            except Exception as ex:
-                logger.warning(f'{type(ex).__name__}: {ex.args}')
-
-            if (self._lip_generation_enabled == 'enabled') or (self._lip_generation_enabled == 'lazy' and not synth_options.is_first_line_of_response):
-                try:
-                    if os.path.exists(new_lip_file_name):
-                        os.remove(new_lip_file_name)
-                    os.rename(final_voiceline_file.replace(".wav", ".lip"), new_lip_file_name)
-                except:
-                    logger.error(f'Could not rename {final_voiceline_file.replace(".wav", ".lip")}')
-            try:
-                fuz_file_name = final_voiceline_file.replace(".wav", ".fuz")
-                if (os.path.exists(fuz_file_name)):
-                    if os.path.exists(new_fuz_file_name):
-                        os.remove(new_fuz_file_name)
-                    os.rename(fuz_file_name, new_fuz_file_name)
-            except:
-                logger.error(f'Could not rename {final_voiceline_file.replace(".wav", ".fuz")}')
-            final_voiceline_file = new_wav_file_name
-
-        # if Debug Mode is on, play the audio file
-        # if (self.debug_mode == '1') & (self.play_audio_from_script == '1'):
-        #     winsound.PlaySound(final_voiceline_file, winsound.SND_FILENAME)
-        return final_voiceline_file, played_externally
-
+                # Fallout 4's placeholder lip is only an input to the FUZ tool.
+                if source.is_file() and (suffix != '.lip' or include_lip):
+                    source.replace(target)
+            except OSError as exc:
+                logger.warning(f'Could not save {suffix} for {saved}: {exc}')
+        logger.debug(f'Saved voiceline to {saved}')
+        return saved
 
     @abstractmethod
     @utils.time_it
